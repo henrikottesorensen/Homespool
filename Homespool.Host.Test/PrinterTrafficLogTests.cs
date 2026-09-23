@@ -397,6 +397,7 @@ public sealed class PrinterTrafficLogTests : IDisposable
                                            complaints);
 
         WebSocketHandler handler = new(NullLogger<WebSocketHandler>.Instance, dispatcher, TestOptions.Monitor(options), complaints,
+                                       new PrinterFloodTimeouts(TimeProvider.System),
                                        TimeProvider.System);
 
         Pipe wire = new(new PipeOptions(pauseWriterThreshold: 0));

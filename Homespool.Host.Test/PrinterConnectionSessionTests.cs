@@ -14,6 +14,7 @@ using Microsoft.Extensions.Logging.Testing;
 
 using NSubstitute;
 
+using Homespool.Host.Exceptions;
 using Homespool.Host.Printing;
 using Homespool.Host.PrusaConnect;
 using Homespool.Host.PrusaConnect.Commands;
@@ -185,6 +186,26 @@ public class PrinterConnectionSessionTests
 
         // Assert
         await act.Should().ThrowAsync<JsonException>();
+        connection.CloseStatus.Should().Be(WebSocketCloseStatus.PolicyViolation);
+        connection.WasRegisteredAtClose.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// A socket closed for flooding is a policy violation, closed on and still propagated - the same
+    /// shape as malformed JSON, so the controller swallows it rather than logging a 500 per reconnect.
+    /// </summary>
+    [Fact]
+    public async Task AFloodClosesWithPolicyViolationAndStillPropagates()
+    {
+        // Arrange
+        (FakeConnection connection, Func<Task> run) =
+            Arrange(() => throw new PrinterFloodException(7, TimeSpan.FromMinutes(2), 5));
+
+        // Act
+        Func<Task> act = run;
+
+        // Assert
+        await act.Should().ThrowAsync<PrinterFloodException>();
         connection.CloseStatus.Should().Be(WebSocketCloseStatus.PolicyViolation);
         connection.WasRegisteredAtClose.Should().BeFalse();
     }
@@ -366,6 +387,7 @@ public class PrinterConnectionSessionTests
                                                  new PrinterWireComplaints(NullLogger<PrinterWireComplaints>.Instance)),
                            TestOptions.Monitor(new PrusaConnectOptions()),
                            new PrinterWireComplaints(NullLogger<PrinterWireComplaints>.Instance),
+                           new PrinterFloodTimeouts(TimeProvider.System),
                            TimeProvider.System)
     {
         public override Task HandlePrusaWebsocket(PipeReader input,

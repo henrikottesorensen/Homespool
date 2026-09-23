@@ -142,6 +142,32 @@ public class PrusaConnectOptions
     [Range(1, 1_000_000)]
     public int MessageBurst { get; set; } = 60;
 
+    /// <summary>
+    /// How many seconds a printer's socket may stay over its message budget before the connection is
+    /// closed, the first time. Default 120. <b>0 disables the close</b>, leaving only the per-message
+    /// wait.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>The wait alone is not enough.</b> A socket held open over budget for ever pins the printer's
+    /// last state — an un-removable <c>Printing</c> — and, once its sender has died, leaves the server
+    /// draining a buffered backlog at the budget rate for hours. Closing discards that backlog and
+    /// frees the printer to be removed. The time runs until the sender has been quiet for long enough
+    /// to refill the whole <see cref="MessageBurst"/>, twelve seconds at the defaults. The busiest
+    /// real printer measured stays under half the timeout even replayed at ten times its speed.
+    /// </para>
+    /// <para>
+    /// Each close doubles that printer's next timeout, up to an hour; see
+    /// <see cref="PrinterFloodTimeouts"/>. Not on the settings page, for the reason
+    /// <see cref="MessagesPerSecond"/> is not.
+    /// </para>
+    /// </remarks>
+    [Range(0, 86_400)]
+    public int MessageFloodTimeoutSeconds { get; set; } = 120;
+
+    /// <summary><see cref="MessageFloodTimeoutSeconds"/> as a <see cref="TimeSpan"/>; <see cref="TimeSpan.Zero"/> disables the close.</summary>
+    public TimeSpan MessageFloodTimeout => TimeSpan.FromSeconds(MessageFloodTimeoutSeconds);
+
     /// <summary><see cref="RegistrationCodeLifetimeMinutes"/> as a <see cref="TimeSpan"/>.</summary>
     public TimeSpan RegistrationCodeLifetime => TimeSpan.FromMinutes(RegistrationCodeLifetimeMinutes);
 

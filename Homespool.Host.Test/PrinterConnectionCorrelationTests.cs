@@ -167,6 +167,7 @@ public sealed class PrinterConnectionCorrelationTests : IDisposable
                               new PrinterWireComplaints(NullLogger<PrinterWireComplaints>.Instance)),
         TestOptions.Monitor(new PrusaConnectOptions()),
         new PrinterWireComplaints(NullLogger<PrinterWireComplaints>.Instance),
+        new PrinterFloodTimeouts(TimeProvider.System),
         TimeProvider.System)
     {
         public override Task HandlePrusaWebsocket(PipeReader input,

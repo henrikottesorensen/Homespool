@@ -48,6 +48,7 @@ public class WebSocketHandlerCancellationTests
     {
         return new(NullLogger<WebSocketHandler>.Instance, dispatcher, DefaultOptions,
                    new PrinterWireComplaints(NullLogger<PrinterWireComplaints>.Instance),
+                   new PrinterFloodTimeouts(TimeProvider.System),
                    TimeProvider.System);
     }
 

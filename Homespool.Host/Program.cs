@@ -474,6 +474,7 @@ public static class Program
             // per-request instance would forget it between messages.
             builder.Services.AddSingleton<PrusaConnect.UnknownFieldTracker>();
             builder.Services.AddSingleton<PrusaConnect.PrinterWireComplaints>();
+            builder.Services.AddSingleton<PrusaConnect.PrinterFloodTimeouts>();
 
             // One store, two faces: actors resolve hashes through ITransferContentStore, request
             // handlers register files through ITransferOffers. Singleton because an offer has to

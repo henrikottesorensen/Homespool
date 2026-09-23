@@ -184,7 +184,7 @@ public class PrusaConnectPrinterController : ControllerBase
                 return TypedResults.Empty;
             }
         }
-        catch (Exception e) when (e is JsonException or PrinterMessageTooLargeException)
+        catch (Exception e) when (e is JsonException or PrinterMessageTooLargeException or PrinterFloodException)
         {
             // The printer's protocol violation, and already dealt with by the time it gets here: the
             // session closed the socket with the status that names it, and whoever noticed has said

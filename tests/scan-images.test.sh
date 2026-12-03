@@ -133,7 +133,7 @@ case "$1" in
         esac
         case "$6" in
             mcr.microsoft.com/*) echo "sha256:${STUB_ASPNET_NOW:-aspnet-built}" ;;
-            nginxinc/*) echo "sha256:nginx-built" ;;
+            nginx/*) echo "sha256:nginx-built" ;;
             alpine:*) echo "sha256:alpine-built" ;;
             *homespool-proxy:*) echo "sha256:image-proxy" ;;
             *homespool-go2rtc:*) echo "sha256:image-go2rtc" ;;
@@ -149,7 +149,7 @@ case "$1" in
             *base.name*)
                 case $name in
                     app) echo "mcr.microsoft.com/dotnet/aspnet:10.0" ;;
-                    proxy) echo "nginxinc/nginx-unprivileged:stable" ;;
+                    proxy) echo "nginx/nginx-unprivileged:stable" ;;
                     go2rtc) echo "alpine:3" ;;
                 esac
                 ;;

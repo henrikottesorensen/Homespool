@@ -66,10 +66,15 @@ issue() {
         echo "$0: $stem is over $CN_MAX characters, issuing with no common name" >&2
     fi
 
-    # RSA 2048, not the ECDSA P-256 the printer certificate must use: nothing on this path has the
-    # firmware's single-ciphersuite constraint, so the most widely accepted key wins instead.
+    # RSA 3072, not the ECDSA P-256 the printer certificate must use: nothing on this path has the
+    # firmware's single-ciphersuite constraint, so the key does not have to sit on a 256-bit curve,
+    # and RSA is accepted by every client there is. 3072 rather than 2048 because these last ten
+    # years; the handshake cost is a signature per connection, on a service with a handful of users.
+    #
+    # A name that already has a certificate keeps it, 2048-bit ones included - delete its .crt and
+    # .key from the volume and restart to have it reissued, and expect the browser to ask again.
     if [ -n "$san" ]; then
-        openssl req -x509 -newkey rsa:2048 -sha256 -days "$DAYS" -nodes \
+        openssl req -x509 -newkey rsa:3072 -sha256 -days "$DAYS" -nodes \
             -keyout "$key" -out "$crt" \
             -subj "$subject" \
             -addext "subjectAltName=$san" \
@@ -77,7 +82,7 @@ issue() {
     else
         # No SAN at all, which is what makes this one unusable as anything but a handshake: every
         # browser has required a matching SAN since 2017, so it cannot accidentally satisfy a name.
-        openssl req -x509 -newkey rsa:2048 -sha256 -days "$DAYS" -nodes \
+        openssl req -x509 -newkey rsa:3072 -sha256 -days "$DAYS" -nodes \
             -keyout "$key" -out "$crt" \
             -subj "$subject" \
             2>/dev/null

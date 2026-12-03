@@ -1006,6 +1006,17 @@ services:
       LEGO_PATH: /certs
       LEGO_ACCEPT_TOS: "true"
 
+      # The key a certificate is issued for. Said out loud because lego's own default is EC256, a
+      # 256-bit curve, and the people-facing listener has no constraint that needs one - the printer
+      # listener does, and does not get its certificate here. RSA rather than EC384 so the leaf
+      # matches the self-signed ones beside it and a TLS 1.2 client needs no particular curve to
+      # verify it.
+      #
+      # It takes effect when a certificate is next issued: lego makes a new key at every renewal,
+      # so a deployment moves over on its own within a renewal period, and
+      # `LEGO_RENEW_FORCE=true` on one run moves it now.
+      LEGO_KEY_TYPE: "RSA3072"
+
       # Which DNS provider answers the challenge. `lego dnshelp` lists them.
       LEGO_DNS: "${ACME_DNS_PROVIDER:-cloudflare}"
 

@@ -63,7 +63,11 @@ public sealed class ApiTokenStepUpTests : IAsyncLifetime
 
             // Assert
             response.StatusCode.Should().Be(HttpStatusCode.OK, "the secret is rendered by the post itself");
-            page.Should().Contain(ApiTokenService.Prefix, "the one-time secret is on the page");
+
+            // Anchored to the element that shows it: the bare prefix is three characters of base64url,
+            // which an antiforgery token can hold by chance and so pass this with no secret rendered.
+            page.Should().Contain($"<code id=\"created-token\">{ApiTokenService.Prefix}",
+                                  "the one-time secret is on the page");
 
             using IServiceScope scope = _factory.Services.CreateScope();
             scope.ServiceProvider.GetRequiredService<Homespool.Data.HomespoolDbContext>()

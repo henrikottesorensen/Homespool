@@ -238,7 +238,9 @@ public sealed class ApiTokenScopeFormTests : IAsyncLifetime
             scope.ServiceProvider.GetRequiredService<Homespool.Data.HomespoolDbContext>()
                  .ApiTokens.Should().BeEmpty("a scopeless token is refused");
 
-            page.Should().NotContain(ApiTokenService.Prefix, "and no secret is shown");
+            // The element a minted secret is shown in, not the secret's "hs_" prefix: three characters
+            // of base64url turn up by chance in the page's antiforgery tokens every few hundred runs.
+            page.Should().NotContain("id=\"created-token\"", "and no secret is shown");
 
             // The refusal has to say what to do about it, in the reader's language rather than as a
             // resource key - the failure `EveryCapabilityIsLabelledRatherThanNamedByItsKey` guards.

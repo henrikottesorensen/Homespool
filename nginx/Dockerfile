@@ -7,7 +7,7 @@
 # ciphersuite, buffer nothing, and bound its TLS records to the kilobyte the firmware can hold. See
 # homespool-printer.conf before substituting anything for it.
 #
-# nginxinc/nginx-unprivileged rather than the mainline image: it runs as uid 101 with no root in the
+# nginx/nginx-unprivileged rather than the mainline image: it runs as uid 101 with no root in the
 # picture at all, which is worth more here than the one convenience root buys - binding 80/443
 # directly. It listens on 8080/8443/15443 inside the container and Compose publishes the low ports
 # onto them. Debian-based rather than Alpine, deliberately: musl's differences are subtle enough to
@@ -18,7 +18,12 @@
 # (tools/base-digest.sh, which reads the tag from this ARG line) and the image is built on exactly
 # that, and records it in the labels at the end. Without a digest, as a bare `docker compose build`
 # leaves it, this builds on the tag and the label names the tag alone.
-ARG HOMESPOOL_BASE_IMAGE=nginxinc/nginx-unprivileged:stable
+#
+# nginx/, NOT nginxinc/. The image moved to the nginx organisation on Docker Hub and the old name was
+# left in place rather than redirected: it still pulls, it is simply never rebuilt, so a build on it
+# succeeds on an nginx that stops receiving security releases, and a check that asks whether the
+# base tag has moved answers "no" for ever.
+ARG HOMESPOOL_BASE_IMAGE=nginx/nginx-unprivileged:stable
 ARG HOMESPOOL_BASE_DIGEST=
 FROM ${HOMESPOOL_BASE_IMAGE}${HOMESPOOL_BASE_DIGEST:+@${HOMESPOOL_BASE_DIGEST}}
 

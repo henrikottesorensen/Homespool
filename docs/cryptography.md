@@ -1,0 +1,115 @@
+# Cryptography: where the public-key algorithms are, and which of them we can move
+
+You do not need this document to run Homespool. Read it if you are deciding whether a deployment is
+exposed by a weakness in some algorithm, or about to change a key type, a curve or a cipher list
+and want to know what else depends on it.
+
+It was written in **December 2026**, when 256-bit elliptic curves stopped being a safe default, and
+it is an inventory first. The reasoning for each choice lives beside the code; this page is the one
+place that lists them all.
+
+## What happened, as far as anyone outside knows
+
+- **A joint statement from Anthropic and OpenAI** said their models had found weaknesses in
+  widely deployed cryptography. It names no algorithm, says post-quantum standards rest on different
+  mathematics and do not share the weakness, and says there is no immediate threat.
+- **The NSA's guidance** from the same week is reported to endorse P-384 and P-521 and no smaller curve. That
+  omission is where "256-bit curves are weakened" comes from: P-256, secp256k1 and the Curve25519
+  family alike.
+- **The attack is reported to be classical**, not quantum. If so, RSA and the post-quantum
+  algorithms are outside it, and so is everything symmetric.
+- **Browsers and OpenSSH are moving anyway.** Chrome stops trusting P-256 certificate authority
+  keys in March 2027, Mozilla has said Firefox will rank P-384 above both X25519 and P-256, and
+  OpenSSH's development tree has `ssh-keygen` making ECDSA P-384 keys by default.
+
+**No break has been published or demonstrated**, and the list above is press coverage, not the
+primary documents. Everything below is positioning against a report
+whose details are not public, and should be re-read when they are.
+
+## Two kinds of exposure
+
+They age differently, and that decides what is urgent.
+
+- **Key agreement can be broken afterwards.** Someone who records a handshake today can attack it
+  whenever the mathematics allows, and what falls out is the traffic it protected. This is the
+  exposure worth being early about.
+- **A signature has to be forged at the time.** Breaking a signing key lets an attacker
+  impersonate its holder from then on, but nothing recorded earlier is harmed, and replacing the key
+  ends it.
+
+## The inventory
+
+### What we could move, and did
+
+| Where | Was | Is now |
+|---|---|---|
+| Key agreement on every people-facing TLS listener (`nginx/homespool-http.conf`) | `X25519MLKEM768`, then X25519, P-256, P-384 | `X25519MLKEM768`, then P-384 |
+| The SSH key the Pi image's documentation tells people to make | ed25519 | ECDSA P-384 |
+
+The hybrid group stays although half of it is X25519: a hybrid holds for as long as either half
+does, and ML-KEM is not implicated. A client that offers neither the hybrid nor P-384 can no longer
+connect; TLS 1.2 clients, PrusaSlicer on macOS among them, have no hybrid and always land on P-384.
+
+### What stays on a 256-bit curve, because the other end decides
+
+| Where | Algorithm | Kind | Why it cannot move |
+|---|---|---|---|
+| Printer TLS, port 15443 (`nginx/homespool-printer.conf`) | ECDHE on P-256 | Key agreement | Buddy firmware compiles one ciphersuite, `ECDHE-ECDSA-AES128-GCM-SHA256`, and offers one curve. |
+| The printer certificate authority and its leaf (`PrinterCertificateAuthority.cs`) | ECDSA P-256 | Signature | The same single ciphersuite: an RSA or P-384 certificate shares nothing with the firmware. |
+| Passkeys (`IdentityConfiguration.ConfigurePasskeys`) | Almost always ECDSA P-256 | Signature | The authenticator chooses from what we offer, and platform authenticators offer little else. Refusing P-256 would refuse most people's passkeys. |
+| Web push, server identity (`VapidKeyStore.cs`) | ECDSA P-256 | Signature | RFC 8292 fixes the curve. |
+| Web push, payload encryption (`WebPushSubscriptionKeys.cs`) | ECDH on P-256 | Key agreement | RFC 8291 fixes the curve, and the browser makes the other key. |
+| Firmware image verification (`PrusaFirmwareVerifier.cs`) | ECDSA secp256k1 | Signature, verified only | The key is Prusa's. |
+| Live camera view (the go2rtc sidecar) | WebRTC's DTLS handshake, as go2rtc and the browser negotiate it | Both | Nothing in this repository configures it. Assume a 256-bit curve until someone has looked. |
+
+What each of those would cost if the reports are right:
+
+- **The printer link** is the largest, and it is the one this project exists to be compatible
+  with. A recorded session yields the printer's token, the commands sent to it and what it
+  reports about itself; a forged certificate lets something else stand in for Homespool to the printer.
+  Its reach is whoever can see traffic between the printer and the proxy, which is the local
+  network for most deployments and the internet for one that publishes 15443.
+- **Passkeys** are sign-in credentials. Forging one takes the public key, which lives in the
+  database and is never sent to the browser at sign-in, so the attacker this helps is one who
+  already has the database.
+- **Web push** carries notification text. The payload encryption is what keeps that text from the
+  push service itself, since the connection to the push service is already TLS. A forged server
+  identity would let someone who also knows a subscription's endpoint address send to it.
+- **Firmware verification** would accept an image signed by someone who had recovered Prusa's
+  key. That is Prusa's exposure before it is ours.
+
+### What is not on a curve at all
+
+| Where | Algorithm |
+|---|---|
+| People-facing certificates, self-signed and ACME alike | RSA 3072 |
+| The key that encrypts the data-protection key ring (`DataProtectionCertificate.cs`) | RSA 3072 |
+| The encrypted private keys on the certificates volume | AES-256 under PBKDF2-SHA256 |
+| Passwords, recovery codes, API tokens, sign-in cookies | Hashes and symmetric keys |
+| Authenticator-app codes | HMAC-SHA1, as RFC 6238 specifies |
+
+RSA is why the people-facing certificates needed no change. It is also the first thing to revisit
+if the threat turns out to be a quantum one after all, because RSA falls to that with the curves.
+
+### What belongs to someone else's defaults
+
+- **The optional direct HTTPS listener** (`Listeners:UserHttpsPort`) is Kestrel with no cipher or
+  group policy of ours, so it takes whatever .NET and the operating system's OpenSSL offer. The
+  shipped `compose.yaml` does not set it; nginx is in front.
+- **Outbound TLS** to mail servers, push services, identity providers and Prusa is the same
+  runtime's defaults, meeting whatever the other end offers.
+- **Sign-in through an external identity provider** trusts tokens signed with the provider's
+  choice of algorithm.
+- **SSH on the Pi image** is Debian's sshd, unconfigured. Its host keys and key exchange are
+  Debian's defaults and move with Debian's updates. The login file accepts any key type sshd does,
+  so an existing ed25519 key keeps working; only the advice changed.
+
+## What would change this page
+
+- **Firmware that offers a second ciphersuite or curve.** Then the printer listener and the
+  authority can move, and that is the change that matters most here.
+- **A post-quantum or larger-curve algorithm that platform passkeys actually offer.** Then the
+  passkey options can prefer it, and later require it.
+- **A revision of the Web Push RFCs**, shipped in browsers.
+- **Published details of the weakness.** If it reaches P-384, the TLS fallback has to become a
+  second hybrid group; if it is narrower than reported, nothing here needs undoing.

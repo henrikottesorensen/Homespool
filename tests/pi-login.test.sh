@@ -107,9 +107,11 @@ STUB
     chmod +x "$stub_dir/chpasswd" "$stub_dir/getent" "$stub_dir/chown"
 }
 
-# A real ed25519 public key's shape - the prefix and the base64 are what the script checks and what
-# sshd would parse, so a placeholder that merely looks keyish would test nothing.
-KEY_A="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKj8Xk2mQq1vB7cR4tYuIoP0aSdFgHjKlZxCvBnM3qWe alice@laptop"
+# Real public keys' shapes - the prefix and the base64 are what the script checks and what sshd
+# would parse, so a placeholder that merely looks keyish would test nothing. One of each family the
+# prefix check names: ECDSA P-384, which is what the documentation shows and what ssh-keygen makes
+# by default, and an ed25519 for the "ssh-" side.
+KEY_A="ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBM7SrF6cQcjobOIbMowKy2TzSf3eAs/uFarfMmkbPLctqAYRgGY3FDwskCWGgtHdW51WdMt75htqQXhp3t55TATxcGvTvDty3wlw+OmEcGoEwmopYt8Syztgud5GgErseg== alice@laptop"
 KEY_B="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL9pOiUyTrEwQaZxSvDcFgBhNjMkLoPqRsTuVwXyZ012 alice@desktop"
 
 authorized_keys() {
@@ -142,7 +144,7 @@ STUB
 # $1 is the password line, $2 onwards are sshkey lines. %b so a case can embed \r.
 write_conf() {
     {
-        printf '# Homespool login\n#\n# password=hunter2\n# sshkey=ssh-ed25519 AAAA... you@host\n\n'
+        printf '# Homespool login\n#\n# password=hunter2\n# sshkey=ecdsa-sha2-nistp384 AAAA... you@host\n\n'
         printf 'password=%b\n' "$1"
         shift
         if [ $# -eq 0 ]; then

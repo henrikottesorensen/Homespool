@@ -364,7 +364,7 @@ you cannot get into is always a board you can put in a laptop and give a way in.
 
 ```
 password=<your password>
-sshkey=ssh-ed25519 AAAAC3Nza... you@laptop
+sshkey=ecdsa-sha2-nistp384 AAAAE2VjZHNh... you@laptop
 ```
 
 **Usually set both.** A key is the better credential, but it does nothing at a monitor and keyboard —

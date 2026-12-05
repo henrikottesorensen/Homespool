@@ -72,9 +72,9 @@
 # good it is; that is your call, and this account can be reached over SSH from
 # your network.
 #
-# The key is the ONE LINE contents of a .pub file - id_ed25519.pub, not
-# id_ed25519 - and it must be on a single line, starting with "ssh-". Repeat the
-# sshkey= line for a second machine.
+# The key is the ONE LINE contents of a .pub file - id_ecdsa.pub, not
+# id_ecdsa - and it must be on a single line, starting with "ecdsa-" or "ssh-".
+# Repeat the sshkey= line for a second machine.
 
 password=
 sshkey=

@@ -143,6 +143,12 @@ public sealed class Go2RtcClient : ICameraCodecProbe
     /// should fetch. A null reads as "no picture available", which is the answer the frame endpoint
     /// and the save path already know how to give for a camera that is merely switched off.
     /// </para>
+    /// <para>
+    /// <b>Carries <see cref="CameraOptions.TimeoutSeconds"/> as go2rtc's own deadline.</b> Since 1.10.0
+    /// go2rtc stops waiting for a frame after 15 s unless <c>timeout</c> says otherwise (plain seconds),
+    /// and answers 500 "can't get frame" - so without it any setting above 15 would be cut to 15 on
+    /// the sidecar's side while Homespool still waited out the whole of it.
+    /// </para>
     /// </remarks>
     public Uri? FrameUrl(Guid streamName)
     {
@@ -152,7 +158,9 @@ public sealed class Go2RtcClient : ICameraCodecProbe
         }
 
         return new Uri(
-            $"{BaseAddress().TrimEnd('/')}/api/frame.jpeg?src={streamName.ToString("D", CultureInfo.InvariantCulture)}");
+            $"{BaseAddress().TrimEnd('/')}/api/frame.jpeg" +
+            $"?src={streamName.ToString("D", CultureInfo.InvariantCulture)}" +
+            $"&timeout={_options.CurrentValue.TimeoutSeconds.ToString(CultureInfo.InvariantCulture)}");
     }
 
     /// <summary>

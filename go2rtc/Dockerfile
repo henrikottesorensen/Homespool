@@ -13,8 +13,8 @@
 # where it did: a tag can be moved, a commit cannot.
 ARG HOMESPOOL_BASE_IMAGE=alpine:3
 ARG HOMESPOOL_BASE_DIGEST=
-ARG GO2RTC_VERSION=v1.9.14
-ARG GO2RTC_COMMIT=b5948cfb25404cc5cb37b166ecaa2dca20b11d4b
+ARG GO2RTC_VERSION=v1.10.0
+ARG GO2RTC_COMMIT=e220416fd477324be6d4e85491b1b2903a8bf4ee
 
 # The toolchain, by floating tag so each build takes the newest Go and so the newest standard
 # library - which, unlike the application's SDK, is compiled into the binary that ships. So it is
@@ -80,7 +80,10 @@ RUN actual="$(git rev-parse HEAD)" && \
 # 0005: a username with an empty password let in anyone who sent that username and no password -
 # and the username is public. compose.yaml starts the API only when the file carrying the password
 # parses, but the password can still arrive empty, so it must lock everyone out, as it was always
-# taken to.
+# taken to. Since 1.10.0 the ONVIF server under /onvif/ skips that check for one of its own against
+# the same credential, which takes a digest of the empty password that anyone can compute, so the
+# patch closes it there too. allow_paths keeps /onvif/ unregistered in compose.yaml's hardened line
+# - the hole is the developer line's.
 #
 # Every patch by name, so one added to the directory cannot be skipped by accident; git apply fails
 # the build on a patch that no longer fits.
@@ -110,9 +113,9 @@ RUN go get ${GO2RTC_MODULE_VERSIONS:-$(for module in $GO2RTC_UPDATED_MODULES; do
 # the build rather than a viewer. 0001's matters most: nothing else anywhere notices its absence - a
 # test pattern arrives with its tables whether it is there or not - and without it Safari paints
 # nothing.
-RUN go test ./pkg/mjpeg/ ./pkg/yaml/ ./internal/api/
+RUN go test ./pkg/mjpeg/ ./pkg/yaml/ ./internal/api/ ./pkg/onvif/
 
-# Upstream's own flags. The version it reports is written into main.go, so it still says 1.9.14.
+# Upstream's own flags. The version it reports is written into main.go, as the release left it.
 RUN GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -trimpath -ldflags "-s -w" -o /out/go2rtc .
 
 FROM ${HOMESPOOL_BASE_IMAGE}${HOMESPOOL_BASE_DIGEST:+@${HOMESPOOL_BASE_DIGEST}}

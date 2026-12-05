@@ -1,0 +1,284 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Henrik=20O=2E=20S=C3=B8rensen?= <henrik.sorensen@gmail.com>
+Date: Sat, 5 Dec 2026 22:42:23 +0000
+Subject: [PATCH] Keep the WebRTC handshake off 256-bit curves
+
+A viewer's media is keyed by a DTLS handshake, and left to pion that
+handshake agrees its key on X25519 and is signed with a P-256
+certificate made for the connection. The key agreement is the part a
+recording can be attacked through afterwards.
+
+Offer P-384 only, and make the certificate on P-384 too.
+
+The curve list decides nothing from the client's side of the handshake:
+DTLS 1.2 reads the same list as the curves a certificate may be on, so a
+client that leaves P-256 out is refused by every browser, whose own
+certificate is P-256 - and with P-256 in, the browser chooses, and
+chooses X25519. So an answer now takes the server's side, where the
+choice is ours. Browsers offer P-384 there.
+
+This needs pion/dtls 3.1.11 or later. Before it the server took the
+first curve the client offered, whatever its own list said, and the test
+here fails on exactly that.
+
+Co-Authored-By: Claude <noreply@anthropic.com>
+---
+ internal/webrtc/webrtc.go      |   6 +-
+ pkg/webrtc/api.go              |  11 +++
+ pkg/webrtc/certificate.go      |  31 +++++++
+ pkg/webrtc/certificate_test.go | 154 +++++++++++++++++++++++++++++++++
+ 4 files changed, 199 insertions(+), 3 deletions(-)
+ create mode 100644 pkg/webrtc/certificate.go
+ create mode 100644 pkg/webrtc/certificate_test.go
+
+diff --git a/internal/webrtc/webrtc.go b/internal/webrtc/webrtc.go
+index 90d4f79..0f98e39 100644
+--- a/internal/webrtc/webrtc.go
++++ b/internal/webrtc/webrtc.go
+@@ -92,9 +92,9 @@ func Init() {
+ 	PeerConnection = func(active bool) (*pion.PeerConnection, error) {
+ 		// active - client, passive - server
+ 		if active {
+-			return clientAPI.NewPeerConnection(pionConf)
++			return webrtc.NewPeerConnection(clientAPI, pionConf)
+ 		} else {
+-			return serverAPI.NewPeerConnection(pionConf)
++			return webrtc.NewPeerConnection(serverAPI, pionConf)
+ 		}
+ 	}
+ 
+@@ -164,7 +164,7 @@ func asyncHandler(tr *ws.Transport, msg *ws.Message) (err error) {
+ 	if offer.ICEServers == nil {
+ 		pc, err = PeerConnection(false)
+ 	} else {
+-		pc, err = serverAPI.NewPeerConnection(pion.Configuration{ICEServers: offer.ICEServers})
++		pc, err = webrtc.NewPeerConnection(serverAPI, pion.Configuration{ICEServers: offer.ICEServers})
+ 	}
+ 	if err != nil {
+ 		log.Error().Err(err).Caller().Send()
+diff --git a/pkg/webrtc/api.go b/pkg/webrtc/api.go
+index 53b4419..52caeaa 100644
+--- a/pkg/webrtc/api.go
++++ b/pkg/webrtc/api.go
+@@ -6,6 +6,7 @@ import (
+ 	"slices"
+ 
+ 	"github.com/AlexxIT/go2rtc/pkg/core"
++	dtlsElliptic "github.com/pion/dtls/v3/pkg/crypto/elliptic"
+ 	"github.com/pion/ice/v4"
+ 	"github.com/pion/interceptor"
+ 	"github.com/pion/interceptor/pkg/nack"
+@@ -135,6 +136,16 @@ func NewServerAPI(network, address string, filters *Filters) (*webrtc.API, error
+ 	// fix https://github.com/pion/webrtc/pull/2407
+ 	s.SetDTLSInsecureSkipHelloVerify(true)
+ 
++	// The handshake's key agreement is what a recording of the media can be
++	// attacked through later, so no 256-bit curve: left alone it is X25519.
++	//
++	// The list only decides anything from the server's side of the handshake,
++	// so an answer takes that side. As the client it would have to keep P-256
++	// on offer, or a browser cannot use its own P-256 certificate and refuses
++	// the handshake - and then the browser picks, and picks X25519.
++	s.SetDTLSEllipticCurves(dtlsElliptic.P384)
++	_ = s.SetAnsweringDTLSRole(webrtc.DTLSRoleServer)
++
+ 	s.SetIncludeLoopbackCandidate(filters.IncludeLoopback())
+ 
+ 	// Non-nil interface or IP filters cause Pion to gather
+diff --git a/pkg/webrtc/certificate.go b/pkg/webrtc/certificate.go
+new file mode 100644
+index 0000000..6240656
+--- /dev/null
++++ b/pkg/webrtc/certificate.go
+@@ -0,0 +1,31 @@
++package webrtc
++
++import (
++	"crypto/ecdsa"
++	"crypto/elliptic"
++	"crypto/rand"
++
++	"github.com/pion/webrtc/v4"
++)
++
++// NewPeerConnection is api.NewPeerConnection with the DTLS certificate on
++// P-384. Left to itself pion signs the handshake with a P-256 key made for the
++// connection; this makes one the same way on the larger curve, unless the
++// configuration brings its own.
++func NewPeerConnection(api *webrtc.API, conf webrtc.Configuration) (*webrtc.PeerConnection, error) {
++	if len(conf.Certificates) == 0 {
++		key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
++		if err != nil {
++			return nil, err
++		}
++
++		cert, err := webrtc.GenerateCertificate(key)
++		if err != nil {
++			return nil, err
++		}
++
++		conf.Certificates = []webrtc.Certificate{*cert}
++	}
++
++	return api.NewPeerConnection(conf)
++}
+diff --git a/pkg/webrtc/certificate_test.go b/pkg/webrtc/certificate_test.go
+new file mode 100644
+index 0000000..34734b8
+--- /dev/null
++++ b/pkg/webrtc/certificate_test.go
+@@ -0,0 +1,154 @@
++package webrtc
++
++import (
++	"crypto/ecdsa"
++	"crypto/elliptic"
++	"crypto/x509"
++	"encoding/binary"
++	"net"
++	"sync"
++	"testing"
++	"time"
++
++	dtlsElliptic "github.com/pion/dtls/v3/pkg/crypto/elliptic"
++	"github.com/pion/webrtc/v4"
++	"github.com/stretchr/testify/require"
++)
++
++// The viewer's socket, keeping the curve of every DTLS ServerKeyExchange that
++// arrives on it. What was agreed is only visible on the wire: pion reports the
++// negotiated curve nowhere.
++type curveRecorder struct {
++	net.PacketConn
++	mu     sync.Mutex
++	curves []dtlsElliptic.Curve
++}
++
++func (r *curveRecorder) ReadFrom(p []byte) (int, net.Addr, error) {
++	n, addr, err := r.PacketConn.ReadFrom(p)
++
++	// A datagram is one or more records, each a 13-byte header and its body.
++	for d := p[:max(n, 0)]; len(d) >= 13; {
++		size := int(binary.BigEndian.Uint16(d[11:13]))
++		if len(d) < 13+size {
++			break
++		}
++		handshake := d[0] == 22 && d[3] == 0 && d[4] == 0 // in the clear: epoch 0
++		body := d[13 : 13+size]
++		d = d[13+size:]
++
++		// A ServerKeyExchange (12) is a 12-byte handshake header, then the
++		// curve type (3, a named curve) and the curve.
++		if handshake && len(body) >= 15 && body[0] == 12 && body[12] == 3 {
++			r.mu.Lock()
++			r.curves = append(r.curves, dtlsElliptic.Curve(binary.BigEndian.Uint16(body[13:15])))
++			r.mu.Unlock()
++		}
++	}
++
++	return n, addr, err
++}
++
++// A viewer offers, as a browser does, and a connection made the way the
++// server makes one answers. Returns how the connection ended, the curves the
++// server chose, and the certificate it presented.
++func handshake(t *testing.T, curves ...dtlsElliptic.Curve) (webrtc.PeerConnectionState, []dtlsElliptic.Curve, []byte) {
++	socket, err := net.ListenPacket("udp4", "127.0.0.1:0")
++	require.Nil(t, err)
++	recorder := &curveRecorder{PacketConn: socket}
++
++	s := webrtc.SettingEngine{}
++	s.SetICEUDPMux(webrtc.NewICEUDPMux(nil, recorder))
++	s.SetIncludeLoopbackCandidate(true)
++	if len(curves) > 0 {
++		s.SetDTLSEllipticCurves(curves...)
++	}
++	viewer, err := webrtc.NewAPI(webrtc.WithSettingEngine(s)).NewPeerConnection(webrtc.Configuration{})
++	require.Nil(t, err)
++	t.Cleanup(func() { _ = viewer.Close() })
++
++	api, err := NewServerAPI("", "", &Filters{Loopback: true})
++	require.Nil(t, err)
++	server, err := NewPeerConnection(api, webrtc.Configuration{})
++	require.Nil(t, err)
++	t.Cleanup(func() { _ = server.Close() })
++
++	_, err = viewer.CreateDataChannel("test", nil)
++	require.Nil(t, err)
++
++	// Connected is the viewer's to say, since it is the last to finish and
++	// the one asked for the certificate afterwards. A refused handshake is
++	// noticed by whichever end it is.
++	settled := make(chan webrtc.PeerConnectionState, 1)
++	settle := func(state webrtc.PeerConnectionState) {
++		select {
++		case settled <- state:
++		default:
++		}
++	}
++	viewer.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
++		if state == webrtc.PeerConnectionStateConnected || state == webrtc.PeerConnectionStateFailed {
++			settle(state)
++		}
++	})
++	server.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
++		if state == webrtc.PeerConnectionStateFailed {
++			settle(state)
++		}
++	})
++
++	offer, err := viewer.CreateOffer(nil)
++	require.Nil(t, err)
++	gathered := webrtc.GatheringCompletePromise(viewer)
++	require.Nil(t, viewer.SetLocalDescription(offer))
++	<-gathered
++
++	require.Nil(t, server.SetRemoteDescription(*viewer.LocalDescription()))
++	answer, err := server.CreateAnswer(nil)
++	require.Nil(t, err)
++	gathered = webrtc.GatheringCompletePromise(server)
++	require.Nil(t, server.SetLocalDescription(answer))
++	<-gathered
++
++	require.Contains(t, server.LocalDescription().SDP, "a=setup:passive",
++		"the answer has to take the server's side, or the curve list decides nothing")
++	require.Nil(t, viewer.SetRemoteDescription(*server.LocalDescription()))
++
++	var state webrtc.PeerConnectionState
++	select {
++	case state = <-settled:
++	case <-time.After(30 * time.Second):
++		require.Fail(t, "the handshake neither completed nor failed")
++	}
++
++	recorder.mu.Lock()
++	defer recorder.mu.Unlock()
++
++	return state, recorder.curves, viewer.SCTP().Transport().GetRemoteCertificate()
++}
++
++// A viewer with pion's defaults puts X25519 first, as browsers do.
++func TestHandshakeIsOnP384(t *testing.T) {
++	state, agreed, der := handshake(t)
++	require.Equal(t, webrtc.PeerConnectionStateConnected, state)
++
++	// The key agreement.
++	require.NotEmpty(t, agreed, "no ServerKeyExchange reached the viewer")
++	for _, curve := range agreed {
++		require.Equal(t, dtlsElliptic.P384, curve)
++	}
++
++	// The signature: the certificate the server presented.
++	cert, err := x509.ParseCertificate(der)
++	require.Nil(t, err)
++	key, ok := cert.PublicKey.(*ecdsa.PublicKey)
++	require.True(t, ok)
++	require.Equal(t, elliptic.P384(), key.Curve)
++}
++
++func TestHandshakeRefuses256BitCurves(t *testing.T) {
++	state, agreed, _ := handshake(t, dtlsElliptic.X25519, dtlsElliptic.P256)
++
++	require.Equal(t, webrtc.PeerConnectionStateFailed, state)
++	require.Empty(t, agreed)
++}

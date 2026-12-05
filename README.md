@@ -135,7 +135,7 @@ can read:
 
   ```
   password=<your password>
-  sshkey=ssh-ed25519 AAAAC3Nza... you@laptop
+  sshkey=ecdsa-sha2-nistp384 AAAAE2VjZHNh... you@laptop
   ```
 
 The secrets in both files are blanked once applied. Flash the card, boot, and wait until
@@ -287,6 +287,8 @@ listener; see `LEGACY_PRINTER_PORT` in [.env.example](.env.example) for what tha
 - [docs/capabilities.md](docs/capabilities.md) — sharing printers with other people and scoping
   API tokens.
 - [docs/printer-tls.md](docs/printer-tls.md) — what the printer-facing TLS terminator must do.
+- [docs/cryptography.md](docs/cryptography.md) — which public-key algorithms are in use where,
+  and which of them the printer, the browser or a standard decides for us.
 - [docs/prusa-slicer-integration.md](docs/prusa-slicer-integration.md) — how PrusaSlicer talks to
   a print host.
 - [pi/README.md](pi/README.md) and [acme/README.md](acme/README.md) — the Pi image and public

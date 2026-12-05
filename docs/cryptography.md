@@ -45,10 +45,29 @@ They age differently, and that decides what is urgent.
 |---|---|---|
 | Key agreement on every people-facing TLS listener (`nginx/homespool-http.conf`) | `X25519MLKEM768`, then X25519, P-256, P-384 | `X25519MLKEM768`, then P-384 |
 | The SSH key the Pi image's documentation tells people to make | ed25519 | ECDSA P-384 |
+| Key agreement for live camera view (`go2rtc/patches/0006`) | X25519 | P-384 |
+| The camera sidecar's certificate for live view (the same patch) | ECDSA P-256 | ECDSA P-384 |
 
 The hybrid group stays although half of it is X25519: a hybrid holds for as long as either half
 does, and ML-KEM is not implicated. A client that offers neither the hybrid nor P-384 can no longer
 connect; TLS 1.2 clients, PrusaSlicer on macOS among them, have no hybrid and always land on P-384.
+
+Live view is WebRTC, whose media keys come from a DTLS 1.2 handshake between the browser and the
+go2rtc sidecar. Three things about it are not obvious, and the patch's message has the detail:
+
+- **go2rtc takes the server's side of that handshake, where it used to take the client's.** In
+  DTLS 1.2 the client's curve list also says which curves a certificate may be on, so a client
+  offering P-384 alone is refused by a browser whose own certificate is P-256. Only the server
+  gets to choose.
+- **It needs pion/dtls 3.1.11 or later**, which the image now takes at its latest release. The
+  version go2rtc pins ignores the server's list. The patch's own test fails the build on that.
+- **It was tested against Chromium 158**, with the handshake read off the wire: P-384 agreed, a
+  P-384 certificate accepted, video playing. **Firefox and Safari have not been tried.** A browser
+  that will not agree P-384 gets no live view and keeps the still picture, which is the fallback
+  for every other failure too.
+
+There is no post-quantum option here yet. Chromium offers `X25519MLKEM768` in this handshake and
+pion cannot take it up; when it can, that group belongs in front of P-384, as on the TLS listeners.
 
 ### What stays on a 256-bit curve, because the other end decides
 
@@ -60,7 +79,7 @@ connect; TLS 1.2 clients, PrusaSlicer on macOS among them, have no hybrid and al
 | Web push, server identity (`VapidKeyStore.cs`) | ECDSA P-256 | Signature | RFC 8292 fixes the curve. |
 | Web push, payload encryption (`WebPushSubscriptionKeys.cs`) | ECDH on P-256 | Key agreement | RFC 8291 fixes the curve, and the browser makes the other key. |
 | Firmware image verification (`PrusaFirmwareVerifier.cs`) | ECDSA secp256k1 | Signature, verified only | The key is Prusa's. |
-| Live camera view (the go2rtc sidecar) | WebRTC's DTLS handshake, as go2rtc and the browser negotiate it | Both | Nothing in this repository configures it. Assume a 256-bit curve until someone has looked. |
+| Live camera view, the browser's certificate | ECDSA P-256 | Signature | The browser makes it, and WebRTC lets a page ask only for P-256 or RSA. Nothing verifies it beyond the fingerprint the browser itself sent over HTTPS. |
 
 What each of those would cost if the reports are right:
 

@@ -32,10 +32,10 @@ Co-Authored-By: Claude <noreply@anthropic.com>
  create mode 100644 pkg/webrtc/certificate_test.go
 
 diff --git a/internal/webrtc/webrtc.go b/internal/webrtc/webrtc.go
-index 2a5b4ad..a1ffdc5 100644
+index 90d4f79..0f98e39 100644
 --- a/internal/webrtc/webrtc.go
 +++ b/internal/webrtc/webrtc.go
-@@ -90,9 +90,9 @@ func Init() {
+@@ -92,9 +92,9 @@ func Init() {
  	PeerConnection = func(active bool) (*pion.PeerConnection, error) {
  		// active - client, passive - server
  		if active {
@@ -47,7 +47,7 @@ index 2a5b4ad..a1ffdc5 100644
  		}
  	}
  
-@@ -155,7 +155,7 @@ func asyncHandler(tr *ws.Transport, msg *ws.Message) (err error) {
+@@ -164,7 +164,7 @@ func asyncHandler(tr *ws.Transport, msg *ws.Message) (err error) {
  	if offer.ICEServers == nil {
  		pc, err = PeerConnection(false)
  	} else {
@@ -57,18 +57,18 @@ index 2a5b4ad..a1ffdc5 100644
  	if err != nil {
  		log.Error().Err(err).Caller().Send()
 diff --git a/pkg/webrtc/api.go b/pkg/webrtc/api.go
-index 5551d65..bd01b51 100644
+index 53b4419..52caeaa 100644
 --- a/pkg/webrtc/api.go
 +++ b/pkg/webrtc/api.go
-@@ -7,6 +7,7 @@ import (
+@@ -6,6 +6,7 @@ import (
+ 	"slices"
  
  	"github.com/AlexxIT/go2rtc/pkg/core"
- 	"github.com/AlexxIT/go2rtc/pkg/xnet"
 +	dtlsElliptic "github.com/pion/dtls/v3/pkg/crypto/elliptic"
  	"github.com/pion/ice/v4"
  	"github.com/pion/interceptor"
- 	"github.com/pion/webrtc/v4"
-@@ -112,6 +113,16 @@ func NewServerAPI(network, address string, filters *Filters) (*webrtc.API, error
+ 	"github.com/pion/interceptor/pkg/nack"
+@@ -135,6 +136,16 @@ func NewServerAPI(network, address string, filters *Filters) (*webrtc.API, error
  	// fix https://github.com/pion/webrtc/pull/2407
  	s.SetDTLSInsecureSkipHelloVerify(true)
  
@@ -82,9 +82,9 @@ index 5551d65..bd01b51 100644
 +	s.SetDTLSEllipticCurves(dtlsElliptic.P384)
 +	_ = s.SetAnsweringDTLSRole(webrtc.DTLSRoleServer)
 +
- 	if filters != nil && filters.Loopback {
- 		s.SetIncludeLoopbackCandidate(true)
- 	}
+ 	s.SetIncludeLoopbackCandidate(filters.IncludeLoopback())
+ 
+ 	// Non-nil interface or IP filters cause Pion to gather
 diff --git a/pkg/webrtc/certificate.go b/pkg/webrtc/certificate.go
 new file mode 100644
 index 0000000..6240656

@@ -13,8 +13,8 @@
 # where it did: a tag can be moved, a commit cannot.
 ARG HOMESPOOL_BASE_IMAGE=alpine:3
 ARG HOMESPOOL_BASE_DIGEST=
-ARG GO2RTC_VERSION=v1.9.14
-ARG GO2RTC_COMMIT=b5948cfb25404cc5cb37b166ecaa2dca20b11d4b
+ARG GO2RTC_VERSION=v1.10.0
+ARG GO2RTC_COMMIT=e220416fd477324be6d4e85491b1b2903a8bf4ee
 
 # The toolchain, by floating tag so each build takes the newest Go and so the newest standard
 # library - which, unlike the application's SDK, is compiled into the binary that ships. So it is
@@ -28,11 +28,7 @@ ARG HOMESPOOL_BUILDER_DIGEST=
 # why only these - and the exact versions, as tools/go-module-versions.sh resolves them from this
 # list: `module@version ...`. Empty takes each at its latest release at build time, and the label
 # says nothing.
-#
-# pion/dtls is here for a different reason from the other two, and patch 0006 does not work without
-# it: the release pins 3.0.10, whose server side of the handshake takes whichever curve the viewer
-# lists first and ignores its own list. 3.1.11 is the first that chooses from its own.
-ARG GO2RTC_UPDATED_MODULES="golang.org/x/crypto golang.org/x/net github.com/pion/dtls/v3"
+ARG GO2RTC_UPDATED_MODULES="golang.org/x/crypto golang.org/x/net"
 ARG GO2RTC_MODULE_VERSIONS=
 
 # Compiled on the build machine for the target, not emulated: go2rtc needs no cgo, so an arm64 image
@@ -84,12 +80,16 @@ RUN actual="$(git rev-parse HEAD)" && \
 # 0005: a username with an empty password let in anyone who sent that username and no password -
 # and the username is public. compose.yaml starts the API only when the file carrying the password
 # parses, but the password can still arrive empty, so it must lock everyone out, as it was always
-# taken to.
+# taken to. Since 1.10.0 the ONVIF server under /onvif/ skips that check for one of its own against
+# the same credential, which takes a digest of the empty password that anyone can compute, so the
+# patch closes it there too. allow_paths keeps /onvif/ unregistered in compose.yaml's hardened line
+# - the hole is the developer line's.
 #
 # 0006: live view's media is keyed by a DTLS handshake that pion, left alone, agrees on X25519 and
 # signs with a P-256 certificate. The patch offers P-384 only and makes the certificate on P-384,
 # and has go2rtc take the server's side of the handshake, which is the only side the curve list
-# decides anything from. docs/cryptography.md has why, and what it was tested against.
+# decides anything from. docs/cryptography.md has why, and what it was tested against. It needs
+# pion/dtls 3.1.11 or later, which 1.10.0 pins.
 #
 # Every patch by name, so one added to the directory cannot be skipped by accident; git apply fails
 # the build on a patch that no longer fits.
@@ -106,9 +106,10 @@ RUN git apply --verbose /patches/0005-Refuse-every-request-when-the-API-password
 COPY patches/0006-Keep-the-WebRTC-handshake-off-256-bit-curves.patch /patches/
 RUN git apply --verbose /patches/0006-Keep-the-WebRTC-handshake-off-256-bit-curves.patch
 
-# The two modules a scanner found fixes for, at their latest release, because they are the Go team's
-# own and keep their API - and pion/dtls, which is neither, because 0006 needs behaviour the pinned
-# one lacks. The rest stay at what the release was tested with.
+# The two modules a scanner found fixes for, at their latest release - and only those two, because
+# they are the Go team's own and keep their API; the rest stay at what the release was tested with.
+# pion/dtls among them: 0006 needs 3.1.11 or later, and 1.10.0 pins 3.1.16, so its test fails the
+# build on a release that ever takes an older one.
 # GOTOOLCHAIN stops go.mod asking for a toolchain download: this one is newer than the release needs.
 #
 # At the versions given when there are any, so the layer is rebuilt when a module has a new release
@@ -123,13 +124,9 @@ RUN go get ${GO2RTC_MODULE_VERSIONS:-$(for module in $GO2RTC_UPDATED_MODULES; do
 # test pattern arrives with its tables whether it is there or not - and without it Safari paints
 # nothing. 0006's is the other one with no second witness: without it, or on a pion/dtls too old for
 # it, live view works exactly as before and is simply back on X25519.
-#
-# -mod=mod because the newer pion/dtls brings a newer testify, whose own imports go.sum has no
-# entries for: go get records what the binary needs, not what a dependency's test helper does. This
-# lets the test run add them. Nothing it adds reaches the binary.
-RUN go test -mod=mod ./pkg/mjpeg/ ./pkg/yaml/ ./internal/api/ ./pkg/webrtc/
+RUN go test ./pkg/mjpeg/ ./pkg/yaml/ ./internal/api/ ./pkg/onvif/ ./pkg/webrtc/
 
-# Upstream's own flags. The version it reports is written into main.go, so it still says 1.9.14.
+# Upstream's own flags. The version it reports is written into main.go, as the release left it.
 RUN GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -trimpath -ldflags "-s -w" -o /out/go2rtc .
 
 FROM ${HOMESPOOL_BASE_IMAGE}${HOMESPOOL_BASE_DIGEST:+@${HOMESPOOL_BASE_DIGEST}}

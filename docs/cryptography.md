@@ -67,10 +67,13 @@ go2rtc sidecar. Three things about it are not obvious, and the patch's message h
   DTLS 1.2 the client's curve list also says which curves a certificate may be on, so a client
   offering P-384 alone is refused by a browser whose own certificate is P-256. Only the server
   gets to choose.
-- **It needs pion/dtls 3.1.11 or later**, which the image now takes at its latest release. The
-  version go2rtc pins ignores the server's list. The patch's own test fails the build on that.
-- **It was tested against Chromium 158**, with the handshake read off the wire: P-384 agreed, a
-  P-384 certificate accepted, video playing. **Firefox and Safari have not been tried.** A browser
+- **It needs pion/dtls 3.1.11 or later**, which go2rtc 1.10.0 pins (3.1.16); the 3.0.10 that
+  1.9.14 pinned ignores the server's list. The patch's own test fails the build on an older one.
+- **It was tested against Chromium 158**, on 1.9.14 with pion/dtls taken newer and again on
+  1.10.0 as released, with the handshake read off the wire: P-384 agreed, a P-384 certificate
+  accepted, video playing. Unpatched 1.10.0 agrees X25519 and presents P-256 to the same browser.
+  As the server, go2rtc also picks the SRTP profile, and Chromium then lands on AEAD_AES_256_GCM
+  rather than AES128_CM_HMAC_SHA1_80. **Firefox and Safari have not been tried.** A browser
   that will not agree P-384 gets no live view and keeps the still picture, which is the fallback
   for every other failure too.
 

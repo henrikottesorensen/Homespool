@@ -72,6 +72,23 @@ public sealed class CameraCredentialTests : IDisposable
     }
 
     /// <summary>
+    /// go2rtc gives up on a frame after 15 s unless told otherwise, so a longer TimeoutSeconds
+    /// only takes effect if the address carries it.
+    /// </summary>
+    [Fact]
+    public void TheFrameAddressCarriesTheConfiguredTimeout()
+    {
+        CameraOptions options = OptionsFor(credentialed: true);
+        options.TimeoutSeconds = 45;
+
+        Go2RtcClient client = new(Substitute.For<IHttpClientFactory>(),
+                                  TestOptions.Monitor(options),
+                                  NullLogger<Go2RtcClient>.Instance);
+
+        client.FrameUrl(Guid.NewGuid())!.Query.Should().EndWith("&timeout=45");
+    }
+
+    /// <summary>
     /// The one that closes the hole: registering a source is how a camera address reaches the
     /// sidecar, so refusing here is what stops an uncredentialed sidecar being handed one.
     /// </summary>

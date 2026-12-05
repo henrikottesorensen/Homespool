@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -224,6 +225,42 @@ public sealed class CameraMjpegStreamTests : IAsyncLifetime
             using HttpResponseMessage response = await OpenAsync(client, camera.Uuid);
 
             response.StatusCode.Should().Be(HttpStatusCode.BadGateway);
+        }
+    }
+
+    /// <summary>
+    /// A camera that connects and then sends nothing is a bad gateway too - and in good time, though
+    /// the sidecar sends no headers at all for it, so the relay's first-frame wait has to cover the
+    /// wait for headers as well as the wait for a part.
+    /// </summary>
+    [Fact]
+    public async Task ACameraThatStallsIsABadGatewayInGoodTime()
+    {
+        (HSUser user, HttpClient client) = await EnrolmentFlowHelper.CreateAuthenticatedUserAsync(
+            _factory, "mjpeg-stalled@example.com");
+
+        using (client)
+        {
+            Camera camera = await CameraPage.AddNetworkCameraAsync(_factory, client, user, "stalled", Source);
+
+            // Stalled after it was saved, so its codecs are already known and the endpoint gets as
+            // far as asking the sidecar for pictures.
+            _sidecar.AddCamera(Source, FakeCamera.Jpeg with { TablesInStream = false, Stalls = true });
+
+            // Only so a relay that never gives up fails this rather than hangs it. Timed as well,
+            // because the in-memory server still hands back the 502 the endpoint writes once this
+            // cancels it - a relay that waited for the viewer to leave would pass on the status alone.
+            using CancellationTokenSource viewer = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            viewer.CancelAfter(TimeSpan.FromSeconds(30));
+
+            Stopwatch waited = Stopwatch.StartNew();
+
+            using HttpRequestMessage request = new(HttpMethod.Get, $"/api/v1/cameras/{camera.Uuid}/stream.mjpeg");
+            using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, viewer.Token);
+
+            response.StatusCode.Should().Be(HttpStatusCode.BadGateway);
+            waited.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(20),
+                                               "the relay gives up after its own first-frame wait, not when the viewer does");
         }
     }
 

@@ -114,6 +114,32 @@ public sealed class CameraRegistrationTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// A camera that connects and then sends no frame - which go2rtc answers with a 500 rather than
+    /// the empty 200 it gives a camera that is not there - is saved with the same network hint.
+    /// </summary>
+    [Fact]
+    public async Task ACameraThatStallsIsSavedWithTheNetworkHint()
+    {
+        _sidecar.AddCamera(Source, FakeCamera.H264 with { Stalls = true });
+
+        (HSUser user, HttpClient client) = await EnrolmentFlowHelper.CreateAuthenticatedUserAsync(
+            _factory, "camera-stalled@example.com");
+
+        using (client)
+        {
+            Camera camera = await CameraPage.AddNetworkCameraAsync(_factory, client, user, "stalled", Source);
+
+            (await CameraPage.AlertAsync(client, "warning")).Should().Be(
+                CameraPage.Localised(_factory, "Cameras_NoPictureNetwork"));
+
+            _sidecar.Streams.Should().ContainKey(camera.Uuid.ToString(),
+                                                 "a camera that stalls while it is set up is still worth keeping");
+            _factory.Services.GetRequiredService<CameraLiveAvailability>().Remembered(camera.Uuid).Should().BeNull(
+                "a camera that sent nothing is not probed for codecs on save");
+        }
+    }
+
+    /// <summary>
     /// A source the sidecar refuses is still saved, and the page says the stream server would not
     /// take it rather than that the camera is silent.
     /// </summary>

@@ -10,21 +10,29 @@ place that lists them all.
 
 ## What happened, as far as anyone outside knows
 
-- **A joint statement from Anthropic and OpenAI** said their models had found weaknesses in
-  widely deployed cryptography. It names no algorithm, says post-quantum standards rest on different
-  mathematics and do not share the weakness, and says there is no immediate threat.
-- **The NSA's guidance** from the same week is reported to endorse P-384 and P-521 and no smaller curve. That
-  omission is where "256-bit curves are weakened" comes from: P-256, secp256k1 and the Curve25519
-  family alike.
-- **The attack is reported to be classical**, not quantum. If so, RSA and the post-quantum
-  algorithms are outside it, and so is everything symmetric.
+- **A joint statement from OpenAI and Anthropic**, on 5 December, said researchers at each had
+  separately found weaknesses in "some of the cryptography that protects the internet" while
+  testing unreleased models. The weaknesses are "in the underlying mathematics and have always
+  existed". It names no algorithm. **The only thing it vouches for is NIST's post-quantum
+  standards**, which "rely on different math principles that do not share the same weaknesses",
+  and it says there is no immediate threat to the public. Both companies moved their own
+  migration to post-quantum from several years out to the first half of 2027.
+- **The NSA's advisory** of 2 December, which the statement says refers to these discoveries, is
+  reported to keep P-384 and P-521 among curves and no smaller one, and to accept RSA 3072 or P-384
+  for classical roots of trust. That omission is where "256-bit curves are weakened" comes from:
+  P-256, secp256k1 and the Curve25519 family alike.
+- **So the weakness is mathematical, not a quantum computer**, and that much is in the statement
+  itself. That it is confined to 256-bit curves is an inference from the advisory. Nothing public
+  says RSA 3072 or P-384 is affected - and nothing says they are safe either. They are what the
+  advisory is reported to tolerate on the way to post-quantum, not a destination.
 - **Browsers and OpenSSH are moving anyway.** Chrome stops trusting P-256 certificate authority
   keys in March 2027, Mozilla has said Firefox will rank P-384 above both X25519 and P-256, and
   OpenSSH's development tree has `ssh-keygen` making ECDSA P-384 keys by default.
 
-**No break has been published or demonstrated**, and the list above is press coverage, not the
-primary documents. Everything below is positioning against a report
-whose details are not public, and should be re-read when they are.
+**No break has been published or demonstrated.** The statement is quoted from its own text; the
+advisory and everything after it in the list above is press coverage, not the primary documents.
+Everything below is positioning against findings whose details are deliberately not public, and
+should be re-read when they are.
 
 ## Two kinds of exposure
 
@@ -107,8 +115,10 @@ What each of those would cost if the reports are right:
 | Passwords, recovery codes, API tokens, sign-in cookies | Hashes and symmetric keys |
 | Authenticator-app codes | HMAC-SHA1, as RFC 6238 specifies |
 
-RSA is why the people-facing certificates needed no change. It is also the first thing to revisit
-if the threat turns out to be a quantum one after all, because RSA falls to that with the curves.
+RSA is why the people-facing certificates needed no change. That rests on the advisory as
+reported, not on the statement, which vouches for nothing classical: RSA 3072 is where these keys
+can stay for now, and the first thing to revisit when the details are published or when a
+post-quantum signature is something browsers and the framework accept.
 
 ### What belongs to someone else's defaults
 
@@ -130,5 +140,7 @@ if the threat turns out to be a quantum one after all, because RSA falls to that
 - **A post-quantum or larger-curve algorithm that platform passkeys actually offer.** Then the
   passkey options can prefer it, and later require it.
 - **A revision of the Web Push RFCs**, shipped in browsers.
-- **Published details of the weakness.** If it reaches P-384, the TLS fallback has to become a
-  second hybrid group; if it is narrower than reported, nothing here needs undoing.
+- **Published details of the weakness.** If it reaches P-384 or RSA, everything in the first
+  table but the hybrid group is exposed again, and the answer is post-quantum throughout: a second
+  hybrid group for the TLS fallback, and new certificates. If it is narrower than reported,
+  nothing here needs undoing.

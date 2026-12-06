@@ -23,6 +23,12 @@ namespace Homespool.Host.Cameras;
 /// <see cref="FirstFrameTimeout"/> is reported as exactly that.
 /// </para>
 /// <para>
+/// <b>The wait starts before the connection is opened, not when the headers arrive.</b> For a
+/// camera it reaches and then hears nothing from, go2rtc 1.10.0 sends no headers either - no status
+/// line at all until the first frame - so a deadline started on the headers never starts, and the
+/// viewer's request, and its stream slot, would be held for as long as the viewer waited.
+/// </para>
+/// <para>
 /// After that first part the stream is passed on as it comes - see <see cref="MjpegFirstPartBuffer"/>.
 /// </para>
 /// <para>
@@ -63,8 +69,13 @@ public sealed class CameraStreamRelay
     /// </summary>
     public async Task<LiveMjpegStream?> OpenAsync(Guid cameraUuid, CancellationToken cancellationToken)
     {
+        using CancellationTokenSource firstFrame =
+            CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+        firstFrame.CancelAfter(FirstFrameTimeout);
+
         HttpResponseMessage? upstream = await _streamServer
-                                              .OpenMjpegStreamAsync(cameraUuid, cancellationToken)
+                                              .OpenMjpegStreamAsync(cameraUuid, firstFrame.Token)
                                               .ConfigureAwait(false);
 
         if (upstream is null)
@@ -94,11 +105,6 @@ public sealed class CameraStreamRelay
 
             Stream body = await upstream.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
             MjpegFirstPartBuffer firstPart = new(body);
-
-            using CancellationTokenSource firstFrame =
-                CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-
-            firstFrame.CancelAfter(FirstFrameTimeout);
 
             if (!await firstPart.TryBufferFirstPartAsync(firstFrame.Token).ConfigureAwait(false))
             {

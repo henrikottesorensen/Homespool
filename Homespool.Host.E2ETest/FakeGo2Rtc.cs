@@ -45,7 +45,9 @@ namespace Homespool.Host.E2ETest;
 /// the restart after it; a WebRTC offer
 /// the camera's codecs cannot meet is refused by a body saying <c>codecs not matched</c>, not by
 /// its status; a camera that is not there is answered by <c>frame.jpeg</c> and <c>stream.mjpeg</c>
-/// alike with a 200 and nothing in it; and <c>stream.mjpeg</c>'s frames carry their Huffman tables,
+/// alike with a 200 and nothing in it; a camera that connects and then sends nothing is answered by
+/// <c>frame.jpeg</c> with a 500 saying <c>can't get frame</c>, and by <c>stream.mjpeg</c> with
+/// nothing at all, not even a status line, until the viewer leaves; and <c>stream.mjpeg</c>'s frames carry their Huffman tables,
 /// because Homespool's image adds them to the frames a USB camera sends without.
 /// </para>
 /// <para>
@@ -68,6 +70,9 @@ public sealed class FakeGo2Rtc : IAsyncDisposable
 
     /// <summary>go2rtc's own answer for a stream name it does not hold, from a handler that exists.</summary>
     private const string StreamNotFound = "stream not found";
+
+    /// <summary>go2rtc's <c>frame.jpeg</c> once its wait for a frame runs out, as <c>http.Error</c> writes it.</summary>
+    private const string CannotGetFrame = "can't get frame\n";
 
     /// <summary>Go's mux, answering a path no handler was registered for.</summary>
     private const string PageNotFound = "404 page not found";
@@ -542,6 +547,12 @@ public sealed class FakeGo2Rtc : IAsyncDisposable
                 context.Response.ContentLength = 0;
                 break;
 
+            case { Stalls: true }:
+                // Since 1.10.0, what go2rtc gives once the request's timeout - 15 s unless it names
+                // one - passes with the camera connected and no frame. The wait is left out.
+                await AnswerAsync(context, StatusCodes.Status500InternalServerError, CannotGetFrame);
+                break;
+
             default:
                 // With tables: go2rtc's still endpoint repairs a frame that has none.
                 context.Response.ContentType = MediaTypeNames.Image.Jpeg;
@@ -565,6 +576,14 @@ public sealed class FakeGo2Rtc : IAsyncDisposable
         if (!camera.Producing)
         {
             context.Response.ContentLength = 0;
+            return;
+        }
+
+        // go2rtc writes nothing - no status, no headers - until the first frame, so a camera that
+        // never sends one holds the request open with nothing on it until the viewer gives up.
+        if (camera.Stalls)
+        {
+            await HoldUntilTheViewerLeavesAsync(context);
             return;
         }
 
@@ -616,6 +635,31 @@ public sealed class FakeGo2Rtc : IAsyncDisposable
         finally
         {
             Interlocked.Decrement(ref _openMjpegStreams);
+        }
+    }
+
+    private async Task HoldUntilTheViewerLeavesAsync(HttpContext context)
+    {
+        CancellationToken cut;
+
+        lock (_gate)
+        {
+            cut = _cut.Token;
+        }
+
+        using CancellationTokenSource watching = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, cut);
+
+        try
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, watching.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            // As a stream that was sending: a cut takes the connection with it.
+            if (cut.IsCancellationRequested)
+            {
+                context.Abort();
+            }
         }
     }
 
@@ -902,12 +946,19 @@ public enum FakeOfferAnswer
 /// How long its MJPEG stream holds back the first part, in real time - the stretch in which a viewer
 /// has asked and has nothing yet, which a page's own clock can then be run through.
 /// </param>
+/// <param name="Stalls">
+/// Whether it accepts the sidecar's connection and then never sends a frame: <c>frame.jpeg</c>
+/// answers 500 and <c>stream.mjpeg</c> answers nothing at all. Measured on go2rtc 1.10.0 with an
+/// MJPEG camera that sent its headers and then went quiet. Only for a camera that is
+/// <paramref name="Producing"/>; one that is not is never connected to stall.
+/// </param>
 public sealed record FakeCamera(IReadOnlySet<string> Codecs,
                                 bool Producing,
                                 FakeOfferAnswer Offer,
                                 bool TablesInStream = true,
                                 bool Garbled = false,
-                                TimeSpan FirstPartDelay = default)
+                                TimeSpan FirstPartDelay = default,
+                                bool Stalls = false)
 {
     /// <summary>
     /// A USB camera's usual shape: Motion-JPEG, producing - and never watchable over WebRTC, which

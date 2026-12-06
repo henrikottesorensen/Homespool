@@ -3558,6 +3558,14 @@ A stick that already works with your printer is the right stick. If you are form
   <data name="Firmware_UploadHelp" xml:space="preserve">
     <value>Download this printer's firmware from Prusa and upload the .bbf file here. Only images signed by Prusa are accepted, and a stored image can be used on any printer of the same kind.</value>
   </data>
+  <data name="Firmware_DropHere" xml:space="preserve">
+    <value>Drop a .bbf file here to upload it, or choose one, up to {0}.</value>
+    <comment>{0} is the largest image accepted, formatted as a size.</comment>
+  </data>
+  <data name="Firmware_DropOneOnly" xml:space="preserve">
+    <value>Drop one firmware image at a time - {1} were dropped.</value>
+    <comment>Shown by script when a drop carries more than one file. {0} is always 1 and unused; {1} is how many were dropped, always 2 or more.</comment>
+  </data>
   <data name="Firmware_UploadLabel" xml:space="preserve">
     <value>Firmware image (.bbf)</value>
   </data>

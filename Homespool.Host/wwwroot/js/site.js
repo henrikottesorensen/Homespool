@@ -75,7 +75,12 @@
     // one to the same handler in turn, then reload once. Sequential rather than concurrent because
     // the handler holds one pending-conflict slot at a time - two uploads racing each other through
     // it would let the second's answer clobber the first's before anyone saw the question.
+    //
+    // A zone may lower the cap with data-upload-max. The firmware page sets 1: an image is a thing you
+    // install, not a batch, so a drop of several is refused with the zone's own sentence rather than
+    // asked about - the confirm below is never reached there.
     const MAX_DROPPED_FILES = 16;
+    const maxFiles = Number(zone.dataset.uploadMax) || MAX_DROPPED_FILES;
 
     function uploadDropped(files) {
         const status = document.createElement("p");
@@ -142,8 +147,8 @@
         // Past the cap this refuses outright rather than offering a partial upload: silently
         // keeping sixteen out of however many were dropped is its own kind of surprise, and asking
         // "upload sixteen and skip the rest?" only invites picking a number nobody chose.
-        if (dropped.length > MAX_DROPPED_FILES) {
-            window.alert(format(zone.dataset.uploadTooMany, MAX_DROPPED_FILES, dropped.length));
+        if (dropped.length > maxFiles) {
+            window.alert(format(zone.dataset.uploadTooMany, maxFiles, dropped.length));
 
             return;
         }

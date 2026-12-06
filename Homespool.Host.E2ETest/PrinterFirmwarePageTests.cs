@@ -78,6 +78,13 @@ public sealed class PrinterFirmwarePageTests : IAsyncLifetime
             // load - and these tests read the page without running any, so its absence is asserted here.
             page.Should().Contain("/js/live-region.", "the file name carries a fingerprint");
             page.Should().Contain("/js/dismiss-alert.");
+
+            // The upload is the Files page's drop zone, held to one image per drop; the browser tests
+            // drop onto it. The form inside still posts without script.
+            page.Should().Contain("data-upload-dropzone", "site.js finds the zone by this attribute");
+            page.Should().Contain("data-upload-max=\"1\"");
+            page.Should().Contain("Drop a .bbf file here to upload it, or choose one, up to 32 MiB.");
+            page.Should().Contain("enctype=\"multipart/form-data\"");
         }
     }
 

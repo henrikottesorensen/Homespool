@@ -3426,6 +3426,12 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
   <data name="Firmware_UploadHelp" xml:space="preserve">
     <value>Hent printerens firmware hos Prusa, og upload .bbf-filen her. Kun filer signeret af Prusa bliver taget imod, og en gemt fil kan bruges på alle printere af samme slags.</value>
   </data>
+  <data name="Firmware_DropHere" xml:space="preserve">
+    <value>Slip en .bbf-fil her for at uploade den, eller vælg en, op til {0}.</value>
+  </data>
+  <data name="Firmware_DropOneOnly" xml:space="preserve">
+    <value>Slip én firmwarefil ad gangen - {1} blev sluppet.</value>
+  </data>
   <data name="Firmware_UploadLabel" xml:space="preserve">
     <value>Firmwarefil (.bbf)</value>
   </data>

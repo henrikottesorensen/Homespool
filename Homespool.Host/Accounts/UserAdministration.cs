@@ -57,8 +57,8 @@ namespace Homespool.Host.Accounts;
 /// because its username stopped validating against somebody else's - which is exactly the moment the
 /// act must not fail. The same reasoning <see cref="AttemptLimiter"/> already applies to a counter
 /// bump, and it matters more here. <c>UserManager.RemovePasskeyAsync</c> is the sharpest case: the
-/// store saves the deletion before the validators run, so a refusal comes back as a failed result for
-/// a passkey that is already gone, and the result says nothing about whether it was revoked.
+/// deletion is saved with the account row, so a refused row - a validator's, or a concurrency stamp
+/// another write moved - leaves standing the passkey a compromised account's attacker holds.
 /// </para>
 /// </remarks>
 public sealed class UserAdministration

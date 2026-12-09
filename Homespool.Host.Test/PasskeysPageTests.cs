@@ -399,9 +399,9 @@ public sealed class PasskeysPageTests : IDisposable
     }
 
     /// <summary>
-    /// The store saves the delete before the manager saves the account row, so a refused row after it
-    /// still leaves the passkey gone - the page and the owner's mail say so, and the refusal is logged
-    /// by its codes rather than lost.
+    /// The delete is saved with the account row, in one transaction, so a refused row leaves the
+    /// passkey where it was - the page says it was not removed, the owner is not told it went, and the
+    /// refusal is logged by its codes rather than lost.
     /// </summary>
     /// <remarks>
     /// Refused the way it still can be: another write moved the account's concurrency stamp between the
@@ -409,7 +409,7 @@ public sealed class PasskeysPageTests : IDisposable
     /// <c>UpdateUserValidationTests</c>.
     /// </remarks>
     [Fact]
-    public async Task ARemovalWhoseAccountRowIsRefusedStillRemovesAndLogsTheRefusal()
+    public async Task ARemovalWhoseAccountRowIsRefusedKeepsThePasskeyAndSaysSo()
     {
         // Arrange
         await using Rig rig = await Rig.CreateAsync(this);
@@ -425,14 +425,36 @@ public sealed class PasskeysPageTests : IDisposable
 
         // Assert
         result.Should().BeOfType<RedirectToPageResult>();
-        (await rig.Users.GetPasskeysAsync(user)).Should().BeEmpty("the store saved the delete before the validators ran");
-        model.StatusMessage.Should().Be("Passkey removed.");
-        rig.Mail.SentEmails.Should().ContainSingle();
+        (await rig.PasskeyRowsAsync()).Should().Be(1, "the delete rolled back with the account row");
+        model.StatusMessage.Should().Be("The passkey could not be removed. Try again.");
+        model.StatusMessageKind.Should().Be(StatusKind.Danger);
+        rig.Mail.SentEmails.Should().BeEmpty("no passkey was removed");
 
         FakeLogRecord warning = logger.Collector.GetSnapshot().Should().ContainSingle(record => record.Level == LogLevel.Warning).Subject;
         warning.StructuredState.Should().Contain(property => property.Key == "UserId" && property.Value == user.Id.ToString(CultureInfo.InvariantCulture));
         warning.StructuredState.Should().Contain(property => property.Key == "IdentityErrorCodes" && property.Value == "ConcurrencyFailure");
         warning.Message.Should().NotContain(name, "the codes are logged, not the descriptions that carry the name");
+    }
+
+    /// <summary>The new name is saved with the account row too, so a refused row keeps the old one.</summary>
+    [Fact]
+    public async Task ARenameWhoseAccountRowIsRefusedKeepsTheOldNameAndSaysSo()
+    {
+        // Arrange
+        await using Rig rig = await Rig.CreateAsync(this);
+        HSUser user = await rig.AddUserAsync("owner@example.com");
+        UserPasskeyInfo passkey = await rig.SeedPasskeyAsync(user, "laptop");
+        (PasskeysModel model, _) = rig.NewModel(user);
+        await rig.MoveConcurrencyStampBehindTheContextAsync(user);
+
+        // Act
+        IActionResult result = await model.OnPostRenameAsync(PasskeysModel.IdOf(passkey), "desktop");
+
+        // Assert
+        result.Should().BeOfType<RedirectToPageResult>();
+        (await rig.PasskeyNamesAsync()).Should().Equal("laptop");
+        model.StatusMessage.Should().Be("The passkey could not be renamed. Try again.");
+        model.StatusMessageKind.Should().Be(StatusKind.Danger);
     }
 
     [Fact]
@@ -536,6 +558,30 @@ public sealed class PasskeysPageTests : IDisposable
                 services => services.Configure<Middleware.SecurityOptions>(security => security.PasskeyServerDomain = RelyingPartyId));
 
             return new Rig(context, provider);
+        }
+
+        /// <summary>
+        /// The passkey rows as the database holds them, read on a connection of its own: the rig's
+        /// context still tracks whatever a refused save left behind.
+        /// </summary>
+        public async Task<int> PasskeyRowsAsync()
+        {
+            return (await PasskeyNamesAsync()).Count;
+        }
+
+        /// <inheritdoc cref="PasskeyRowsAsync"/>
+        public async Task<List<string?>> PasskeyNamesAsync()
+        {
+            DbContextOptions<HomespoolDbContext> options = new DbContextOptionsBuilder<HomespoolDbContext>()
+                                                           .UseSqlite(_context.Database.GetConnectionString())
+                                                           .Options;
+
+            await using HomespoolDbContext fresh = new(options);
+
+            return await fresh.Set<IdentityUserPasskey<long>>()
+                              .AsNoTracking()
+                              .Select(p => p.Data.Name)
+                              .ToListAsync(TestContext.Current.CancellationToken);
         }
 
         /// <summary>

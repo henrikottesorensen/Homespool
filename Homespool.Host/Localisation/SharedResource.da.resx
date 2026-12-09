@@ -731,6 +731,12 @@
   <data name="Passkeys_Removed" xml:space="preserve">
     <value>Adgangsnøgle fjernet.</value>
   </data>
+  <data name="Passkeys_RenameFailed" xml:space="preserve">
+    <value>Adgangsnøglen kunne ikke omdøbes. Prøv igen.</value>
+  </data>
+  <data name="Passkeys_RemoveFailed" xml:space="preserve">
+    <value>Adgangsnøglen kunne ikke fjernes. Prøv igen.</value>
+  </data>
   <data name="Passkeys_Gone" xml:space="preserve">
     <value>Den adgangsnøgle var allerede væk.</value>
   </data>

@@ -127,8 +127,12 @@ public sealed class UserPasswordAuthenticationHandler : AuthenticationHandler<Au
         }
 
         // Username first because it is the cheaper lookup; the order settles nothing, since the two
-        // namespaces cannot overlap.
-        HSUser? user = await _users.FindByNameAsync(login) ?? await _users.FindByEmailAsync(login);
+        // namespaces cannot overlap. An identifier longer than either can be is not looked up at all:
+        // no account holds it, and since 10.0.16 the framework's normalizer throws on a long one that
+        // is not ASCII rather than normalise it.
+        HSUser? user = login.Length > EmailAddresses.MaxLength ?
+            null :
+            await _users.FindByNameAsync(login) ?? await _users.FindByEmailAsync(login);
 
         if (user is null)
         {

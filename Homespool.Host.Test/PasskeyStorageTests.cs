@@ -78,7 +78,9 @@ public sealed class PasskeyStorageTests : IDisposable
 
         // Assert
         added.Succeeded.Should().BeTrue();
-        listed.Should().ContainSingle();
+        listed.Should().ContainSingle()
+              .Which.PublicKey.Should().Equal(passkey.PublicKey,
+                                              "the list projects the key out of the JSON on its own, and SQLite would hand back its hex text");
         found.Should().NotBeNull();
         found!.CredentialId.Should().Equal(passkey.CredentialId);
         found.PublicKey.Should().Equal(passkey.PublicKey);

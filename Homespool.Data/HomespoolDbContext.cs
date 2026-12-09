@@ -1,9 +1,12 @@
 using System;
+using System.Collections;
+using System.Linq;
 
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 using Homespool.Model;
 using Homespool.Model.Entities;
@@ -206,7 +209,25 @@ public class HomespoolDbContext : IdentityDbContext<HSUser, IdentityRole<long>, 
             // backup flags, and the raw attestation object and client data from enrolment. Nothing
             // inside it is queryable, and at one-to-tens-of-users nothing needs to be - the two
             // screens that list passkeys read them in memory. A WHERE on any of it is a schema change.
-            entity.OwnsOne(e => e.Data, data => data.ToJson());
+            //
+            // The public key is written into that JSON as hex text, which is how SQLite's provider
+            // writes any byte array there. Read back with the record it comes out right; projected on
+            // its own, as the store's GetPasskeysAsync does since 10.0.16, the provider takes the hex
+            // text for the bytes. The framework's own block converts it explicitly on SQLite since
+            // that release, and this does the same. What is stored does not change. The comparer is
+            // the one a byte array has without a converter, by content, which the converter would
+            // otherwise lose.
+            entity.OwnsOne(e => e.Data, data =>
+            {
+                data.ToJson();
+                data.Property(p => p.PublicKey)
+                    .HasConversion(value => Convert.ToHexString(value),
+                                   value => Convert.FromHexString(value),
+                                   new ValueComparer<byte[]>(
+                                       (left, right) => StructuralComparisons.StructuralEqualityComparer.Equals(left, right),
+                                       value => StructuralComparisons.StructuralEqualityComparer.GetHashCode(value),
+                                       value => value.ToArray()));
+            });
 
             // A deleted account takes its passkeys with it, as it takes its API tokens: a credential
             // pointing at a user id that no longer resolves guards nothing. The index serves the one

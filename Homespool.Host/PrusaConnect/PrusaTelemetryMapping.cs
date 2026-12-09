@@ -374,13 +374,18 @@ public static class PrusaTelemetryMapping
     {
         ArgumentNullException.ThrowIfNull(info);
 
+        // Firmware 8.0 moved the nozzle, the MMU and every tool into the typed tools object, keyed
+        // 0-based; read there, they come out numbered as the flat shape numbered them.
+        bool typed = TypedToolReporting.IsTyped(info);
+        float? nozzle = typed ? TypedToolReporting.NozzleDiameter(info.Tools) : info.NozzleDiameter;
+
         return new PrinterIdentityUpdate(
             Reported(info.Firmware, PrusaConnectConstants.FirmwareMaxLength),
             Reported(info.PrinterType, PrusaConnectConstants.PrinterTypeMaxLength),
-            info.NozzleDiameter is > 0 ? info.NozzleDiameter : null,
-            info.Mmu?.Enabled,
+            nozzle is > 0 ? nozzle : null,
+            typed ? TypedToolReporting.HasMmu(info.Tools) : info.Mmu?.Enabled,
             Reported(info.SerialNumber, PrusaConnectConstants.SerialNumberMaxLength),
-            ToToolUpdates(info.Tools));
+            typed ? TypedToolReporting.ToToolUpdates(info.Tools) : ToToolUpdates(info.Tools));
     }
 
     /// <summary>
@@ -442,7 +447,7 @@ public static class PrusaTelemetryMapping
     /// A slot's or a tool's <c>material</c>, where an over-length name reads as none reported. These
     /// blocks are atomic, so there is no last-known to fall back on as the flat field has.
     /// </summary>
-    private static string? BlockMaterial(string? reported)
+    internal static string? BlockMaterial(string? reported)
     {
         return reported is { Length: > PrusaConnectConstants.MaterialMaxLength } ? null : LoadedFilament.Of(reported);
     }

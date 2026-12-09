@@ -45,12 +45,19 @@ public sealed class FakePrinterClient : IAsyncDisposable
     private WebSocket? _socket;
     private Exception? _replyFault;
 
+    /// <summary>
+    /// The first tool's material as this connection's last own <c>INFO</c> reported it - what
+    /// <see cref="NextOwnMessage"/> compares against to send another when it changes.
+    /// </summary>
+    private string? _materialInInfo;
+
     /// <summary>Creates a fake with the given identity; null options take every firmware default.</summary>
     public FakePrinterClient(PrinterIdentity identity,
                              TimeProvider timeProvider,
                              FakePrinterOptions? options = null)
     {
         Identity = identity;
+        Device = new FakeDevice { ReportsTypedTools = identity.ReportsTypedTools };
         _options = options ?? new FakePrinterOptions();
         _policy = _options.Policy ?? new FirmwareFaithfulPolicy(identity, timeProvider);
     }
@@ -59,7 +66,7 @@ public sealed class FakePrinterClient : IAsyncDisposable
     public PrinterIdentity Identity { get; }
 
     /// <summary>The device-side state machine; set it up (e.g. <see cref="FakeDevice.StartPrint"/>) before connecting.</summary>
-    public FakeDevice Device { get; } = new();
+    public FakeDevice Device { get; }
 
     /// <summary>
     /// The bearer token presented on the upgrade. Set by <see cref="EnrolAsync"/>, or directly for
@@ -205,7 +212,7 @@ public sealed class FakePrinterClient : IAsyncDisposable
     {
         WebSocket socket = _socket ?? throw new InvalidOperationException("Not connected - call ConnectAsync first.");
 
-        await SendMessageAsync(EventMessageBuilder.BuildInfo(Identity, Device.WireState, null, Device.JobId, Device.FreeSpace),
+        await SendMessageAsync(BuildOwnInfo(),
                                cancellationToken);
 
         // The connection ending ends the telemetry too. The read loop is what sees it end, while the
@@ -258,7 +265,7 @@ public sealed class FakePrinterClient : IAsyncDisposable
 
         await PostMessageAsync(
             httpClient,
-            EventMessageBuilder.BuildInfo(Identity, Device.WireState, null, Device.JobId, Device.FreeSpace),
+            BuildOwnInfo(),
             cancellationToken);
 
         if (_options.TelemetrySource is null)
@@ -356,15 +363,41 @@ public sealed class FakePrinterClient : IAsyncDisposable
     /// The next message the device sends of its own accord, or null when its telemetry source has ended.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// A device event the printer decided to send - an attention it just raised - goes ahead of the
     /// timed telemetry, which is the order a real one produces: the state change is reported when it
     /// happens, not at the next tick.
+    /// </para>
+    /// <para>
+    /// On firmware that reports typed tools, a changed material sends a fresh <c>INFO</c> next, as
+    /// the material is in the firmware's info fingerprint and 8.0 telemetry no longer carries it -
+    /// <c>INFO</c> is the only place a server can learn of the change.
+    /// </para>
     /// </remarks>
     private byte[]? NextOwnMessage()
     {
-        return Device.PendingEvents.Count > 0 ?
-            Device.PendingEvents.Dequeue() :
-            _options.TelemetrySource!.NextMessage(Device);
+        if (Device.PendingEvents.Count > 0)
+        {
+            return Device.PendingEvents.Dequeue();
+        }
+
+        if (Identity.ReportsTypedTools && Device.MaterialOf(1) != _materialInInfo)
+        {
+            return BuildOwnInfo();
+        }
+
+        return _options.TelemetrySource!.NextMessage(Device);
+    }
+
+    /// <summary>
+    /// An <c>INFO</c> of the device's own, with no command id, noting the material it reports.
+    /// </summary>
+    private byte[] BuildOwnInfo()
+    {
+        _materialInInfo = Device.MaterialOf(1);
+
+        return EventMessageBuilder.BuildInfo(Identity, Device.WireState, null, Device.JobId, Device.FreeSpace,
+                                             _materialInInfo);
     }
 
     /// <summary>

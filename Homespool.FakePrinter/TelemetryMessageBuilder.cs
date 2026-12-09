@@ -42,6 +42,11 @@ public static class TelemetryMessageBuilder
     }
 
     /// <summary>The full shape - everything the single-tool capture printer sends, minus its chamber.</summary>
+    /// <remarks>
+    /// On a device that <see cref="FakeDevice.ReportsTypedTools"/>, the nozzle, its target, the fans,
+    /// the material, <c>filament</c> and the <c>slot</c> block give way to one <c>tools</c> object -
+    /// see <see cref="WriteTypedTools"/>. The rest is the same in both.
+    /// </remarks>
     public static byte[] BuildFull(FakeDevice device, TelemetryReadings readings)
     {
         // Firmware's has_job rather than the state, so a paused print still reports its fans and
@@ -54,13 +59,28 @@ public static class TelemetryMessageBuilder
             writer.WriteStartObject();
             WriteTransferBlock(writer, device);
             WriteJobBlock(writer, device, readings);
-            writer.WriteNumber("temp_nozzle", readings.NozzleTemperature);
+            bool typed = device.ReportsTypedTools;
+
+            if (!typed)
+            {
+                writer.WriteNumber("temp_nozzle", readings.NozzleTemperature);
+            }
+
             writer.WriteNumber("temp_bed", readings.BedTemperature);
-            writer.WriteNumber("target_nozzle", readings.TargetNozzle);
+
+            if (!typed)
+            {
+                writer.WriteNumber("target_nozzle", readings.TargetNozzle);
+            }
+
             writer.WriteNumber("target_bed", readings.TargetBed);
             writer.WriteNumber("speed", readings.Speed);
             writer.WriteNumber("flow", readings.Flow);
-            writer.WriteString("material", device.WireMaterialOf(PreferredTool(readings)));
+
+            if (!typed)
+            {
+                writer.WriteString("material", device.WireMaterialOf(PreferredTool(readings)));
+            }
 
             if (!hasJob)
             {
@@ -72,7 +92,7 @@ public static class TelemetryMessageBuilder
 
             writer.WriteNumber("axis_z", readings.AxisZ);
 
-            if (hasJob)
+            if (hasJob && !typed)
             {
                 writer.WriteNumber("fan_extruder", readings.FanExtruder);
                 writer.WriteNumber("fan_print", readings.FanPrint);
@@ -81,7 +101,15 @@ public static class TelemetryMessageBuilder
                 writer.WriteNumber("filament", Math.Round(device.FilamentUsed, 1));
             }
 
-            WriteSlotBlock(writer, device, readings);
+            if (typed)
+            {
+                WriteTypedTools(writer, readings);
+            }
+            else
+            {
+                WriteSlotBlock(writer, device, readings);
+            }
+
             WriteRunningCommand(writer, device);
 
             writer.WriteString("state", device.WireState);
@@ -195,6 +223,99 @@ public static class TelemetryMessageBuilder
         // out-of-range number to be corrected away. See TelemetryReadings.ActiveTool for which
         // machines rest there and which merely pass through it.
         writer.WriteNumber("active", Math.Clamp(readings.ActiveTool, 0, readings.Tools));
+        writer.WriteEndObject();
+    }
+
+    /// <summary>
+    /// The <c>tools</c> object of firmware 8.0 and later: one entry per print head, keyed from
+    /// <c>"0"</c>, or with an MMU the one head plus a <c>"0.&lt;n&gt;"</c> entry per slot.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Written from firmware source (<c>src/connect/render.cpp</c> at v8.0.3), not from a capture,
+    /// since none of 8.0 traffic exists yet. Telemetry carries no material in this shape - only
+    /// <c>INFO</c> does - so nothing here reads the device's materials.
+    /// </para>
+    /// <para>
+    /// The readings' MMU state picks the layout as it picks the <c>slot</c> block's extras in the old
+    /// shape: with one, <see cref="TelemetryReadings.Tools"/> counts slots behind a single head;
+    /// without, it counts heads. Per-head temperatures are offset by a degree each, as
+    /// <see cref="WriteSlotBlock"/> does, and only the preferred head reports the readings' target -
+    /// the old shape had one target for the printer, and an idle toolchanger head is not heating.
+    /// </para>
+    /// <para>
+    /// <c>nozzle_target_temp</c> is <c>null</c> rather than 0 when no target is set, and the fans
+    /// are sent with or without a job - both as firmware renders them. <c>consumed_weight</c> is
+    /// <c>null</c> on every material holder, as on any printer without an OpenPrintTag reader; the
+    /// odometer fields are left out, as on a build without a filament tracker.
+    /// </para>
+    /// </remarks>
+    private static void WriteTypedTools(Utf8JsonWriter writer, TelemetryReadings readings)
+    {
+        bool mmu = readings.MmuState is not null;
+        int heads = mmu ? 1 : Math.Max(readings.Tools, 1);
+        int preferred = PreferredTool(readings);
+
+        writer.WriteStartObject("tools");
+
+        for (int head = 0; head < heads; head++)
+        {
+            int number = head + 1;
+
+            writer.WriteStartObject(head.ToString(CultureInfo.InvariantCulture));
+            writer.WriteString("type", "FFF_PRINT_HEAD");
+
+            // A single head is the picked one; on a toolchanger, the active tool's head is.
+            writer.WriteBoolean("active", heads == 1 || readings.ActiveTool == number);
+            writer.WriteNumber("nozzle_temp", Math.Round(readings.NozzleTemperature + head, 1));
+
+            if (number == (mmu ? 1 : preferred) && readings.TargetNozzle > 0)
+            {
+                writer.WriteNumber("nozzle_target_temp", (int)Math.Round(readings.TargetNozzle));
+            }
+            else
+            {
+                writer.WriteNull("nozzle_target_temp");
+            }
+
+            writer.WriteNumber("heatbreak_fan_rpm", readings.FanExtruder);
+            writer.WriteNumber("print_fan_rpm", readings.FanPrint);
+
+            if (readings.MmuState is int progress)
+            {
+                writer.WriteStartObject("feeder");
+                writer.WriteNumber("mmu_progress_code", progress);
+
+                // Left out while the MMU is idle, rather than sent empty.
+                if (!string.IsNullOrEmpty(readings.MmuCommand))
+                {
+                    writer.WriteString("mmu_command_in_progress", readings.MmuCommand);
+                }
+
+                writer.WriteEndObject();
+            }
+            else
+            {
+                writer.WriteNull("consumed_weight");
+            }
+
+            writer.WriteEndObject();
+        }
+
+        if (mmu)
+        {
+            for (int slot = 0; slot < readings.Tools; slot++)
+            {
+                writer.WriteStartObject(string.Create(CultureInfo.InvariantCulture, $"0.{slot}"));
+                writer.WriteString("type", "FFF_FEEDER_SLOT");
+
+                // Loaded into the head; nothing is with no tool picked, as 0 means in the old shape.
+                writer.WriteBoolean("active", readings.ActiveTool == slot + 1);
+                writer.WriteNull("consumed_weight");
+                writer.WriteEndObject();
+            }
+        }
+
         writer.WriteEndObject();
     }
 

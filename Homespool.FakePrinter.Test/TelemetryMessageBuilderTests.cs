@@ -362,4 +362,116 @@ public class TelemetryMessageBuilderTests
 
         return document.RootElement.TryGetProperty("material", out _);
     }
+
+    /// <summary>
+    /// On firmware 8.0 the nozzle, its target, the fans, the material, <c>filament</c> and the
+    /// <c>slot</c> block all give way to <c>tools</c>, job or no job, and a single head is
+    /// <c>"0"</c>.
+    /// </summary>
+    [Fact]
+    public void TypedFullTelemetryCarriesTheHeadInToolsAndNotInTheOldFields()
+    {
+        FakeDevice device = new() { ReportsTypedTools = true };
+        device.StartPrint(jobId: 301);
+        TelemetryReadings readings = new(NozzleTemperature: 214.83, TargetNozzle: 215, FanExtruder: 3100, FanPrint: 4200);
+
+        using JsonDocument document = JsonDocument.Parse(TelemetryMessageBuilder.BuildFull(device, readings));
+        JsonElement root = document.RootElement;
+
+        foreach (string gone in new[] { "temp_nozzle", "target_nozzle", "material", "fan_extruder", "fan_print", "filament", "slot" })
+        {
+            root.TryGetProperty(gone, out _).Should().BeFalse($"{gone} is not sent from 8.0");
+        }
+
+        root.TryGetProperty("temp_bed", out _).Should().BeTrue("the bed is unchanged");
+        root.GetProperty("tools").EnumerateObject().Select(p => p.Name).Should().Equal("0");
+
+        JsonElement head = root.GetProperty("tools").GetProperty("0");
+        head.GetProperty("type").GetString().Should().Be("FFF_PRINT_HEAD");
+        head.GetProperty("active").GetBoolean().Should().BeTrue();
+        head.GetProperty("nozzle_temp").GetDouble().Should().Be(214.8, "one decimal, as firmware renders it");
+        head.GetProperty("nozzle_target_temp").GetInt32().Should().Be(215);
+        head.GetProperty("heatbreak_fan_rpm").GetInt32().Should().Be(3100);
+        head.GetProperty("print_fan_rpm").GetInt32().Should().Be(4200);
+        head.GetProperty("consumed_weight").ValueKind.Should().Be(JsonValueKind.Null);
+        head.TryGetProperty("feeder", out _).Should().BeFalse("there is no MMU");
+    }
+
+    /// <summary>
+    /// A zero target is <c>null</c>, the fans are sent without a job too, and a lone head is the
+    /// picked one even with no tool number picked.
+    /// </summary>
+    [Fact]
+    public void TypedTelemetrySendsNoTargetAsNullAndTheFansWhileIdle()
+    {
+        FakeDevice device = new() { ReportsTypedTools = true };
+
+        using JsonDocument document = JsonDocument.Parse(
+            TelemetryMessageBuilder.BuildFull(device, new TelemetryReadings(FanExtruder: 1500, ActiveTool: 0)));
+
+        JsonElement head = document.RootElement.GetProperty("tools").GetProperty("0");
+        head.GetProperty("active").GetBoolean().Should().BeTrue();
+        head.GetProperty("nozzle_target_temp").ValueKind.Should().Be(JsonValueKind.Null);
+        head.GetProperty("heatbreak_fan_rpm").GetInt32().Should().Be(1500);
+    }
+
+    /// <summary>
+    /// A toolchanger's heads are keyed from <c>"0"</c>; only the active one is marked active and
+    /// reports the target.
+    /// </summary>
+    [Fact]
+    public void TypedToolchangerTelemetryHasAHeadPerToolFromZero()
+    {
+        FakeDevice device = new() { ReportsTypedTools = true };
+        TelemetryReadings readings = new(NozzleTemperature: 200, TargetNozzle: 210, Tools: 3, ActiveTool: 2);
+
+        using JsonDocument document = JsonDocument.Parse(TelemetryMessageBuilder.BuildFull(device, readings));
+        JsonElement tools = document.RootElement.GetProperty("tools");
+
+        tools.EnumerateObject().Select(p => p.Name).Should().Equal("0", "1", "2");
+        tools.EnumerateObject().Select(p => p.Value.GetProperty("active").GetBoolean()).Should().Equal(false, true, false);
+        tools.EnumerateObject().Select(p => p.Value.GetProperty("nozzle_temp").GetDouble()).Should().Equal(200, 201, 202);
+        tools.GetProperty("1").GetProperty("nozzle_target_temp").GetInt32().Should().Be(210);
+        tools.GetProperty("0").GetProperty("nozzle_target_temp").ValueKind.Should().Be(JsonValueKind.Null);
+        tools.GetProperty("2").GetProperty("nozzle_target_temp").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    /// <summary>
+    /// With an MMU there is one head carrying the feeder, and a <c>"0.n"</c> slot per tool, the
+    /// loaded one active; an idle MMU's command is left out.
+    /// </summary>
+    [Fact]
+    public void TypedMmuTelemetryHasOneHeadAndASlotPerTool()
+    {
+        FakeDevice device = new() { ReportsTypedTools = true };
+        TelemetryReadings readings = new(Tools: 5, ActiveTool: 3, MmuState: 1);
+
+        using JsonDocument document = JsonDocument.Parse(TelemetryMessageBuilder.BuildFull(device, readings));
+        JsonElement tools = document.RootElement.GetProperty("tools");
+
+        tools.EnumerateObject().Select(p => p.Name).Should().Equal("0", "0.0", "0.1", "0.2", "0.3", "0.4");
+
+        JsonElement feeder = tools.GetProperty("0").GetProperty("feeder");
+        feeder.GetProperty("mmu_progress_code").GetInt32().Should().Be(1);
+        feeder.TryGetProperty("mmu_command_in_progress", out _).Should().BeFalse("an idle MMU leaves it out");
+
+        tools.EnumerateObject()
+             .Skip(1)
+             .Select(p => p.Value.GetProperty("active").GetBoolean())
+             .Should().Equal(false, false, true, false, false);
+        tools.GetProperty("0.2").GetProperty("type").GetString().Should().Be("FFF_FEEDER_SLOT");
+    }
+
+    /// <summary>An MMU at work names its command in the feeder.</summary>
+    [Fact]
+    public void TypedMmuTelemetryNamesTheCommandInProgress()
+    {
+        FakeDevice device = new() { ReportsTypedTools = true };
+        TelemetryReadings readings = new(Tools: 5, MmuState: 3, MmuCommand: "T2");
+
+        using JsonDocument document = JsonDocument.Parse(TelemetryMessageBuilder.BuildFull(device, readings));
+
+        document.RootElement.GetProperty("tools").GetProperty("0").GetProperty("feeder")
+                .GetProperty("mmu_command_in_progress").GetString().Should().Be("T2");
+    }
 }

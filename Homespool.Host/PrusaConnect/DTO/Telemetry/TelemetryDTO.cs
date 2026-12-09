@@ -98,6 +98,19 @@ public class TelemetryDTO
     [JsonPropertyName("slot")]
     public SlotsTelemetryDTO? Slot { get; set; }
 
+    /// <summary>
+    /// Firmware 8.0's per-tool block, keyed by the typed shape's 0-based ids, which replaced
+    /// <see cref="Slot"/> and the flat nozzle, target, fan and material fields. A value is
+    /// <c>null</c> for a position with no tool in it.
+    /// </summary>
+    /// <remarks>
+    /// Nothing downstream reads this. <see cref="TypedToolReporting.FillFlatFields"/> writes what it
+    /// says into the fields above, in the shape firmware sent before 8.0, so every later reader sees
+    /// one format.
+    /// </remarks>
+    [JsonPropertyName("tools")]
+    public Dictionary<string, TypedToolTelemetryDTO?>? Tools { get; set; }
+
     // --- Prusa iX only, flat at root ---
     [JsonPropertyName("temp_heatbreak")]
     public float? HeatbreakTemperature { get; set; }

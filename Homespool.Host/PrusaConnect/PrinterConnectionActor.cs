@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
@@ -56,6 +57,15 @@ public sealed class PrinterConnectionActor : IPrinterConnectionActor
     // A client posting only to /p/events would otherwise cost every send the whole collect timeout,
     // and the queue, which awaits printers one after another, would pay it for every printer.
     private bool _uncollected;
+
+    // The material in each slot as the last INFO on this connection reported it, null for an empty
+    // slot; null until one arrives. From firmware 8.0 that is the only place material is reported,
+    // and typed telemetry is translated with it - see TypedToolReporting.FillFlatFields.
+    private Dictionary<int, string?>? _slotMaterials;
+
+    // When this connection last asked for an INFO of its own accord, as a Stopwatch timestamp. See
+    // AskForInfo.
+    private long? _infoAskedAt;
 
     // The printer's heater targets as this connection knows them: its latest telemetry report, or a
     // heater command of ours it has finished since, until a report confirms or replaces it or
@@ -236,6 +246,12 @@ public sealed class PrinterConnectionActor : IPrinterConnectionActor
     /// </para>
     /// </remarks>
     public TimeSpan SendTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// How long after asking for an <c>INFO</c> this connection waits before asking again, while
+    /// none has arrived. See <see cref="AskForInfo"/>.
+    /// </summary>
+    public TimeSpan InfoAskInterval { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
     /// How long a parked command may wait to be collected before it is withdrawn and its caller told
@@ -1027,6 +1043,16 @@ public sealed class PrinterConnectionActor : IPrinterConnectionActor
             _firmwareVersion = message.Identity.Firmware;
         }
 
+        if (message.Identity?.Tools is IReadOnlyList<PrinterToolUpdate> tools)
+        {
+            _slotMaterials = [];
+
+            foreach (PrinterToolUpdate tool in tools)
+            {
+                _slotMaterials[tool.ToolNumber] = tool.Material;
+            }
+        }
+
         int? lightingIntensity = null;
 
         if (_pending is { Delivered: false } undelivered && eventDto.CommandId == undelivered.CommandId)
@@ -1123,6 +1149,18 @@ public sealed class PrinterConnectionActor : IPrinterConnectionActor
     /// </summary>
     private void EnqueueTelemetry(InboundTelemetryMessage telemetry)
     {
+        if (telemetry.Telemetry.Tools is not null)
+        {
+            // Firmware 8.0's typed tools, put into the fields it sent before, ahead of everything
+            // that reads them - the heater targets below as much as the conversion at the end.
+            TypedToolReporting.FillFlatFields(telemetry.Telemetry, _slotMaterials);
+
+            if (_slotMaterials is null)
+            {
+                AskForInfo();
+            }
+        }
+
         _transferSlot = telemetry.Telemetry.TransferId is null ? TransferSlot.Free : TransferSlot.Taken;
 
         RecordHeaterReport(telemetry.Telemetry);
@@ -1142,6 +1180,46 @@ public sealed class PrinterConnectionActor : IPrinterConnectionActor
         }
 
         _sink.Enqueue(_printerId, telemetry.ReceivedAt, PrusaTelemetryMapping.ToUpdate(telemetry.Telemetry));
+    }
+
+    /// <summary>
+    /// Asks the printer for an <c>INFO</c>, through this loop's own mailbox, while this connection has
+    /// heard none and the command slot is free.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Firmware does not send one on every connection</b>: only at boot, when what it describes
+    /// changes, and once it has gone ten seconds without reaching the server (<c>planner.cpp</c>'s
+    /// <c>RECONNECT_AFTER</c>). From 8.0 the material is reported only there, so after a quick
+    /// reconnect it would stay unknown until a spool changed.
+    /// </para>
+    /// <para>
+    /// <b>Only into a free slot, and no more often than <see cref="InfoAskInterval"/></b>: the
+    /// printer runs one command at a time, and while this one is out a caller's command is refused as
+    /// in flight. It is answered within a telemetry round trip, so that window is short; a slot that
+    /// is busy is asked about again on a later message. Nothing waits on the answer, which arrives as
+    /// an ordinary <c>INFO</c> and is read where every <c>INFO</c> is.
+    /// </para>
+    /// </remarks>
+    private void AskForInfo()
+    {
+        if (_pending is not null || _draining || _uncollected || !_connection.IsOpen)
+        {
+            return;
+        }
+
+        if (_infoAskedAt is long askedAt && Stopwatch.GetElapsedTime(askedAt) < InfoAskInterval)
+        {
+            return;
+        }
+
+        TaskCompletionSource<CommandSendResult> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        if (_mailbox.Writer.TryWrite(new SendCommandMessage(new SendInfo(), completion, CancellationToken.None)))
+        {
+            _infoAskedAt = Stopwatch.GetTimestamp();
+            _logger.LogDebug("no INFO on this connection yet; asking for one");
+        }
     }
 
     /// <summary>

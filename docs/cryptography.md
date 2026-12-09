@@ -86,7 +86,7 @@ pion cannot take it up; when it can, that group belongs in front of P-384, as on
 |---|---|---|---|
 | Printer TLS, port 15443 (`nginx/homespool-printer.conf`) | ECDHE on P-256 | Key agreement | Buddy firmware compiles one ciphersuite, `ECDHE-ECDSA-AES128-GCM-SHA256`, and offers one curve. |
 | The printer certificate authority and its leaf (`PrinterCertificateAuthority.cs`) | ECDSA P-256 | Signature | The same single ciphersuite: an RSA or P-384 certificate shares nothing with the firmware. |
-| Passkeys (`IdentityConfiguration.ConfigurePasskeys`) | Almost always ECDSA P-256 | Signature | The authenticator chooses from what we offer, and platform authenticators offer little else. Refusing P-256 would refuse most people's passkeys. |
+| Passkeys (`IdentityConfiguration.ConfigurePasskeys`, `passkeys.js`) | Almost always ECDSA P-256 | Signature | The authenticator chooses the first algorithm it can do from the list it is given, and platform authenticators can do little else. The page asks for P-521, P-384 and RSA under SHA-512 ahead of P-256, so a security key that has one of those uses it; refusing P-256 outright would refuse most people's passkeys. A passkey made earlier stays on the curve it was made with. |
 | Web push, server identity (`VapidKeyStore.cs`) | ECDSA P-256 | Signature | RFC 8292 fixes the curve. |
 | Web push, payload encryption (`WebPushSubscriptionKeys.cs`) | ECDH on P-256 | Key agreement | RFC 8291 fixes the curve, and the browser makes the other key. |
 | Firmware image verification (`PrusaFirmwareVerifier.cs`) | ECDSA secp256k1 | Signature, verified only | The key is Prusa's. |

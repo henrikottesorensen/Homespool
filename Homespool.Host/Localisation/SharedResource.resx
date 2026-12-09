@@ -767,6 +767,12 @@
   <data name="Passkeys_Removed" xml:space="preserve">
     <value>Passkey removed.</value>
   </data>
+  <data name="Passkeys_RenameFailed" xml:space="preserve">
+    <value>The passkey could not be renamed. Try again.</value>
+  </data>
+  <data name="Passkeys_RemoveFailed" xml:space="preserve">
+    <value>The passkey could not be removed. Try again.</value>
+  </data>
   <data name="Passkeys_Gone" xml:space="preserve">
     <value>That passkey was already gone.</value>
   </data>

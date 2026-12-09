@@ -354,7 +354,20 @@ public class PasskeysModel : StatusMessagePageModel
         }
 
         passkey.Name = trimmed;
-        await _users.AddOrUpdatePasskeyAsync(user, passkey);
+        IdentityResult renamed = await _users.AddOrUpdatePasskeyAsync(user, passkey);
+
+        // The new name is saved with the account row, so a refused row leaves the old name standing.
+        if (!renamed.Succeeded)
+        {
+            _logger.LogWarning("User {UserId}'s passkey was not renamed: {IdentityErrorCodes}.",
+                               user.Id,
+                               string.Join(", ", renamed.Errors.Select(error => error.Code)));
+
+            StatusMessage = _localiser["Passkeys_RenameFailed"];
+            StatusMessageKind = StatusKind.Danger;
+
+            return RedirectToPage();
+        }
 
         StatusMessage = _localiser["Passkeys_Renamed"];
         StatusMessageKind = StatusKind.Success;
@@ -395,19 +408,24 @@ public class PasskeysModel : StatusMessagePageModel
 
         IdentityResult removed = await _users.RemovePasskeyAsync(user, credentialId);
 
-        _logger.LogInformation("User {UserId} removed passkey {PasskeyName}.", user.Id, passkey.Name);
-
-        // The store deletes the passkey and saves before the manager validates and saves the account
-        // row, so a failed result still means the passkey is gone and this page says so. What failed
-        // is the account's own row - a name or address the user validators now refuse, or an update
-        // that raced this one - which nothing here needs, and which would otherwise go unseen. The
-        // codes only: a description can carry the username.
+        // The deletion is saved with the account row, in one transaction, so a failed result means
+        // the passkey is still there: the page says so and nobody is told it went. What failed is the
+        // account's own row - a name or address the user validators now refuse, or an update that
+        // raced this one. The codes only: a description can carry the username.
         if (!removed.Succeeded)
         {
-            _logger.LogWarning("User {UserId}'s passkey is removed, but the account row was not saved after it: {IdentityErrorCodes}.",
+            _logger.LogWarning("User {UserId}'s passkey {PasskeyName} was not removed: {IdentityErrorCodes}.",
                                user.Id,
+                               passkey.Name,
                                string.Join(", ", removed.Errors.Select(error => error.Code)));
+
+            StatusMessage = _localiser["Passkeys_RemoveFailed"];
+            StatusMessageKind = StatusKind.Danger;
+
+            return RedirectToPage();
         }
+
+        _logger.LogInformation("User {UserId} removed passkey {PasskeyName}.", user.Id, passkey.Name);
 
         await _notices.TellAsync(user, CredentialChange.PasskeyRemoved);
 

@@ -62,8 +62,14 @@ public class ForgotPasswordModel : PageModel
 
     public class InputModel
     {
+        /// <summary>The address to look the account up by.</summary>
+        /// <remarks>
+        /// Bounded because it is looked up: no account holds a longer address, and since 10.0.16 the
+        /// framework's normalizer throws on a long one that is not ASCII rather than normalise it.
+        /// </remarks>
         [Required]
         [EmailAddress]
+        [StringLength(EmailAddresses.MaxLength)]
         public string Email { get; set; } = string.Empty;
     }
 

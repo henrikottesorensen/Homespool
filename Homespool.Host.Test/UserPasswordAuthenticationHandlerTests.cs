@@ -145,6 +145,24 @@ public sealed class UserPasswordAuthenticationHandlerTests : IDisposable
         unknown.Failure!.Message.Should().Be(wrong.Failure!.Message, "the form must not say which identifiers exist");
     }
 
+    /// <summary>
+    /// Longer than any username or address an account can hold, and not ASCII: the framework's
+    /// normalizer refuses to normalise that since 10.0.16 and throws, which would have been a 500.
+    /// </summary>
+    [Fact]
+    public async Task AnOverlongLoginIsRefusedLikeAnUnknownOne()
+    {
+        await using LocalSchemeRig rig = await LocalSchemeRig.CreateAsync(_databasePath);
+        await rig.AddUserAsync("owner@example.com");
+
+        AuthenticateResult overlong = await LocalSchemeRig.AuthenticateAsync(rig.NewRequest(), Schemes.UserPassword, Credential(new string('é', 300), LocalSchemeRig.Password));
+        AuthenticateResult unknown = await LocalSchemeRig.AuthenticateAsync(rig.NewRequest(), Schemes.UserPassword, Credential("nobody", LocalSchemeRig.Password));
+
+        overlong.Succeeded.Should().BeFalse();
+        overlong.Refusal().Should().Be(SignInRefusal.Invalid);
+        overlong.Failure!.Message.Should().Be(unknown.Failure!.Message);
+    }
+
     [Fact]
     public async Task AWrongPasswordCountsTowardTheLockoutAndEnoughOfThemLockOut()
     {

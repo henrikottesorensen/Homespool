@@ -192,9 +192,11 @@ public sealed class HSUserManager : UserManager<HSUser>
     /// nothing, and the save after it reports success for a removal that did not happen.
     /// </para>
     /// <para>
-    /// <b>The store saves the removal itself</b>, before the account row is saved, so a failure from
-    /// that save still leaves the passkey gone. Two removals racing each other can both pass the check;
-    /// the second then removes nothing and succeeds, as the framework would.
+    /// <b>The removal is saved with the account row, in one transaction</b>: since 10.0.16 the store only
+    /// marks the passkey deleted and leaves the save to <see cref="UpdateUserAsync"/>. A failed result
+    /// therefore means the passkey is still there. Two removals racing each other can both pass the
+    /// check; the second then finds the row already gone, or the account row's stamp already moved,
+    /// and fails with a concurrency failure for a passkey the first one removed.
     /// </para>
     /// </remarks>
     public override async Task<IdentityResult> RemovePasskeyAsync(HSUser user, byte[] credentialId)

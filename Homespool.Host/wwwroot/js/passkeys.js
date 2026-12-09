@@ -43,10 +43,10 @@
         return window.btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
     }
 
-    // The larger curves first, then RSA under SHA-512, and only then P-256: COSE's ES512 (P-521),
-    // ES384 (P-384), PS512, RS512 and ES256. The list is the order an authenticator is asked in
-    // and it takes the first it can do, so a security key that has a larger curve uses it, one
-    // that has RSA and no larger curve uses that, and everything else lands on P-256 as before.
+    // The only algorithms an authenticator is asked for, in the order it is asked: COSE's ES512
+    // (P-521), ES384 (P-384), PS384 and RS384 (RSA under SHA-384), and last ES256 (P-256). It
+    // takes the first it can do, so a security key that has a larger curve uses it, one that has
+    // RSA and no larger curve uses that, and everything else lands on P-256 as before.
     //
     // HERE, BECAUSE THE SERVER CANNOT. The framework sends every algorithm it can verify in an
     // order of its own, P-256 first, and its one option removes entries without moving them. It
@@ -54,25 +54,24 @@
     // order is the page's to choose. An algorithm the server did not send is never added:
     // offering one it cannot verify would make a passkey that then fails to register.
     //
+    // LEAVING THE OTHERS OUT IS A PREFERENCE, NOT A RULE. The server still accepts whatever it
+    // sent, so this keeps an authenticator from choosing PS256 or RS256; it does not stop a
+    // client that ignores this page. A rule belongs in IsAllowedAlgorithm, on the server.
+    //
     // docs/cryptography.md has why a 256-bit curve is the last resort and not simply gone.
-    const PREFERRED_ALGORITHMS = [-36, -35, -39, -259, -7];
+    const OFFERED_ALGORITHMS = [-36, -35, -38, -258, -7];
 
-    function byPreference(parameters) {
-        function rank(parameter) {
-            const index = PREFERRED_ALGORITHMS.indexOf(parameter.alg);
-
-            return index === -1 ? PREFERRED_ALGORITHMS.length : index;
-        }
-
-        // Array.prototype.sort is stable, so the rest keep the server's order after these.
-        return parameters.slice().sort(function (a, b) {
-            return rank(a) - rank(b);
+    function offered(parameters) {
+        return parameters.filter(function (parameter) {
+            return OFFERED_ALGORITHMS.indexOf(parameter.alg) !== -1;
+        }).sort(function (a, b) {
+            return OFFERED_ALGORITHMS.indexOf(a.alg) - OFFERED_ALGORITHMS.indexOf(b.alg);
         });
     }
 
     // The creation options as the server sends them, with the binary fields decoded: what
     // PublicKeyCredential.parseCreationOptionsFromJSON does in browsers that have it - and
-    // pubKeyCredParams reordered, which it does not do.
+    // pubKeyCredParams narrowed and reordered, which it does not do.
     function toCreationOptions(json) {
         const options = {
             rp: json.rp,
@@ -82,7 +81,7 @@
                 displayName: json.user.displayName,
             },
             challenge: fromBase64Url(json.challenge),
-            pubKeyCredParams: byPreference(json.pubKeyCredParams || []),
+            pubKeyCredParams: offered(json.pubKeyCredParams || []),
             timeout: json.timeout,
             excludeCredentials: [],
             authenticatorSelection: json.authenticatorSelection,

@@ -96,13 +96,14 @@ public sealed class PasskeyAddTests(Browsers browsers)
     }
 
     /// <summary>
-    /// The authenticator is asked for the larger curves first, then RSA under SHA-512, and P-256
-    /// only after those - whatever order the server listed them in.
+    /// The authenticator is asked for the larger curves first, then RSA under SHA-384, and P-256
+    /// last - and for nothing else, whatever the server listed and in whatever order.
     /// </summary>
     /// <remarks>
-    /// The framework lists P-256 first and has no option that moves it, so the page reorders the
-    /// list before handing it to the browser. Nothing else would notice that going missing: every
-    /// authenticator has P-256, so registration works either way and simply lands back on it.
+    /// The framework lists P-256 first and has no option that moves it, so the page narrows and
+    /// reorders the list before handing it to the browser. Nothing else would notice that going
+    /// missing: every authenticator has P-256, so registration works either way and simply lands
+    /// back on it.
     /// </remarks>
     [Theory]
     [InlineData(Browsers.Chromium)]
@@ -152,9 +153,8 @@ public sealed class PasskeyAddTests(Browsers browsers)
         await page.ClickAsync("#passkey-add");
         await Expect(page.Locator("#passkey-error")).Not.ToBeEmptyAsync();
 
-        // ES512, ES384, PS512, RS512, ES256 - and then the rest of what the framework can verify,
-        // in the framework's own order: PS256, PS384, RS256, RS384.
+        // ES512, ES384, PS384, RS384, ES256 - and none of the four others the framework can verify.
         int[] offered = await page.EvaluateAsync<int[]>("() => window.offeredAlgorithms");
-        offered.Should().Equal(-36, -35, -39, -259, -7, -37, -38, -257, -258);
+        offered.Should().Equal(-36, -35, -38, -258, -7);
     }
 }

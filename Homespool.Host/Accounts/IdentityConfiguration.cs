@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 
 using Duende.IdentityModel;
 
@@ -112,6 +114,16 @@ public static class IdentityConfiguration
     /// user handle says whose it was. A credential the authenticator cannot find on its own cannot do
     /// that.
     /// </para>
+    /// <para>
+    /// <b>A new passkey is made with one of five algorithms</b>, <see cref="PasskeyAlgorithms"/>, of
+    /// the nine the framework can verify. This is the rule; the order an authenticator is asked in is
+    /// <c>passkeys.js</c>'s, because the framework lists what is allowed in an order of its own, P-256
+    /// first, and has nothing that moves an entry. <b>It is a rule about registering only.</b> The
+    /// framework consults it when it builds the list and when it accepts a new credential, and not at
+    /// sign-in, so a passkey made on another algorithm before this keeps working - which is wanted,
+    /// and is why this can be narrowed without locking anyone out. <c>docs/cryptography.md</c> has why
+    /// P-256 is on the list at all.
+    /// </para>
     /// </remarks>
     public static void ConfigurePasskeys(IdentityPasskeyOptions options)
     {
@@ -120,5 +132,13 @@ public static class IdentityConfiguration
         options.UserVerificationRequirement = "required";
         options.ResidentKeyRequirement = "required";
         options.AttestationConveyancePreference = "none";
+        options.IsAllowedAlgorithm = static algorithm => PasskeyAlgorithms.Contains(algorithm);
     }
+
+    /// <summary>
+    /// The COSE algorithms a new passkey may use: ES512 (P-521), ES384 (P-384), PS384 and RS384 (RSA
+    /// under SHA-384), and ES256 (P-256). In the order <c>passkeys.js</c> asks for them, though nothing
+    /// here reads the order - the two lists are kept alike so that one can be checked against the other.
+    /// </summary>
+    public static IReadOnlyList<int> PasskeyAlgorithms { get; } = [-36, -35, -38, -258, -7];
 }

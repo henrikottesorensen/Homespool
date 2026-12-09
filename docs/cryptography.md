@@ -55,7 +55,7 @@ They age differently, and that decides what is urgent.
 | The SSH key the Pi image's documentation tells people to make | ed25519 | ECDSA P-384 |
 | Key agreement for live camera view (`go2rtc/patches/0006`) | X25519 | P-384 |
 | The camera sidecar's certificate for live view (the same patch) | ECDSA P-256 | ECDSA P-384 |
-| The algorithms a new passkey may be made with (`passkeys.js`) | The nine the framework can verify, P-256 first | P-521, P-384, RSA under SHA-384, then P-256, and no others |
+| The algorithms a new passkey may be made with (`IdentityConfiguration.ConfigurePasskeys`, `passkeys.js`) | The nine the framework can verify, P-256 first | P-521, P-384, RSA under SHA-384, then P-256, and no others |
 
 The hybrid group stays although half of it is X25519: a hybrid holds for as long as either half
 does, and ML-KEM is not implicated. A client that offers neither the hybrid nor P-384 can no longer
@@ -71,14 +71,18 @@ What that changes, and what it does not:
 - **Most passkeys still land on P-256.** The platform authenticators - a phone's or a laptop's
   own, and the password managers that sync - have little else, which is why P-256 stays on the
   list at all.
-- **It is the page's preference, not the server's rule.** The framework lists what it can verify
-  in an order of its own and has no option that moves an entry, so the page narrows and reorders
-  the list before the browser sees it. The server still accepts any of the nine. Making it a rule
-  is `IsAllowedAlgorithm`, and whether that also turns away sign-in with a passkey made earlier on
-  a dropped algorithm has not been checked.
+- **The list is the server's rule, and the order is the page's.** The server offers those five
+  and refuses to register a credential on anything else (`IsAllowedAlgorithm`, in
+  `IdentityConfiguration.ConfigurePasskeys`). The framework sends them in an order of its own,
+  P-256 first, and has no option that moves an entry, so `passkeys.js` puts them in order before
+  the browser sees them.
+- **The rule is about making a passkey, not using one.** The framework consults it at
+  registration and not at sign-in, so a passkey on an algorithm that is later dropped keeps
+  working. A test holds that in place, because narrowing the list rests on it.
 - **Passkeys made before this are untouched.** Each stays on the algorithm it was made with
   until its owner removes it and adds a new one.
-- **Tested in Chromium against a stand-in authenticator**, which shows what the page asks for.
+- **Tested with stand-ins, not hardware.** Chromium against a stand-in authenticator shows the
+  order the page asks in, and the server's tests register and sign in with a P-256 credential.
   No real authenticator has registered an ES512, ES384 or RSA credential against this server yet.
 
 Live view is WebRTC, whose media keys come from a DTLS 1.2 handshake between the browser and the
@@ -162,8 +166,8 @@ post-quantum signature is something browsers and the framework accept.
 - **Firmware that offers a second ciphersuite or curve.** Then the printer listener and the
   authority can move, and that is the change that matters most here.
 - **A post-quantum or larger-curve algorithm that platform passkeys actually offer.** Then it
-  goes at the front of the page's list, and once people have moved, P-256 comes off it and
-  `IsAllowedAlgorithm` makes that a rule.
+  goes at the front of the list, and once people have moved, P-256 comes off it. Passkeys already
+  made on P-256 would still sign in after that; ending them is a separate step.
 - **A revision of the Web Push RFCs**, shipped in browsers.
 - **Published details of the weakness.** If it reaches P-384 or RSA, everything in the first
   table but the hybrid group is exposed again, and the answer is post-quantum throughout: a second

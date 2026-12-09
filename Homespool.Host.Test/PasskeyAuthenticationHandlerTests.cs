@@ -23,6 +23,7 @@ using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Time.Testing;
 
 using Homespool.Data;
+using Homespool.Host.Accounts;
 using Homespool.Host.Authentication;
 using Homespool.Model.Entities;
 
@@ -629,6 +630,84 @@ public sealed class PasskeyAuthenticationHandlerTests : IDisposable
         result.Principal!.FindFirstValue(JwtClaimTypes.Subject).Should().Be(user.Id.ToString());
     }
 
+    // ---------- the algorithms a passkey may be made with ----------
+
+    /// <summary>
+    /// The browser is sent the five algorithms a new passkey may use and none of the four others the
+    /// framework can verify - ES512, ES384, PS384, RS384 and ES256.
+    /// </summary>
+    [Fact]
+    public async Task CreationOptionsOfferOnlyTheAllowedAlgorithms()
+    {
+        // Arrange
+        await using Rig rig = await Rig.CreateAsync(this);
+        HSUser user = await rig.AddUserAsync("owner@example.com");
+
+        // Act
+        (PasskeyCreationOptionsResult creation, _) = await rig.CreationOptionsAsync(user);
+
+        // Assert
+        using JsonDocument options = JsonDocument.Parse(creation.CreationOptionsJson);
+        int[] offered = [.. options.RootElement.GetProperty("pubKeyCredParams").EnumerateArray().Select(p => p.GetProperty("alg").GetInt32())];
+
+        offered.Should().BeEquivalentTo([-36, -35, -38, -258, -7]);
+        offered.Should().BeEquivalentTo(IdentityConfiguration.PasskeyAlgorithms);
+    }
+
+    /// <summary>
+    /// A credential on an algorithm that is not allowed is refused at registration, whatever the page
+    /// asked the authenticator for. Shown with the fake authenticator's own ES256 taken off the list,
+    /// since ES256 is the one algorithm it has.
+    /// </summary>
+    [Fact]
+    public async Task ACredentialOnAnAlgorithmThatIsNotAllowedIsNotRegistered()
+    {
+        // Arrange
+        await using Rig rig = await Rig.CreateAsync(this, passkeys: options => options.IsAllowedAlgorithm = algorithm => algorithm != -7);
+        using FakeAuthenticator authenticator = new();
+        HSUser user = await rig.AddUserAsync("owner@example.com");
+
+        // Act
+        PasskeyAttestationResult attested = await rig.AttestAsync(user, authenticator);
+
+        // Assert
+        attested.Succeeded.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// The rule is about making a passkey, not using one: a passkey on an algorithm since taken off
+    /// the list still signs in. Narrowing the list rests on this - if the framework ever consulted it
+    /// at sign-in, every passkey on a dropped algorithm would stop working the day it was dropped.
+    /// </summary>
+    [Fact]
+    public async Task APasskeyOnAnAlgorithmSinceDisallowedStillSignsIn()
+    {
+        // Arrange - enrolled while ES256 is allowed...
+        using FakeAuthenticator authenticator = new();
+        HSUser user;
+        await using (Rig before = await Rig.CreateAsync(this))
+        {
+            user = await before.EnrolAsync(authenticator);
+        }
+
+        // ...and used on a server that no longer allows it.
+        await using Rig rig = await Rig.CreateAsync(this, passkeys: options => options.IsAllowedAlgorithm = algorithm => algorithm != -7);
+
+        (PasskeyAuthenticationHandler challengeHandler, DefaultHttpContext challenge) = await rig.NewRequestAsync();
+        await challengeHandler.ChallengeAsync(new AuthenticationProperties());
+
+        authenticator.SignCount = 1;
+        string credential = authenticator.Assert(await rig.BodyOf(challenge), user.Id.ToString());
+        (PasskeyAuthenticationHandler handler, _) = await rig.NewRequestAsync(credential: credential, cookie: Rig.CookieOf(challenge));
+
+        // Act
+        AuthenticateResult result = await handler.AuthenticateAsync();
+
+        // Assert
+        result.Succeeded.Should().BeTrue(result.Failure?.Message);
+        result.Principal!.FindFirstValue(JwtClaimTypes.Subject).Should().Be(user.Id.ToString());
+    }
+
     /// <summary>
     /// A real Identity stack over a migrated database, a relying-party id, and the two requests of a
     /// ceremony built the way the handler will see them.
@@ -653,7 +732,8 @@ public sealed class PasskeyAuthenticationHandlerTests : IDisposable
 
         public static async Task<Rig> CreateAsync(PasskeyAuthenticationHandlerTests owner,
                                                   string? relyingPartyId = RelyingPartyId,
-                                                  FakeLogCollector? logs = null)
+                                                  FakeLogCollector? logs = null,
+                                                  Action<IdentityPasskeyOptions>? passkeys = null)
         {
             DbContextOptions<HomespoolDbContext> options = new DbContextOptionsBuilder<HomespoolDbContext>()
                                                            .UseSqlite($"Data Source={owner._databasePath}")
@@ -672,6 +752,12 @@ public sealed class PasskeyAuthenticationHandlerTests : IDisposable
                     if (logs is not null)
                     {
                         services.AddLogging(logging => logging.AddProvider(new FakeLoggerProvider(logs)));
+                    }
+
+                    // After the application's own, so a test can stand in a different rule.
+                    if (passkeys is not null)
+                    {
+                        services.Configure(passkeys);
                     }
                 });
 
@@ -724,20 +810,7 @@ public sealed class PasskeyAuthenticationHandlerTests : IDisposable
         public async Task<HSUser> EnrolAsync(FakeAuthenticator authenticator)
         {
             HSUser user = await AddUserAsync("owner@example.com");
-            IPasskeyHandler<HSUser> engine = _provider.GetRequiredService<IPasskeyHandler<HSUser>>();
-
-            (_, DefaultHttpContext request) = await NewRequestAsync();
-
-            PasskeyCreationOptionsResult creation = await engine.MakeCreationOptionsAsync(
-                new PasskeyUserEntity { Id = user.Id.ToString(), Name = user.UserName!, DisplayName = user.UserName! },
-                request);
-
-            PasskeyAttestationResult attested = await engine.PerformAttestationAsync(new PasskeyAttestationContext
-            {
-                HttpContext = request,
-                CredentialJson = authenticator.Attest(creation.CreationOptionsJson),
-                AttestationState = creation.AttestationState,
-            });
+            PasskeyAttestationResult attested = await AttestAsync(user, authenticator);
 
             attested.Succeeded.Should().BeTrue(attested.Failure?.Message);
 
@@ -746,6 +819,38 @@ public sealed class PasskeyAuthenticationHandlerTests : IDisposable
             stored.Succeeded.Should().BeTrue();
 
             return user;
+        }
+
+        /// <summary>The creation options the engine would send the browser for <paramref name="user"/>.</summary>
+        public async Task<(PasskeyCreationOptionsResult creation, DefaultHttpContext request)> CreationOptionsAsync(HSUser user)
+        {
+            IPasskeyHandler<HSUser> engine = _provider.GetRequiredService<IPasskeyHandler<HSUser>>();
+
+            (_, DefaultHttpContext request) = await NewRequestAsync();
+
+            PasskeyCreationOptionsResult creation = await engine.MakeCreationOptionsAsync(
+                new PasskeyUserEntity { Id = user.Id.ToString(), Name = user.UserName!, DisplayName = user.UserName! },
+                request);
+
+            return (creation, request);
+        }
+
+        /// <summary>
+        /// The attestation ceremony for <paramref name="user"/> against <paramref name="authenticator"/>,
+        /// and whatever the engine made of it.
+        /// </summary>
+        public async Task<PasskeyAttestationResult> AttestAsync(HSUser user, FakeAuthenticator authenticator)
+        {
+            IPasskeyHandler<HSUser> engine = _provider.GetRequiredService<IPasskeyHandler<HSUser>>();
+
+            (PasskeyCreationOptionsResult creation, DefaultHttpContext request) = await CreationOptionsAsync(user);
+
+            return await engine.PerformAttestationAsync(new PasskeyAttestationContext
+            {
+                HttpContext = request,
+                CredentialJson = authenticator.Attest(creation.CreationOptionsJson),
+                AttestationState = creation.AttestationState,
+            });
         }
 
         public async Task<HSUser> AddUserAsync(string email)

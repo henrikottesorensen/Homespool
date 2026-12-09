@@ -94,4 +94,67 @@ public sealed class PasskeyAddTests(Browsers browsers)
         await Expect(page.Locator("#passkey-error")).ToHaveTextAsync(expected);
         await Expect(page.Locator("#passkey-error")).Not.ToContainTextAsync(BrowsersOwnWords);
     }
+
+    /// <summary>
+    /// The authenticator is asked for the larger curves first, then RSA under SHA-384, and P-256
+    /// last - and for nothing else, whatever the server listed and in whatever order.
+    /// </summary>
+    /// <remarks>
+    /// The framework lists P-256 first and has no option that moves it, so the page narrows and
+    /// reorders the list before handing it to the browser. Nothing else would notice that going
+    /// missing: every authenticator has P-256, so registration works either way and simply lands
+    /// back on it.
+    /// </remarks>
+    [Theory]
+    [InlineData(Browsers.Chromium)]
+    [InlineData(Browsers.WebKit)]
+    public async Task TheAuthenticatorIsOfferedTheLargerCurvesFirst(string engine)
+    {
+        await using CameraHost host = await CameraHost.StartAsync(
+            "browser-passkey-order",
+            factory => factory.ConfigurationOverrides["Security:PasskeyServerDomain"] = "localhost");
+
+        const string Email = "passkey-order@example.com";
+        (_, System.Net.Http.HttpClient client) = await EnrolmentFlowHelper.CreateAuthenticatedUserAsync(host.Factory, Email);
+        client.Dispose();
+
+        // Keeps what the page asked for, then refuses as a cancelled ceremony does.
+        await using IBrowserContext context = await browsers.NewContextAsync(engine, host.BaseAddress, "da-DK");
+        await context.AddInitScriptAsync("""
+            Object.defineProperty(CredentialsContainer.prototype, "create", {
+                configurable: true,
+                value: function (options) {
+                    window.offeredAlgorithms = options.publicKey.pubKeyCredParams.map(function (p) { return p.alg; });
+                    return Promise.reject(new DOMException("Cancelled.", "NotAllowedError"));
+                }
+            });
+            """);
+
+        IPage page = await context.NewPageAsync();
+
+        await page.GotoAsync("/Account/Login");
+
+        // As above: Playwright's WebKit on Linux has no navigator.credentials at all.
+        if (!await page.EvaluateAsync<bool>("() => !!window.PublicKeyCredential && !!navigator.credentials"))
+        {
+            Assert.Skip($"{engine} on this platform has no WebAuthn, so the page offers no passkey to add.");
+        }
+
+        await page.FillAsync("#Input_Login", Email);
+        await page.FillAsync("#Input_Password", EnrolmentFlowHelper.AccountPassword);
+        await page.ClickAsync("#login-submit");
+        await page.WaitForURLAsync(url => !url.Contains("/Account/Login", StringComparison.Ordinal));
+
+        await page.GotoAsync("/Account/Reauthenticate?returnUrl=%2FAccount%2FManage%2FPasskeys");
+        await page.FillAsync("#Input_Password", EnrolmentFlowHelper.AccountPassword);
+        await page.ClickAsync("#password-form button[type=submit]");
+        await page.WaitForURLAsync(url => url.Contains("/Account/Manage/Passkeys", StringComparison.Ordinal));
+
+        await page.ClickAsync("#passkey-add");
+        await Expect(page.Locator("#passkey-error")).Not.ToBeEmptyAsync();
+
+        // ES512, ES384, PS384, RS384, ES256 - and none of the four others the framework can verify.
+        int[] offered = await page.EvaluateAsync<int[]>("() => window.offeredAlgorithms");
+        offered.Should().Equal(-36, -35, -38, -258, -7);
+    }
 }

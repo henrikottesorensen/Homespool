@@ -43,8 +43,32 @@
         return window.btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
     }
 
+    // The algorithms an authenticator is asked for, in the order it is asked: COSE's ES512
+    // (P-521), ES384 (P-384), PS384 and RS384 (RSA under SHA-384), and last ES256 (P-256). It
+    // takes the first it can do, so a security key that has a larger curve uses it, one that has
+    // RSA and no larger curve uses that, and everything else lands on P-256 as before.
+    //
+    // THE ORDER IS DECIDED HERE, BECAUSE THE SERVER CANNOT. Which algorithms are allowed is the
+    // server's rule - IdentityConfiguration.PasskeyAlgorithms, the same five - and it sends only
+    // those. But the framework sends them in an order of its own, P-256 first, with nothing that
+    // moves an entry, and it checks a new credential's algorithm against the set and not against
+    // the order. So the order is the page's to choose. An algorithm the server did not send is
+    // never added: it would make a passkey the server then refuses.
+    //
+    // docs/cryptography.md has why a 256-bit curve is the last resort and not simply gone.
+    const OFFERED_ALGORITHMS = [-36, -35, -38, -258, -7];
+
+    function offered(parameters) {
+        return parameters.filter(function (parameter) {
+            return OFFERED_ALGORITHMS.indexOf(parameter.alg) !== -1;
+        }).sort(function (a, b) {
+            return OFFERED_ALGORITHMS.indexOf(a.alg) - OFFERED_ALGORITHMS.indexOf(b.alg);
+        });
+    }
+
     // The creation options as the server sends them, with the binary fields decoded: what
-    // PublicKeyCredential.parseCreationOptionsFromJSON does in browsers that have it.
+    // PublicKeyCredential.parseCreationOptionsFromJSON does in browsers that have it - and
+    // pubKeyCredParams narrowed and reordered, which it does not do.
     function toCreationOptions(json) {
         const options = {
             rp: json.rp,
@@ -54,7 +78,7 @@
                 displayName: json.user.displayName,
             },
             challenge: fromBase64Url(json.challenge),
-            pubKeyCredParams: json.pubKeyCredParams,
+            pubKeyCredParams: offered(json.pubKeyCredParams || []),
             timeout: json.timeout,
             excludeCredentials: [],
             authenticatorSelection: json.authenticatorSelection,

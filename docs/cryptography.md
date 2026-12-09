@@ -55,10 +55,35 @@ They age differently, and that decides what is urgent.
 | The SSH key the Pi image's documentation tells people to make | ed25519 | ECDSA P-384 |
 | Key agreement for live camera view (`go2rtc/patches/0006`) | X25519 | P-384 |
 | The camera sidecar's certificate for live view (the same patch) | ECDSA P-256 | ECDSA P-384 |
+| The algorithms a new passkey may be made with (`IdentityConfiguration.ConfigurePasskeys`, `passkeys.js`) | The nine the framework can verify, P-256 first | P-521, P-384, RSA under SHA-384, then P-256, and no others |
 
 The hybrid group stays although half of it is X25519: a hybrid holds for as long as either half
 does, and ML-KEM is not implicated. A client that offers neither the hybrid nor P-384 can no longer
 connect; TLS 1.2 clients, PrusaSlicer on macOS among them, have no hybrid and always land on P-384.
+
+A new passkey is made with the first algorithm on the page's list that the authenticator can do.
+What that changes, and what it does not:
+
+- **The list is ES512, ES384, PS384, RS384, ES256**, in that order. A security key that has
+  P-521 or P-384 now uses it. An authenticator with RSA and no larger curve now makes an RSA key
+  where it used to make a P-256 one, and it chooses that key's length itself: the algorithm names
+  only the hash, and 2048 bits is common.
+- **Most passkeys still land on P-256.** The platform authenticators - a phone's or a laptop's
+  own, and the password managers that sync - have little else, which is why P-256 stays on the
+  list at all.
+- **The list is the server's rule, and the order is the page's.** The server offers those five
+  and refuses to register a credential on anything else (`IsAllowedAlgorithm`, in
+  `IdentityConfiguration.ConfigurePasskeys`). The framework sends them in an order of its own,
+  P-256 first, and has no option that moves an entry, so `passkeys.js` puts them in order before
+  the browser sees them.
+- **The rule is about making a passkey, not using one.** The framework consults it at
+  registration and not at sign-in, so a passkey on an algorithm that is later dropped keeps
+  working. A test holds that in place, because narrowing the list rests on it.
+- **Passkeys made before this are untouched.** Each stays on the algorithm it was made with
+  until its owner removes it and adds a new one.
+- **Tested with stand-ins, not hardware.** Chromium against a stand-in authenticator shows the
+  order the page asks in, and the server's tests register and sign in with a P-256 credential.
+  No real authenticator has registered an ES512, ES384 or RSA credential against this server yet.
 
 Live view is WebRTC, whose media keys come from a DTLS 1.2 handshake between the browser and the
 go2rtc sidecar. Three things about it are not obvious, and the patch's message has the detail:
@@ -86,7 +111,7 @@ pion cannot take it up; when it can, that group belongs in front of P-384, as on
 |---|---|---|---|
 | Printer TLS, port 15443 (`nginx/homespool-printer.conf`) | ECDHE on P-256 | Key agreement | Buddy firmware compiles one ciphersuite, `ECDHE-ECDSA-AES128-GCM-SHA256`, and offers one curve. |
 | The printer certificate authority and its leaf (`PrinterCertificateAuthority.cs`) | ECDSA P-256 | Signature | The same single ciphersuite: an RSA or P-384 certificate shares nothing with the firmware. |
-| Passkeys (`IdentityConfiguration.ConfigurePasskeys`) | Almost always ECDSA P-256 | Signature | The authenticator chooses from what we offer, and platform authenticators offer little else. Refusing P-256 would refuse most people's passkeys. |
+| Passkeys, for most people (`IdentityConfiguration.ConfigurePasskeys`) | ECDSA P-256 | Signature | The authenticator chooses from the list it is given, and platform authenticators can do little but P-256. Larger curves are asked for first, as above; refusing P-256 outright would refuse most people's passkeys. |
 | Web push, server identity (`VapidKeyStore.cs`) | ECDSA P-256 | Signature | RFC 8292 fixes the curve. |
 | Web push, payload encryption (`WebPushSubscriptionKeys.cs`) | ECDH on P-256 | Key agreement | RFC 8291 fixes the curve, and the browser makes the other key. |
 | Firmware image verification (`PrusaFirmwareVerifier.cs`) | ECDSA secp256k1 | Signature, verified only | The key is Prusa's. |
@@ -140,8 +165,9 @@ post-quantum signature is something browsers and the framework accept.
 
 - **Firmware that offers a second ciphersuite or curve.** Then the printer listener and the
   authority can move, and that is the change that matters most here.
-- **A post-quantum or larger-curve algorithm that platform passkeys actually offer.** Then the
-  passkey options can prefer it, and later require it.
+- **A post-quantum or larger-curve algorithm that platform passkeys actually offer.** Then it
+  goes at the front of the list, and once people have moved, P-256 comes off it. Passkeys already
+  made on P-256 would still sign in after that; ending them is a separate step.
 - **A revision of the Web Push RFCs**, shipped in browsers.
 - **Published details of the weakness.** If it reaches P-384 or RSA, everything in the first
   table but the hybrid group is exposed again, and the answer is post-quantum throughout: a second

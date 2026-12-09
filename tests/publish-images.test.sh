@@ -12,8 +12,8 @@
 # tools/release-version.sh, so a modified tree, a v-tag and a commit after one are real git states
 # rather than stubbed answers. build.sh and docker are stubs: build.sh records the tag it was asked to
 # build, and docker records every call and answers the reads the script makes - the image names, the
-# daemon's architecture, each image's revision label and digest, each index's platforms, and the
-# release each repository's latest holds - from the environment. jq is the real one.
+# daemon's architecture, each image's revision label and digest, each index's platforms, the
+# release each repository's latest holds and the commit a floating tag holds - from the environment. jq is the real one.
 # Nothing reaches a daemon or a registry.
 set -uo pipefail
 
@@ -137,19 +137,33 @@ case "$1" in
                     *Manifest.Digest*) printf 'sha256:beadfeed\n' ;;
                     # The configuration of what latest holds: STUB_LATEST_<repository>, else
                     # STUB_LATEST, is its version, empty for an image with none; neither set and there
-                    # is no latest. An index by platform, or a single manifest with STUB_LATEST_SINGLE.
+                    # is no latest. Any other tag holds the revision STUB_FLOATING, empty for an image
+                    # with none, and is not found when that is unset. An index by platform, or a single
+                    # manifest with STUB_LATEST_SINGLE.
                     *json*)
                         [ -n "${STUB_LATEST_FAILS:-}" ] && { echo "ERROR: failed to do request: connection refused" >&2; exit 1; }
-                        name="$(printf '%s' "${6##*/}" | sed 's/:.*//; s/-/_/g')"
-                        if eval "[ -n \"\${STUB_LATEST_$name+set}\" ]"; then
-                            eval "held=\"\$STUB_LATEST_$name\""
-                        elif [ -n "${STUB_LATEST+set}" ]; then
-                            held="$STUB_LATEST"
-                        else
-                            echo "ERROR: $6: not found" >&2
-                            exit 1
-                        fi
-                        config="{\"architecture\":\"amd64\",\"config\":{\"Labels\":{\"org.opencontainers.image.version\":\"$held\"}}}"
+                        held="" revision=""
+                        case "$6" in
+                            *:latest)
+                                name="$(printf '%s' "${6##*/}" | sed 's/:.*//; s/-/_/g')"
+                                if eval "[ -n \"\${STUB_LATEST_$name+set}\" ]"; then
+                                    eval "held=\"\$STUB_LATEST_$name\""
+                                elif [ -n "${STUB_LATEST+set}" ]; then
+                                    held="$STUB_LATEST"
+                                else
+                                    echo "ERROR: $6: not found" >&2
+                                    exit 1
+                                fi
+                                ;;
+                            *)
+                                if [ -z "${STUB_FLOATING+set}" ]; then
+                                    echo "ERROR: $6: not found" >&2
+                                    exit 1
+                                fi
+                                revision="$STUB_FLOATING"
+                                ;;
+                        esac
+                        config="{\"architecture\":\"amd64\",\"config\":{\"Labels\":{\"org.opencontainers.image.version\":\"$held\",\"org.opencontainers.image.revision\":\"$revision\"}}}"
                         if [ -n "${STUB_LATEST_SINGLE:-}" ]; then
                             printf '%s\n' "$config"
                         else
@@ -186,7 +200,7 @@ STUB
     export STUB_REGISTRY="registry.example.net"
     export STUB_COMMIT
     STUB_COMMIT="$(git -C "$scratch/repo" rev-parse HEAD)"
-    unset STUB_REVISION STUB_PUSH_FAILS STUB_ARCH STUB_INDEX_ARCHS STUB_LATEST STUB_LATEST_SINGLE STUB_LATEST_FAILS \
+    unset STUB_REVISION STUB_PUSH_FAILS STUB_ARCH STUB_INDEX_ARCHS STUB_LATEST STUB_LATEST_SINGLE STUB_LATEST_FAILS STUB_FLOATING \
         STUB_LATEST_homespool STUB_LATEST_homespool_proxy STUB_LATEST_homespool_go2rtc
     : > "$STUB_LOG"
     return 0
@@ -478,6 +492,128 @@ if test_case "a latest holding a version with no order stops the run"; then
     assert_status "$status" 1 "the run fails"
     assert_contains "$output" "holds release '0.3-rc1', which cannot be put in order" "and says why"
     assert_not_contains "$log" "create --tag registry.example.net/homespool:latest" "latest does not move"
+fi
+
+# A commit on top of HEAD, which becomes HEAD and STUB_COMMIT; the one it follows is left in $parent.
+commit_again() {
+    parent="$(git -C "$scratch/repo" rev-parse HEAD)"
+    printf '%s\n' "$1" > "$scratch/repo/$1.txt"
+    git_in add -A
+    git_in commit -q -m "$1"
+    STUB_COMMIT="$(git -C "$scratch/repo" rev-parse HEAD)"
+}
+
+if test_case "--tag moves the floating tag after its own commit tag, and neither the version nor latest"; then
+    git_in tag v0.1
+    export STUB_LATEST=""
+    publish --tag main --merge amd64 arm64
+    reg="registry.example.net"
+    assert_status "$status" 0 "a floating tag publishes"
+    assert_contains "$output" "as main" "it says which tag"
+    assert_not_contains "$output" "as release" "and not that it publishes the release"
+    assert_before "buildx imagetools create --tag $reg/homespool-go2rtc:main-$STUB_COMMIT $reg/homespool-go2rtc:main-$STUB_COMMIT-amd64 $reg/homespool-go2rtc:main-$STUB_COMMIT-arm64" \
+        "buildx imagetools create --tag $reg/homespool:main $reg/homespool:main-$STUB_COMMIT" \
+        "every commit tag, named for the floating tag, goes out before the floating tag"
+    assert_contains "$log" "buildx imagetools create --tag $reg/homespool-proxy:main $reg/homespool-proxy:main-$STUB_COMMIT" \
+        "the floating tag is the commit's index"
+    assert_contains "$output" "==> $reg/homespool:main-$STUB_COMMIT (amd64 arm64)" "the commit's tag is read back"
+    assert_not_contains "$log" "create --tag $reg/homespool:$STUB_COMMIT " "the release's commit tag is left alone"
+    assert_contains "$output" "==> $reg/homespool-go2rtc:main (amd64 arm64)  sha256:beadfeed" \
+        "and is read back, with every architecture"
+    assert_not_contains "$log" ":latest" "latest is neither read nor moved"
+    assert_not_contains "$log" ":0.1" "nor is the version"
+fi
+
+if test_case "--tag without --merge pushes the floating tag and reads it back"; then
+    publish --tag main
+    reg="registry.example.net"
+    assert_status "$status" 0 "a floating tag publishes"
+    assert_contains "$log" "build.sh HOMESPOOL_TAG=main-$STUB_COMMIT" "it builds under the commit, named for the floating tag"
+    assert_contains "$log" "tag $reg/homespool:main-$STUB_COMMIT $reg/homespool:main" "the floating tag is the image just built"
+    assert_before "compose -f $scratch/repo/compose.yaml push homespool proxy go2rtc" \
+        "push $reg/homespool:main" "the commit's tag goes out before the floating tag"
+    assert_contains "$log" "pull --quiet $reg/homespool-proxy:main" "the floating tag is read back"
+    assert_not_contains "$log" ":latest" "latest does not move"
+fi
+
+if test_case "--tag moves forward from an earlier commit, from the same commit, and from no commit"; then
+    export STUB_FLOATING
+    commit_again later
+    STUB_FLOATING="$parent"
+    publish --tag main --merge amd64 arm64
+    assert_status "$status" 0 "publishes over an earlier commit"
+    assert_contains "$log" "create --tag registry.example.net/homespool:main" "the floating tag moves forward"
+    for held in "$STUB_COMMIT" ""; do
+        STUB_FLOATING="$held"
+        : > "$STUB_LOG"
+        publish --tag main --merge amd64 arm64
+        assert_status "$status" 0 "publishes over '${held:-no commit}'"
+        assert_contains "$log" "create --tag registry.example.net/homespool-proxy:main" "the floating tag moves over '${held:-no commit}'"
+    done
+fi
+
+if test_case "--tag stays at a later commit, and is not read back"; then
+    export STUB_FLOATING
+    commit_again later
+    first="$parent"
+    STUB_FLOATING="$STUB_COMMIT"
+    git_in checkout -q "$first"
+    STUB_COMMIT="$first"
+    publish --tag main --merge amd64 arm64
+    reg="registry.example.net"
+    assert_status "$status" 0 "an earlier commit still publishes"
+    assert_contains "$log" "create --tag $reg/homespool:main-$first $reg/homespool:main-$first-amd64" "under its own tag"
+    assert_not_contains "$log" "create --tag $reg/homespool:main " "the floating tag does not move"
+    assert_contains "$output" "==> $reg/homespool:main stays at $STUB_FLOATING, which comes after $first" "and it says so"
+    assert_not_contains "$output" "==> $reg/homespool:main (" "nor is it read back"
+fi
+
+if test_case "--tag stops at a commit it cannot put in order, before the tag moves"; then
+    export STUB_FLOATING
+    commit_again later
+    first="$parent"
+    second="$STUB_COMMIT"
+    git_in checkout -q "$first"
+    commit_again aside
+    STUB_FLOATING="$second"
+    publish --tag main --merge amd64 arm64
+    assert_status "$status" 1 "a commit on another line stops the run"
+    assert_contains "$output" "holds $second, which is on another line than $STUB_COMMIT" "and says why"
+    for held in "0123456789abcdef0123456789abcdef01234567" "$STUB_COMMIT.dirty" "--all"; do
+        STUB_FLOATING="$held"
+        publish --tag main --merge amd64 arm64
+        assert_status "$status" 1 "'$held' stops the run"
+    done
+    assert_contains "$output" "holds revision '--all', which is no commit" "a label that is no commit is not given to git"
+    export STUB_LATEST_FAILS=1
+    publish --tag main --merge amd64 arm64
+    assert_status "$status" 1 "a registry that cannot answer stops the run"
+    assert_contains "$output" "could not read which commit registry.example.net/homespool:main holds" "and says why"
+    assert_not_contains "$log" "create --tag registry.example.net/homespool:main " "the floating tag never moves"
+fi
+
+if test_case "--tag with --platform pushes the architecture under the commit, named for the floating tag"; then
+    export STUB_ARCH=arm64
+    publish --tag main --platform
+    reg="registry.example.net"
+    assert_status "$status" 0 "a platform publishes"
+    assert_contains "$log" "build.sh HOMESPOOL_TAG=main-$STUB_COMMIT-arm64" "it builds under main-<commit>-<arch>"
+    assert_contains "$log" "pull --quiet $reg/homespool-proxy:main-$STUB_COMMIT-arm64" "and reads each back"
+    assert_not_contains "$log" ":main " "the floating tag does not move"
+    assert_not_contains "$log" "imagetools" "nothing is combined"
+fi
+
+if test_case "--tag refuses a name that is no floating tag"; then
+    for name in latest 0.1 1 "$STUB_COMMIT" "$STUB_COMMIT-amd64" "-main" "main/x" ""; do
+        publish --tag "$name" --merge amd64 arm64
+        assert_status "$status" 1 "'$name' is refused"
+        assert_contains "$output" "cannot be a floating tag" "and says why, for '$name'"
+    done
+    publish --tag
+    assert_status "$status" 1 "no name is refused"
+    assert_contains "$output" "--tag needs the name" "and says why"
+    assert_not_contains "$log" "build.sh" "nothing is built"
+    assert_not_contains "$log" "imagetools" "nothing is combined"
 fi
 
 if test_case "refuses an argument it does not know"; then

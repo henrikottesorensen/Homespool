@@ -6,6 +6,7 @@
 #   tools/publish-images.sh                       # this machine's platform, under every tag
 #   tools/publish-images.sh --platform            # this machine's platform, under <commit>-<arch>
 #   tools/publish-images.sh --merge amd64 arm64   # those combined, under every tag
+#   tools/publish-images.sh --tag main ...        # main-<commit> and main, not the version or latest
 #
 # Tags pushed, in this order: the full commit, the release version when HEAD carries a v-tag (see
 # tools/release-version.sh), and latest. latest moves last, so a push that fails part-way never
@@ -17,6 +18,16 @@
 # one; see latest_moves. A patch on an older line, or an older release published again, gets its own
 # tags and leaves latest where it is. A release version is therefore numbers separated by dots, the
 # one order nobody has to write down.
+#
+# --TAG NAME PUBLISHES A FLOATING TAG instead of the release's: NAME-<commit>, then NAME, and neither
+# the version nor latest, which stay the release workflow's. It goes before any other argument, and a
+# --platform and --merge run together both need it, since it names what --platform pushes too:
+# NAME-<commit>-<arch>.
+# NAME moves only forward along the history: it moves when the image it holds was built from an
+# ancestor of this commit, or from no commit at all, and stays when it holds a descendant. Any other
+# commit - one this checkout does not have, or one on another line - stops the run before NAME moves,
+# because there is no order to keep; point it by hand then. So the checkout needs the history back to
+# whatever NAME holds, which a shallow clone does not have. publish-main.yml moves `main` this way.
 #
 # Without an argument the tags hold this machine's platform alone, which is all a registry for one
 # kind of machine needs. An image for more than one platform is built on one machine of each kind
@@ -52,6 +63,13 @@ die() {
 
 mode=all
 architectures=()
+floating=""
+if [ "${1:-}" = --tag ]; then
+    [ $# -ge 2 ] || die "--tag needs the name of the tag to move, as in: --tag main"
+    floating="$2"
+    shift 2
+    [ -n "$floating" ] || die "'' cannot be a floating tag: --tag needs the name of the tag to move"
+fi
 case "${1:-}" in
     "") ;;
     --platform) mode=platform ;;
@@ -63,6 +81,15 @@ case "${1:-}" in
         ;;
     *) die "unknown argument: $1" ;;
 esac
+
+# A floating tag starts with a letter, so it can be neither a release version nor latest's place, and
+# is neither latest nor a commit's own tag, which would be overwritten by the next publish of that commit.
+if [ -n "$floating" ]; then
+    if ! [[ "$floating" =~ ^[A-Za-z][A-Za-z0-9_.-]{0,127}$ ]] || [ "$floating" = latest ] ||
+        [[ "$floating" =~ ^[0-9a-f]{40}([0-9a-f]{24})?(-[a-z0-9]+)?$ ]]; then
+        die "'$floating' cannot be a floating tag: it is a letter, then letters, digits, '.', '_' or '-', and is not latest or a commit"
+    fi
+fi
 
 # An architecture becomes part of a tag and of a --platform value, so it is a plain word or nothing.
 for arch in ${architectures[@]+"${architectures[@]}"}; do
@@ -106,8 +133,21 @@ if [ -n "$version" ] && ! is_release_version "$version"; then
     die "release version '$version' is not numbers separated by dots, such as 0.1 or 1.2.3"
 fi
 
+# The commit's own tag. Under --tag it carries the floating tag's name - main-<commit> - so that it is
+# never the tag a release of the same commit pushes: the two workflows run side by side, and a release
+# made from main's tip would otherwise have its version and latest made from whichever build of the
+# commit pushed last, perhaps one with no version in it.
+commit_tag="${floating:+$floating-}$commit"
+
+# What the run says it publishes as: the floating tag, or else the release, if there is one.
+if [ -n "$floating" ]; then
+    publishing_as=" as $floating"
+else
+    publishing_as="${version:+ as release $version}"
+fi
+
 if [ "$mode" != platform ]; then
-    command -v jq >/dev/null 2>&1 || die "jq is needed to read which release latest holds, and is not on PATH"
+    command -v jq >/dev/null 2>&1 || die "jq is needed to read what latest or the floating tag holds, and is not on PATH"
 fi
 
 work="$(mktemp -d)"
@@ -116,9 +156,9 @@ trap 'rm -rf "$work"' EXIT
 if [ "$mode" = platform ]; then
     # The daemon's, not the shell's: uname says aarch64 where every image platform says arm64.
     platform_arch="$(docker version --format '{{.Server.Arch}}')"
-    export HOMESPOOL_TAG="$commit-$platform_arch"
+    export HOMESPOOL_TAG="$commit_tag-$platform_arch"
 else
-    export HOMESPOOL_TAG="$commit"
+    export HOMESPOOL_TAG="$commit_tag"
 fi
 
 images="$("${compose[@]}" config --images "${services[@]}")"
@@ -187,22 +227,63 @@ latest_moves() {
     return 0
 }
 
-# The tags to move in repository $1 after the commit's own, a line each: the version, and latest
-# unless the repository is one of $kept.
+# Whether the floating tag may move to this commit in repository $1: it may unless the image it holds
+# was built from a commit after this one. Read from the registry, as latest_moves reads latest, and
+# put in order by the history rather than by a version. A repository with no such tag yet, or one
+# holding an image built from no commit, takes this build; the same commit again moves it to the new
+# build. A commit the history cannot put on either side of this one stops the run.
+floating_moves() {
+    local reference="$1:$floating" held
+
+    if ! docker buildx imagetools inspect --format '{{json .Image}}' "$reference" \
+        > "$work/floating.json" 2> "$work/floating.err"; then
+        grep -q -x -F "ERROR: $reference: not found" "$work/floating.err" && return 0
+        die "could not read which commit $reference holds: $(cat "$work/floating.err")"
+    fi
+
+    held="$(jq -r 'if has("config") then . else (to_entries[0].value) end
+        | .config.Labels["org.opencontainers.image.revision"] // ""' "$work/floating.json")" ||
+        die "could not read the revision of the image $reference holds"
+
+    [ -n "$held" ] || return 0
+    [ "$held" != "$commit" ] || return 0
+
+    # Checked before git sees it: a label is the registry's text, not a revision this script chose.
+    [[ "$held" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] ||
+        die "$reference holds revision '$held', which is no commit; point $floating at a commit by hand"
+    git -C "$repo_root" cat-file -e "$held^{commit}" 2>/dev/null ||
+        die "$reference holds commit $held, which this checkout does not have; fetch the whole history, or point $floating by hand"
+
+    git -C "$repo_root" merge-base --is-ancestor "$held" "$commit" && return 0
+
+    if git -C "$repo_root" merge-base --is-ancestor "$commit" "$held"; then
+        echo "==> $reference stays at $held, which comes after $commit"
+        return 1
+    fi
+    die "$reference holds $held, which is on another line than $commit; point $floating by hand"
+}
+
+# The tags to move in repository $1 after the commit's own, a line each: the version, then latest -
+# or, with --tag, the floating tag alone - unless the repository is one of $kept.
 moving_tags() {
-    [ -z "$version" ] || printf '%s\n' "$version"
+    [ -n "$floating" ] || [ -z "$version" ] || printf '%s\n' "$version"
     case "$kept" in
         *" $1 "*) ;;
-        *) echo latest ;;
+        *) printf '%s\n' "${floating:-latest}" ;;
     esac
 }
 
-# Decides latest in every repository before any tag moves, recording in $kept those it stays in.
-decide_latest() {
+# Decides latest, or the floating tag, in every repository before any tag moves, recording in $kept
+# those it stays in.
+decide_moves() {
     local image
     kept=" "
     for image in $images; do
-        latest_moves "${image%:*}" || kept="$kept${image%:*} "
+        if [ -n "$floating" ]; then
+            floating_moves "${image%:*}" || kept="$kept${image%:*} "
+        else
+            latest_moves "${image%:*}" || kept="$kept${image%:*} "
+        fi
     done
 }
 
@@ -244,18 +325,18 @@ case "$mode" in
         ;;
 
     merge)
-        echo "==> Combining ${commit} for ${architectures[*]}${version:+ as release $version}"
+        echo "==> Combining ${commit} for ${architectures[*]}$publishing_as"
 
         for image in $images; do
             repository="${image%:*}"
             sources=()
             for arch in "${architectures[@]}"; do
-                sources+=("$repository:$commit-$arch")
+                sources+=("$repository:$commit_tag-$arch")
             done
             docker buildx imagetools create --tag "$image" "${sources[@]}"
         done
 
-        decide_latest
+        decide_moves
 
         for image in $images; do
             repository="${image%:*}"
@@ -268,20 +349,20 @@ case "$mode" in
         for image in $images; do
             repository="${image%:*}"
 
-            for tag in "$commit" $(moving_tags "$repository"); do
+            for tag in "$commit_tag" $(moving_tags "$repository"); do
                 read_back_index "$repository:$tag"
             done
         done
         ;;
 
     all)
-        echo "==> Publishing ${commit}${version:+ as release $version}"
+        echo "==> Publishing ${commit}$publishing_as"
 
         "$repo_root/build.sh"
 
         "${compose[@]}" push "${services[@]}"
 
-        decide_latest
+        decide_moves
 
         for image in $images; do
             repository="${image%:*}"
@@ -295,7 +376,7 @@ case "$mode" in
         for image in $images; do
             repository="${image%:*}"
 
-            for tag in "$commit" $(moving_tags "$repository"); do
+            for tag in "$commit_tag" $(moving_tags "$repository"); do
                 read_back "$repository:$tag"
             done
         done

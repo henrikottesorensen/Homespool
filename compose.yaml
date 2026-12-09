@@ -24,7 +24,8 @@ services:
     # REGISTRY prefixes all three image names. .env.example sets it to GHCR, where the releases are
     # published; empty or unset, this is plain `homespool`.
     # HOMESPOOL_TAG picks the tag, for pinning a deployment to one commit or release rather than
-    # following latest; tools/publish-images.sh sets it to the commit it publishes.
+    # following latest, or for following main, which every green commit on main moves to
+    # (publish-main.yml); tools/publish-images.sh sets it to the commit it publishes.
     image: ${REGISTRY:+${REGISTRY}/}homespool:${HOMESPOOL_TAG:-latest}
     build:
       context: .

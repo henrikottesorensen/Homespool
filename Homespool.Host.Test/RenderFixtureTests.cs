@@ -223,7 +223,7 @@ public class RenderFixtureTests
                                          "only when the field itself is omitted");
         single.NetworkInfo.Should().NotBeNull();
         single.Tools.Should().ContainKey("1");
-        single.Tools!["1"].Material.Should().Be("---", "the no-filament sentinel is a literal string");
+        single.Tools!["1"]!.Material.Should().Be("---", "the no-filament sentinel is a literal string");
 
         // Slots are 1-based and sparse: this printer has slots 1 and 3 populated and 2 absent, which
         // a list-shaped DTO would have silently renumbered.
@@ -231,9 +231,10 @@ public class RenderFixtureTests
         multi!.Slots.Should().Be(2);
         multi.Tools.Should().ContainKeys("1", "3");
         multi.Tools.Should().NotContainKey("2");
-        multi.Tools!["3"].NozzleDiameter.Should().Be(0.60f);
-        multi.Tools["3"].Hardened.Should().BeTrue();
-        multi.Tools["3"].Material.Should().Be("PETG");
+        InfoToolDTO third = multi.Tools!["3"]!;
+        third.NozzleDiameter.Should().Be(0.60f);
+        third.Hardened.Should().BeTrue();
+        third.Material.Should().Be("PETG");
     }
 
     /// <summary>

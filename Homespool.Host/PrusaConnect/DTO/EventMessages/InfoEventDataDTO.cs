@@ -74,8 +74,14 @@ public class InfoEventDataDTO
     /// temperature/fan data telemetry's <c>"slot"</c> object carries (see
     /// <see cref="PrusaConnect.DTO.Telemetry.ToolTelemetryDTO"/>). Different shape, same numbering.
     /// </summary>
+    /// <remarks>
+    /// <b>A value can be <c>null</c></b>: firmware 8.0 sends <c>"&lt;id&gt;": null</c> for a tool
+    /// position the printer has no tool in, because Connect merges <c>INFO</c> into what it holds and
+    /// null is how a tool is removed. An XL renders all five positions, so every XL short of five
+    /// heads sends one.
+    /// </remarks>
     [JsonPropertyName("tools")]
-    public Dictionary<string, InfoToolDTO>? Tools { get; set; }
+    public Dictionary<string, InfoToolDTO?>? Tools { get; set; }
 
     /// <summary>
     /// XL only. Static configuration - different shape from telemetry's live <c>"enclosure"</c>

@@ -468,13 +468,21 @@ public static class PrusaTelemetryMapping
     /// none - which must leave what is stored alone rather than clearing it.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// <b>A tool whose key is not a number, or not one of 1..
     /// <see cref="PrusaConnectConstants.MaxSlotNumber"/>, is skipped rather than failing the
     /// report.</b> The rest of an <c>INFO</c> is worth having even if one entry is nonsense, and this
     /// is a wire nobody here controls. Every tool taken becomes a stored row that is never removed,
     /// which is why the range is checked at all.
+    /// </para>
+    /// <para>
+    /// <b>A <c>null</c> tool is skipped too</b>, and the check has to be here: the parse puts it in
+    /// the dictionary without complaint, and reading it would throw out of the dispatcher, where only
+    /// a <see cref="JsonException"/> is caught - closing the printer's connection on every
+    /// <c>INFO</c> it sends.
+    /// </para>
     /// </remarks>
-    private static List<PrinterToolUpdate>? ToToolUpdates(Dictionary<string, InfoToolDTO>? tools)
+    private static List<PrinterToolUpdate>? ToToolUpdates(Dictionary<string, InfoToolDTO?>? tools)
     {
         if (tools is null)
         {
@@ -484,9 +492,9 @@ public static class PrusaTelemetryMapping
         List<PrinterToolUpdate> updates = [];
         HashSet<int> seen = [];
 
-        foreach ((string key, InfoToolDTO tool) in tools)
+        foreach ((string key, InfoToolDTO? tool) in tools)
         {
-            if (!IsUnseenSlotNumber(key, seen, out int toolNumber))
+            if (tool is null || !IsUnseenSlotNumber(key, seen, out int toolNumber))
             {
                 continue;
             }

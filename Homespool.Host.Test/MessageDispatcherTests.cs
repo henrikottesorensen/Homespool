@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Text.Json;
 
 using AwesomeAssertions;
@@ -368,6 +369,29 @@ public class MessageDispatcherTests
         inboundEvent.Identity.Tools![0].NozzleDiameter.Should().BeNull();
         inboundEvent.Identity.Tools[0].HighFlow.Should().BeTrue("the rest of the tool is still read");
         inboundEvent.Identity.Tools[1].NozzleDiameter.Should().Be(0.6f);
+    }
+
+    /// <summary>
+    /// An <c>INFO</c> naming a tool position as <c>null</c> - what firmware 8.0 sends for a head the
+    /// printer does not have - yields its identity and the tools that are there. Reading the null
+    /// threw a <see cref="NullReferenceException"/>, which nothing on the read path catches.
+    /// </summary>
+    [Fact]
+    public void AnInfoWithANullToolStillYieldsItsIdentityAndTheOtherTools()
+    {
+        // Arrange
+        using JsonDocument document = JsonDocument.Parse(
+            """{"event":"INFO","state":"IDLE","data":{"firmware":"6.10.1","tools":{"1":{"nozzle_diameter":0.4,"high_flow":false,"hardened":false,"material":"PLA"},"2":null,"3":{"nozzle_diameter":0.6,"high_flow":false,"hardened":true,"material":"PETG"}}}}""");
+
+        // Act
+        ConnectionMessage? message = NewDispatcher().Classify(printerId: 1, document.RootElement);
+
+        // Assert
+        InboundEventMessage inboundEvent = message.Should().BeOfType<InboundEventMessage>().Subject;
+
+        inboundEvent.Identity.Should().NotBeNull();
+        inboundEvent.Identity.Firmware.Should().Be("6.10.1");
+        inboundEvent.Identity.Tools!.Select(tool => tool.ToolNumber).Should().Equal(1, 3);
     }
 
     [Fact]

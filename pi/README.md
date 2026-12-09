@@ -344,7 +344,10 @@ That moves the card to the newest release; its database migrates on start. **A p
 images.** `compose.yaml` and `.env.example` in `/opt/homespool` stay as the card was written, and the
 report says when the repository's `compose.yaml` has changed since — compare the two then. To stay
 on one release instead, add `HOMESPOOL_TAG=0.1` (its version) to `.env`; the check then compares
-with that tag alone, which a later release does not move.
+with that tag alone, which a later release does not move. To follow the default branch ahead of the
+releases, add `HOMESPOOL_TAG=main`: every commit on `main` whose tests pass is published under that
+tag, so the check reports each one as it lands. Those images are unreleased work, and a database
+they have migrated may not go back to a release.
 
 A card built from anything but a release carries images built on the machine that made it, under
 the same names. They were never pulled, so the check reports them as built from source, with the

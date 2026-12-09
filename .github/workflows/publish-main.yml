@@ -1,0 +1,100 @@
+# Publishes the three container images under `main` whenever a commit on main passes build-and-test,
+# so a deployment can follow the default branch - HOMESPOOL_TAG=main in its .env - instead of waiting
+# for a release.
+#
+# The same two jobs as publish-images.yml, through the same script, with --tag main: main-<commit>
+# first, then main, each read back; HOMESPOOL_TAG=main-<commit> pins a deployment to one of them.
+# Never the version, latest or the bare commit's tag, which are the releases' own: a release made from
+# main's tip runs beside this, and the two must not push the same tag. A deployment following latest
+# is not moved by anything here.
+#
+# After build-and-test rather than beside it, so main only ever holds a commit whose suite was green.
+# A red commit publishes nothing, and main stays where it was until a later commit passes. Re-running
+# a failed build-and-test that then passes publishes the commit as well.
+#
+# MAIN ONLY MOVES FORWARD. Runs finish in whatever order their tests do, and an old one can be run
+# again, so the script moves main only to a descendant of the commit it holds, read from the registry
+# and put in order by the history - which is why the merge job checks out the whole of it. An older
+# commit publishes its own tag and leaves main where it is.
+name: publish main
+
+on:
+  workflow_run:
+    workflows: [build and test]
+    types: [completed]
+    branches: [main]
+
+# Read-only by default, as in build-and-test.yml; the two jobs that push widen it to packages alone.
+permissions:
+  contents: read
+
+# One publish at a time, so two never decide main at once. A second group from publish-images.yml's:
+# GitHub keeps one run waiting per group and cancels the one already waiting, and a push to main must
+# never cancel a release. Not cancelled in progress: a newer commit's run would then be the one
+# cancelled whenever an older commit's tests finished after its own.
+concurrency:
+  group: publish-main
+  cancel-in-progress: false
+
+jobs:
+  platform:
+    # A pull request from a fork whose branch is called main also matches `branches: [main]`; only a
+    # push to this repository's main, whose suite passed, is published.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      # The commit that was tested, not the tip of main when this run starts, which may be a later one
+      # whose own run publishes it. Pinned and without credentials for the reasons publish-images.yml
+      # gives.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - name: Sign in to GHCR
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          echo "REGISTRY=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Build and push this architecture
+        run: tools/publish-images.sh --tag main --platform
+
+  merge:
+    needs: platform
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      # The whole history, which the script needs to tell whether the commit main holds comes before
+      # this one.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Sign in to GHCR
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          echo "REGISTRY=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Combine the architectures and move main
+        run: tools/publish-images.sh --tag main --merge amd64 arm64

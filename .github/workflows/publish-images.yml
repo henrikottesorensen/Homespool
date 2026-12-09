@@ -6,7 +6,8 @@
 # build-and-test.yml. Each architecture is built natively on a runner of its own kind, for the reason
 # pi/build.sh refuses an x86 host: the other one would build under emulation. The merge job combines
 # them into one tag per version, so an amd64 server and a Pi pull the same name, and publish-card.yml
-# then builds the Raspberry Pi card from them and attaches it to the release.
+# then builds the Raspberry Pi card from them and attaches it to the release. publish-main.yml
+# publishes every green commit on main under main, and never touches the tags this moves.
 #
 # On `released` only: a pre-release fires `published` but not this. A pre-release made a full release
 # later fires it then. A failed run is retried with "Re-run failed jobs". latest moves only to a

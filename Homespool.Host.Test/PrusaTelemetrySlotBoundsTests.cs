@@ -114,7 +114,7 @@ public sealed class PrusaTelemetrySlotBoundsTests
     {
         InfoEventDataDTO info = new()
         {
-            Tools = new Dictionary<string, InfoToolDTO>
+            Tools = new Dictionary<string, InfoToolDTO?>
             {
                 ["0"] = new() { Material = "PC" },
                 ["1"] = new() { Material = "PLA" },
@@ -173,7 +173,7 @@ public sealed class PrusaTelemetrySlotBoundsTests
         {
             InfoEventDataDTO info = new()
             {
-                Tools = new Dictionary<string, InfoToolDTO> { ["1"] = new() { Material = new string('P', length) } },
+                Tools = new Dictionary<string, InfoToolDTO?> { ["1"] = new() { Material = new string('P', length) } },
             };
 
             return PrusaTelemetryMapping.ToIdentity(info).Tools![0].Material;

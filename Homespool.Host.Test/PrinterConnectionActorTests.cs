@@ -108,7 +108,8 @@ public class PrinterConnectionActorTests
                                                    ILogger<PrinterConnectionActor>? logger = null,
                                                    ITransferContentStore? contentStore = null,
                                                    TimeSpan? collectTimeout = null,
-                                                   TimeSpan? heaterWindow = null)
+                                                   TimeSpan? heaterWindow = null,
+                                                   TimeSpan? infoAskInterval = null)
     {
         return new(printerId, connection, sink ?? Substitute.For<ITelemetrySink>(),
                    logger ?? NullLogger<PrinterConnectionActor>.Instance, responseTimeout ?? TimeSpan.FromSeconds(10),
@@ -117,6 +118,7 @@ public class PrinterConnectionActorTests
             SendTimeout = sendTimeout ?? TimeSpan.FromSeconds(30),
             CollectTimeout = collectTimeout ?? HttpPrinterConnection.IdleWindow,
             UnconfirmedHeaterWindow = heaterWindow ?? TimeSpan.FromSeconds(10),
+            InfoAskInterval = infoAskInterval ?? TimeSpan.FromSeconds(30),
         };
     }
 
@@ -2656,6 +2658,218 @@ public class PrinterConnectionActorTests
         actor.Complete();
         (await Eventually(next)).Outcome.Should().Be(CommandSendOutcome.NotConnected);
         await Eventually(actor.Completion);
+    }
+
+    /// <summary>
+    /// Firmware 8.0 reports material only in <c>INFO</c>, and does not send one on every connection,
+    /// so typed telemetry on a connection that has heard none asks for one - once, however many
+    /// messages arrive while the question is out.
+    /// </summary>
+    [Fact]
+    public async Task TypedTelemetryOnAConnectionWithNoInfoAsksForOneOnce()
+    {
+        // Arrange
+        List<byte[]> sentFrames = [];
+        RecordingTelemetrySink sink = new();
+        PrinterConnectionActor actor = NewActor(OpenConnection(sentFrames), sink);
+
+        // Act
+        await actor.PostAsync(TypedTelemetry(), CancellationToken.None);
+        await actor.PostAsync(TypedTelemetry(), CancellationToken.None);
+        await WaitUntilAsync(() => sink.TelemetryCalls.Count == 2 && sentFrames.Count == 1);
+        await actor.PostAsync(TypedTelemetry(), CancellationToken.None);
+        await WaitUntilAsync(() => sink.TelemetryCalls.Count == 3);
+
+        // Assert
+        sentFrames.Should().ContainSingle();
+        FrameText(sentFrames[0]).Should().Contain("SEND_INFO");
+
+        actor.Complete();
+        await Eventually(actor.Completion);
+    }
+
+    /// <summary>
+    /// The answer to that question is an ordinary <c>INFO</c>, and the material it reports reaches the
+    /// telemetry translated after it - where before it, the material was left unsaid rather than
+    /// reported empty.
+    /// </summary>
+    [Fact]
+    public async Task TheMaterialAnInfoReportsReachesTypedTelemetryAfterIt()
+    {
+        // Arrange
+        List<byte[]> sentFrames = [];
+        RecordingTelemetrySink sink = new();
+        PrinterConnectionActor actor = NewActor(OpenConnection(sentFrames), sink);
+
+        await actor.PostAsync(TypedTelemetry(), CancellationToken.None);
+        await WaitUntilAsync(() => sentFrames.Count == 1);
+
+        // Act
+        await actor.PostAsync(InfoAnswering(CommandIdOf(sentFrames[0]), "PETG"), CancellationToken.None);
+        await actor.PostAsync(TypedTelemetry(), CancellationToken.None);
+        await WaitUntilAsync(() => sink.TelemetryCalls.Count == 2);
+
+        // Assert
+        sink.TelemetryCalls[0].telemetry.Material.IsPresent.Should().BeFalse("nothing had said what is loaded");
+        sink.TelemetryCalls[0].telemetry.NozzleTemperature.Value.Should().Be(215.3f, "the rest of the message does not wait for it");
+
+        sink.TelemetryCalls[1].telemetry.Material.Value.Should().Be("PETG");
+        sentFrames.Should().ContainSingle("a connection that has heard an INFO does not ask");
+
+        actor.Complete();
+        await Eventually(actor.Completion);
+    }
+
+    /// <summary>
+    /// The question takes the printer's one command slot, so it is not asked while another command
+    /// holds it - and an <c>INFO</c> the printer sent unasked is as good as an answer.
+    /// </summary>
+    [Fact]
+    public async Task TypedTelemetryDoesNotAskWhileACommandIsOutOrOnceAnInfoHasArrived()
+    {
+        // Arrange
+        List<byte[]> sentFrames = [];
+        RecordingTelemetrySink sink = new();
+        PrinterConnectionActor actor = NewActor(OpenConnection(sentFrames), sink);
+
+        Task<CommandSendResult> pause = actor.SendCommandAsync(new PrusaConnect.Commands.PausePrint(), CancellationToken.None);
+        await WaitUntilAsync(() => sentFrames.Count == 1);
+
+        // Act - one message while the pause is out, one after an unsolicited INFO
+        await actor.PostAsync(TypedTelemetry(), CancellationToken.None);
+        await WaitUntilAsync(() => sink.TelemetryCalls.Count == 1);
+
+        await actor.PostAsync(EventAnswering(CommandIdOf(sentFrames[0])), CancellationToken.None);
+        await Eventually(pause);
+        await actor.PostAsync(InfoAnswering(commandId: null, "PLA"), CancellationToken.None);
+        await actor.PostAsync(TypedTelemetry(), CancellationToken.None);
+        await WaitUntilAsync(() => sink.TelemetryCalls.Count == 2);
+
+        // Assert
+        sentFrames.Should().ContainSingle("only the pause went out");
+        sink.TelemetryCalls[1].telemetry.Material.Value.Should().Be("PLA");
+
+        actor.Complete();
+        await Eventually(actor.Completion);
+    }
+
+    /// <summary>
+    /// A question held back by a command is asked as soon as the slot is free, not an interval
+    /// later: holding back is not asking.
+    /// </summary>
+    [Fact]
+    public async Task AQuestionHeldBackByACommandIsAskedOnceTheSlotFrees()
+    {
+        // Arrange
+        List<byte[]> sentFrames = [];
+        RecordingTelemetrySink sink = new();
+        PrinterConnectionActor actor = NewActor(OpenConnection(sentFrames), sink);
+
+        Task<CommandSendResult> pause = actor.SendCommandAsync(new PrusaConnect.Commands.PausePrint(), CancellationToken.None);
+        await WaitUntilAsync(() => sentFrames.Count == 1);
+
+        await actor.PostAsync(TypedTelemetry(), CancellationToken.None);
+        await WaitUntilAsync(() => sink.TelemetryCalls.Count == 1);
+
+        await actor.PostAsync(EventAnswering(CommandIdOf(sentFrames[0])), CancellationToken.None);
+        await Eventually(pause);
+
+        // Act
+        await actor.PostAsync(TypedTelemetry(), CancellationToken.None);
+        await WaitUntilAsync(() => sentFrames.Count == 2);
+
+        // Assert
+        sentFrames.Should().HaveCount(2);
+        FrameText(sentFrames[1]).Should().Contain("SEND_INFO");
+
+        actor.Complete();
+        await Eventually(actor.Completion);
+    }
+
+    /// <summary>
+    /// A question nobody answered is asked again, but not before <see cref="PrinterConnectionActor.InfoAskInterval"/>
+    /// has passed: the timeout frees the slot well before that.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 2)]
+    [InlineData(30, 1)]
+    public async Task AnUnansweredQuestionIsAskedAgainOnlyAfterTheInterval(int intervalSeconds, int expectedQuestions)
+    {
+        // Arrange
+        List<byte[]> sentFrames = [];
+        RecordingTelemetrySink sink = new();
+        PrinterConnectionActor actor = NewActor(OpenConnection(sentFrames),
+                                                sink,
+                                                responseTimeout: TimeSpan.FromMilliseconds(50),
+                                                infoAskInterval: TimeSpan.FromSeconds(intervalSeconds));
+
+        await actor.PostAsync(TypedTelemetry(), CancellationToken.None);
+        await WaitUntilAsync(() => sentFrames.Count == 1);
+
+        // Act - past the response timeout, so the slot is free again
+        await Task.Delay(TimeSpan.FromMilliseconds(300), TestContext.Current.CancellationToken);
+        await actor.PostAsync(TypedTelemetry(), CancellationToken.None);
+        await WaitUntilAsync(() => sink.TelemetryCalls.Count == 2);
+
+        if (expectedQuestions > 1)
+        {
+            await WaitUntilAsync(() => sentFrames.Count == expectedQuestions);
+        }
+
+        // Assert
+        sentFrames.Should().HaveCount(expectedQuestions);
+        sentFrames.Should().AllSatisfy(frame => FrameText(frame).Should().Contain("SEND_INFO"));
+
+        actor.Complete();
+        await Eventually(actor.Completion);
+    }
+
+    /// <summary>
+    /// Typed telemetry's nozzle target reaches the heater bookkeeping - which reads the message before
+    /// it is converted, so it has to be translated first.
+    /// </summary>
+    [Fact]
+    public async Task TypedTelemetrysNozzleTargetIsTheTargetTheConnectionKnows()
+    {
+        // Arrange
+        RecordingTelemetrySink sink = new();
+        PrinterConnectionActor actor = NewActor(OpenConnection(), sink);
+
+        // Act
+        await actor.PostAsync(TypedTelemetry(), CancellationToken.None);
+        await WaitUntilAsync(() => sink.TelemetryCalls.Count == 1);
+
+        // Assert
+        sink.TelemetryCalls[0].telemetry.TargetNozzleTemperature.Value.Should().Be(215f);
+
+        actor.Complete();
+        await Eventually(actor.Completion);
+    }
+
+    /// <summary>One head at 215.3 C, heading for 215, as firmware 8.0 reports a single-tool printer.</summary>
+    /// <remarks>Parsed afresh each time, because the actor writes the translated fields into it.</remarks>
+    private static InboundTelemetryMessage TypedTelemetry()
+    {
+        return new(DateTimeOffset.UtcNow, JsonSerializer.Deserialize<TelemetryDTO>(
+            """{"temp_bed":24.0,"target_bed":0,"tools":{"0":{"type":"FFF_PRINT_HEAD","active":true,"nozzle_temp":215.3,"nozzle_target_temp":215,"heatbreak_fan_rpm":5000,"print_fan_rpm":3000}},"state":"IDLE"}""")!);
+    }
+
+    /// <summary>
+    /// An <c>INFO</c> reporting one tool with <paramref name="material"/> loaded - answering
+    /// <paramref name="commandId"/>, or unasked when it is null.
+    /// </summary>
+    private static InboundEventMessage InfoAnswering(uint? commandId, string material)
+    {
+        return new(DateTimeOffset.UtcNow,
+                   new EventDTO { Status = "IDLE", EventType = PrinterEventType.Info, CommandId = commandId },
+                   new PrinterIdentityUpdate("8.0.3+1234", null, 0.4f, null, null,
+                                             [new PrinterToolUpdate(1, 0.4f, Hardened: false, HighFlow: false, material)]));
+    }
+
+    /// <summary>The frame as text, which carries the command's wire name.</summary>
+    private static string FrameText(byte[] frame)
+    {
+        return System.Text.Encoding.ASCII.GetString(frame);
     }
 
     /// <summary>

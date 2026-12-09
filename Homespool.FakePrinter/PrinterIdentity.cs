@@ -46,6 +46,25 @@ public sealed class PrinterIdentity
     public string Firmware { get; init; } = "6.4.0+11974";
 
     /// <summary>
+    /// Whether this firmware reports its tools in the typed shape - one <c>tools</c> object in
+    /// <c>INFO</c> and telemetry, keyed <c>"0"</c>, <c>"0.2"</c> - which every model got at once in
+    /// 8.0.0. Read off the major version, as nothing else on the wire would say.
+    /// </summary>
+    public bool ReportsTypedTools
+    {
+        get
+        {
+            int dot = Firmware.IndexOf('.', StringComparison.Ordinal);
+
+            return int.TryParse(dot < 0 ? Firmware : Firmware[..dot],
+                                System.Globalization.NumberStyles.None,
+                                System.Globalization.CultureInfo.InvariantCulture,
+                                out int major) &&
+                   major >= 8;
+        }
+    }
+
+    /// <summary>
     /// The 16-character truncation every HTTP header carries (<c>FINGERPRINT_HDR_SIZE = 16</c>) -
     /// always an exact prefix of <see cref="Fingerprint"/>.
     /// </summary>

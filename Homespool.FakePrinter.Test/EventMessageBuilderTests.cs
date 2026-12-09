@@ -79,4 +79,51 @@ public class EventMessageBuilderTests
 
         document.RootElement.TryGetProperty("command_id", out _).Should().BeFalse();
     }
+
+    /// <summary>
+    /// An 8.0 identity's INFO puts the nozzle under <c>tools.0.features</c> and the material in a
+    /// package instance, says <c>tool_count</c> for <c>slots</c>, and drops the top-level nozzle.
+    /// </summary>
+    [Fact]
+    public void AFirmwareEightInfoCarriesTheTypedHead()
+    {
+        PrinterIdentity identity = OnFirmware("8.0.3+12345");
+
+        using JsonDocument document = JsonDocument.Parse(EventMessageBuilder.BuildInfo(identity, "IDLE", material: "PETG"));
+        JsonElement data = document.RootElement.GetProperty("data");
+
+        data.TryGetProperty("nozzle_diameter", out _).Should().BeFalse();
+        data.TryGetProperty("slots", out _).Should().BeFalse();
+        data.GetProperty("tool_count").GetInt32().Should().Be(1);
+        data.GetProperty("tools").EnumerateObject().Select(p => p.Name).Should().Equal("0");
+
+        JsonElement head = data.GetProperty("tools").GetProperty("0");
+        head.GetProperty("type").GetString().Should().Be("FFF_PRINT_HEAD");
+        head.GetProperty("features").GetProperty("nozzle_diameter").GetDouble().Should().Be(0.4);
+        head.GetProperty("feeder").ValueKind.Should().Be(JsonValueKind.Null, "an MMU-capable build with the MMU off");
+        head.GetProperty("material_package_instance").GetProperty("package").GetProperty("material")
+            .GetProperty("abbreviation").GetString().Should().Be("PETG");
+    }
+
+    /// <summary>Nothing loaded is a null package instance in the typed shape, and three dashes in the old.</summary>
+    [Fact]
+    public void NothingLoadedIsNullTypedAndDashesFlat()
+    {
+        using JsonDocument typed = JsonDocument.Parse(
+            EventMessageBuilder.BuildInfo(OnFirmware("8.0.0"), "IDLE", material: null));
+        using JsonDocument flat = JsonDocument.Parse(
+            EventMessageBuilder.BuildInfo(PrinterIdentity.CreateRandom(), "IDLE", material: null));
+
+        typed.RootElement.GetProperty("data").GetProperty("tools").GetProperty("0")
+             .GetProperty("material_package_instance").ValueKind.Should().Be(JsonValueKind.Null);
+        flat.RootElement.GetProperty("data").GetProperty("tools").GetProperty("1")
+            .GetProperty("material").GetString().Should().Be(FakeDevice.NoMaterial);
+    }
+
+    private static PrinterIdentity OnFirmware(string firmware)
+    {
+        PrinterIdentity random = PrinterIdentity.CreateRandom();
+
+        return new PrinterIdentity { Fingerprint = random.Fingerprint, SerialNumber = random.SerialNumber, Firmware = firmware };
+    }
 }

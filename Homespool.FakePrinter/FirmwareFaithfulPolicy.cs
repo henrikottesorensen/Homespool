@@ -359,7 +359,7 @@ public sealed partial class FirmwareFaithfulPolicy : CommandAnswerPolicy
                 return
                 [
                     Reply(EventMessageBuilder.BuildInfo(_identity, device.WireState, frame.CommandId, device.JobId,
-                                                        device.FreeSpace))
+                                                        device.FreeSpace, device.MaterialOf(1)))
                 ];
 
             case "SEND_STATE_INFO":

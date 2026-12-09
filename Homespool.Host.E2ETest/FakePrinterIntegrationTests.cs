@@ -318,6 +318,91 @@ public sealed class FakePrinterIntegrationTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// A printer on firmware 8.0 reports its nozzle and fans only in the typed <c>tools</c> object
+    /// and its material only in <c>INFO</c>, and both still reach the live state - and a material
+    /// loaded afterwards arrives by the fresh <c>INFO</c> the printer sends for it.
+    /// </summary>
+    /// <remarks>
+    /// The fake builds the typed shape from firmware source and shares no code with the server's
+    /// reading of it, so this crosses the two. The old fields are absent from every message here,
+    /// so a server that read only them would leave the nozzle and material empty.
+    /// </remarks>
+    [Fact]
+    public async Task AFirmwareEightPrinterReportsItsNozzleAndItsMaterial()
+    {
+        // Arrange
+        PrinterIdentity random = PrinterIdentity.CreateRandom();
+        PrinterIdentity identity = new()
+        {
+            Fingerprint = random.Fingerprint,
+            SerialNumber = random.SerialNumber,
+            Firmware = "8.0.3+12345",
+        };
+
+        (_, string token, int printerId, long _) =
+            await EnrolmentFlowHelper.EnrolAndClaimFakePrinterAsync(_factory, identity);
+
+        SyntheticTelemetrySource source = new()
+        {
+            PrintingInterval = TimeSpan.FromMilliseconds(50),
+            IdleInterval = TimeSpan.FromMilliseconds(50),
+            Readings = new TelemetryReadings(NozzleTemperature: 214.8, TargetNozzle: 215, FanExtruder: 3100),
+        };
+
+        await using FakePrinterClient fake = new(identity, TimeProvider.System,
+                                                 new FakePrinterOptions { TelemetrySource = source });
+        fake.Token = token;
+
+        await fake.ConnectAsync(ConnectViaTestServerAsync, TestContext.Current.CancellationToken);
+        Task run = fake.RunAsync(CancellationToken.None);
+
+        // Act
+        bool live = await WaitUntilAsync(() => LiveStateMatchesAsync(printerId, "PLA"), TimeSpan.FromSeconds(20));
+
+        fake.Device.LoadFilament("PETG");
+
+        bool reloaded = await WaitUntilAsync(() => LiveStateMatchesAsync(printerId, "PETG"), TimeSpan.FromSeconds(20));
+
+        // Assert
+        live.Should().BeTrue("the nozzle comes from tools.0 and the material from the INFO before it");
+        reloaded.Should().BeTrue("8.0 telemetry carries no material, so only a fresh INFO can say it changed");
+
+        using (IServiceScope scope = _factory.Services.CreateScope())
+        {
+            HomespoolDbContext context = scope.ServiceProvider.GetRequiredService<HomespoolDbContext>();
+            PrinterLiveState liveState =
+                await context.PrinterLiveStates.SingleAsync(l => l.PrinterId == printerId, TestContext.Current.CancellationToken);
+            PrinterTool tool =
+                await context.PrinterTools.SingleAsync(t => t.PrinterId == printerId, TestContext.Current.CancellationToken);
+
+            liveState.TargetNozzleTemperature.Should().Be(215);
+            liveState.ExtruderFan.Should().Be(3100, "8.0 sends the fans with or without a job");
+            tool.ToolNumber.Should().Be(1, "the firmware's head 0 is this server's tool 1");
+            tool.NozzleDiameter.Should().Be(0.4f);
+            tool.Material.Should().Be("PETG");
+        }
+
+        await EndRunAsync(fake, run);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="printerId"/>'s live state shows the fake's nozzle reading and
+    /// <paramref name="material"/>.
+    /// </summary>
+    private async Task<bool> LiveStateMatchesAsync(int printerId, string material)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        HomespoolDbContext context = scope.ServiceProvider.GetRequiredService<HomespoolDbContext>();
+
+        return await context.PrinterLiveStates
+                            .AnyAsync(l => l.PrinterId == printerId &&
+                                           l.NozzleTemperature > 214.7f &&
+                                           l.NozzleTemperature < 214.9f &&
+                                           l.Material == material,
+                                      TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
     /// A printer that raises an attention says <b>why</b>, and the reason reaches the row the page
     /// reads - not only the event log.
     /// </summary>

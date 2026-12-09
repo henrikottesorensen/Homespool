@@ -72,6 +72,13 @@ public sealed class FakeDevice
         }
     }
 
+    /// <summary>
+    /// Whether this device's firmware reports tools in the typed shape of 8.0 and later - see
+    /// <see cref="PrinterIdentity.ReportsTypedTools"/>, which <see cref="FakePrinterClient"/> sets it from.
+    /// Here rather than only on the identity because the telemetry builders are given the device.
+    /// </summary>
+    public bool ReportsTypedTools { get; init; }
+
     /// <summary>Current device state; starts <see cref="DeviceState.Idle"/> like a booted printer.</summary>
     public DeviceState State { get; private set; } = DeviceState.Idle;
 

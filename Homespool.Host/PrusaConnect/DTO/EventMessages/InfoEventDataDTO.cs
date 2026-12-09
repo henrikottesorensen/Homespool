@@ -70,12 +70,19 @@ public class InfoEventDataDTO
     public InfoNetworkDTO? NetworkInfo { get; set; }
 
     /// <summary>
-    /// Static per-slot hardware config, 1-based keys, only the slots in use - not the live
-    /// temperature/fan data telemetry's <c>"slot"</c> object carries (see
-    /// <see cref="PrusaConnect.DTO.Telemetry.ToolTelemetryDTO"/>). Different shape, same numbering.
+    /// Static per-slot hardware config - not the live temperature/fan data telemetry's <c>"slot"</c>
+    /// object carries (see <see cref="PrusaConnect.DTO.Telemetry.ToolTelemetryDTO"/>). Before firmware
+    /// 8.0 the keys are 1-based and only the slots in use; from 8.0 they are the typed shape's
+    /// 0-based ids, one per position - see <see cref="InfoToolDTO"/>.
     /// </summary>
+    /// <remarks>
+    /// <b>A value can be <c>null</c></b>: firmware 8.0 sends <c>"&lt;id&gt;": null</c> for a tool
+    /// position the printer has no tool in, because Connect merges <c>INFO</c> into what it holds and
+    /// null is how a tool is removed. An XL renders all five positions, so every XL short of five
+    /// heads sends one.
+    /// </remarks>
     [JsonPropertyName("tools")]
-    public Dictionary<string, InfoToolDTO>? Tools { get; set; }
+    public Dictionary<string, InfoToolDTO?>? Tools { get; set; }
 
     /// <summary>
     /// XL only. Static configuration - different shape from telemetry's live <c>"enclosure"</c>
@@ -94,6 +101,14 @@ public class InfoEventDataDTO
 
     [JsonPropertyName("slots")]
     public int? Slots { get; set; }
+
+    /// <summary>
+    /// How many print heads the build has, from firmware 8.0 where it replaced <c>slots</c>. 1 on
+    /// everything but a toolchanger, whatever the MMU is doing; a toolchanger counts every position,
+    /// fitted or not.
+    /// </summary>
+    [JsonPropertyName("tool_count")]
+    public int? ToolCount { get; set; }
 
     /// <summary>
     /// <c>INFO</c> keys this build does not model - see <see cref="UnknownFieldTracker"/>. The most

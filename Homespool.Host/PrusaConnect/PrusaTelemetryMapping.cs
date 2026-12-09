@@ -374,13 +374,18 @@ public static class PrusaTelemetryMapping
     {
         ArgumentNullException.ThrowIfNull(info);
 
+        // Firmware 8.0 moved the nozzle, the MMU and every tool into the typed tools object, keyed
+        // 0-based; read there, they come out numbered as the flat shape numbered them.
+        bool typed = TypedToolReporting.IsTyped(info);
+        float? nozzle = typed ? TypedToolReporting.NozzleDiameter(info.Tools) : info.NozzleDiameter;
+
         return new PrinterIdentityUpdate(
             Reported(info.Firmware, PrusaConnectConstants.FirmwareMaxLength),
             Reported(info.PrinterType, PrusaConnectConstants.PrinterTypeMaxLength),
-            info.NozzleDiameter is > 0 ? info.NozzleDiameter : null,
-            info.Mmu?.Enabled,
+            nozzle is > 0 ? nozzle : null,
+            typed ? TypedToolReporting.HasMmu(info.Tools) : info.Mmu?.Enabled,
             Reported(info.SerialNumber, PrusaConnectConstants.SerialNumberMaxLength),
-            ToToolUpdates(info.Tools));
+            typed ? TypedToolReporting.ToToolUpdates(info.Tools) : ToToolUpdates(info.Tools));
     }
 
     /// <summary>
@@ -442,7 +447,7 @@ public static class PrusaTelemetryMapping
     /// A slot's or a tool's <c>material</c>, where an over-length name reads as none reported. These
     /// blocks are atomic, so there is no last-known to fall back on as the flat field has.
     /// </summary>
-    private static string? BlockMaterial(string? reported)
+    internal static string? BlockMaterial(string? reported)
     {
         return reported is { Length: > PrusaConnectConstants.MaterialMaxLength } ? null : LoadedFilament.Of(reported);
     }
@@ -468,13 +473,21 @@ public static class PrusaTelemetryMapping
     /// none - which must leave what is stored alone rather than clearing it.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// <b>A tool whose key is not a number, or not one of 1..
     /// <see cref="PrusaConnectConstants.MaxSlotNumber"/>, is skipped rather than failing the
     /// report.</b> The rest of an <c>INFO</c> is worth having even if one entry is nonsense, and this
     /// is a wire nobody here controls. Every tool taken becomes a stored row that is never removed,
     /// which is why the range is checked at all.
+    /// </para>
+    /// <para>
+    /// <b>A <c>null</c> tool is skipped too</b>, and the check has to be here: the parse puts it in
+    /// the dictionary without complaint, and reading it would throw out of the dispatcher, where only
+    /// a <see cref="JsonException"/> is caught - closing the printer's connection on every
+    /// <c>INFO</c> it sends.
+    /// </para>
     /// </remarks>
-    private static List<PrinterToolUpdate>? ToToolUpdates(Dictionary<string, InfoToolDTO>? tools)
+    private static List<PrinterToolUpdate>? ToToolUpdates(Dictionary<string, InfoToolDTO?>? tools)
     {
         if (tools is null)
         {
@@ -484,9 +497,9 @@ public static class PrusaTelemetryMapping
         List<PrinterToolUpdate> updates = [];
         HashSet<int> seen = [];
 
-        foreach ((string key, InfoToolDTO tool) in tools)
+        foreach ((string key, InfoToolDTO? tool) in tools)
         {
-            if (!IsUnseenSlotNumber(key, seen, out int toolNumber))
+            if (tool is null || !IsUnseenSlotNumber(key, seen, out int toolNumber))
             {
                 continue;
             }

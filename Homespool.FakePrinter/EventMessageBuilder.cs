@@ -592,18 +592,32 @@ public static class EventMessageBuilder
     /// (planner.cpp:347) - so <see cref="FakePrinterClient"/> sends this first, always.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The <c>data</c> block mirrors the single real INFO in the committed capture
     /// (<c>Homespool.Host.Test/websocket.capture</c>, a Core One on 6.4.0) with this identity's
     /// values substituted, minus the model-specific extras (<c>mmu</c>, <c>addon_power</c>). Note
     /// it carries the <b>full 50-character</b> fingerprint and the serial - the one place either
     /// appears on <c>/p/ws</c>.
+    /// </para>
+    /// <para>
+    /// One tool either way, holding <paramref name="material"/> (<c>null</c> for nothing loaded).
+    /// An identity that <see cref="PrinterIdentity.ReportsTypedTools"/> gets firmware 8.0's shape:
+    /// no top-level <c>nozzle_diameter</c>, <c>tool_count</c> in place of <c>slots</c>, and a
+    /// <c>tools.0</c> with <c>features</c>, a <c>null</c> <c>feeder</c> (an MMU-capable build with
+    /// the MMU off, as the default MK3.5 identity is) and the material as a package instance - see
+    /// <see cref="WriteTypedTool"/>.
+    /// </para>
     /// </remarks>
     public static byte[] BuildInfo(PrinterIdentity identity,
                                    string state,
                                    uint? commandId = null,
                                    int? jobId = null,
-                                   long freeSpace = DefaultFreeSpace)
+                                   long freeSpace = DefaultFreeSpace,
+                                   string? material = FakeDevice.DefaultMaterial)
     {
+        ArgumentNullException.ThrowIfNull(identity);
+
+        bool typed = identity.ReportsTypedTools;
         ArrayBufferWriter<byte> buffer = new();
 
         using (Utf8JsonWriter writer = new(buffer))
@@ -621,7 +635,12 @@ public static class EventMessageBuilder
             writer.WriteString("sn", identity.SerialNumber);
             writer.WriteBoolean("appendix", false);
             writer.WriteString("fingerprint", identity.Fingerprint);
-            writer.WriteNumber("nozzle_diameter", 0.40);
+
+            if (!typed)
+            {
+                writer.WriteNumber("nozzle_diameter", 0.40);
+            }
+
             writer.WriteBoolean("transfer_paused", false);
 
             writer.WriteStartArray("storages");
@@ -642,15 +661,23 @@ public static class EventMessageBuilder
             writer.WriteEndObject();
 
             writer.WriteStartObject("tools");
-            writer.WriteStartObject("1");
-            writer.WriteNumber("nozzle_diameter", 0.40);
-            writer.WriteBoolean("high_flow", false);
-            writer.WriteBoolean("hardened", false);
-            writer.WriteString("material", "PLA");
-            writer.WriteEndObject();
-            writer.WriteEndObject();
 
-            writer.WriteNumber("slots", 1);
+            if (typed)
+            {
+                WriteTypedTool(writer, material);
+            }
+            else
+            {
+                writer.WriteStartObject("1");
+                writer.WriteNumber("nozzle_diameter", 0.40);
+                writer.WriteBoolean("high_flow", false);
+                writer.WriteBoolean("hardened", false);
+                writer.WriteString("material", material ?? FakeDevice.NoMaterial);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndObject();
+            writer.WriteNumber(typed ? "tool_count" : "slots", 1);
             writer.WriteEndObject();
 
             writer.WriteString("state", state);
@@ -665,5 +692,50 @@ public static class EventMessageBuilder
         }
 
         return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>
+    /// <c>INFO</c>'s single print head in firmware 8.0's shape, keyed <c>"0"</c>.
+    /// </summary>
+    /// <remarks>
+    /// From firmware source (<c>src/connect/render.cpp</c> and <c>tools.cpp</c> at v8.0.3), since
+    /// no 8.0 traffic has been captured. The material package is what a printer without an
+    /// OpenPrintTag reader can say - <c>class</c>, the abbreviation and an empty <c>tags</c> - with
+    /// no UUIDs, weights, colour or temperature properties, none of which Homespool reads.
+    /// </remarks>
+    private static void WriteTypedTool(Utf8JsonWriter writer, string? material)
+    {
+        writer.WriteStartObject("0");
+        writer.WriteString("type", "FFF_PRINT_HEAD");
+
+        writer.WriteStartObject("features");
+        writer.WriteNumber("nozzle_diameter", 0.40);
+        writer.WriteBoolean("nozzle_hardened", false);
+        writer.WriteBoolean("nozzle_high_flow", false);
+        writer.WriteEndObject();
+
+        writer.WriteNull("feeder");
+
+        if (material is null)
+        {
+            writer.WriteNull("material_package_instance");
+        }
+        else
+        {
+            writer.WriteStartObject("material_package_instance");
+            writer.WriteString("class", "FFF");
+            writer.WriteStartObject("package");
+            writer.WriteString("class", "FFF");
+            writer.WriteStartObject("material");
+            writer.WriteString("class", "FFF");
+            writer.WriteString("abbreviation", material);
+            writer.WriteStartArray("tags");
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            writer.WriteEndObject();
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndObject();
     }
 }

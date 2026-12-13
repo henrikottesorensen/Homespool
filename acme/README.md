@@ -30,13 +30,18 @@ looks. There is nothing to link, copy or rename; a certificate obtained is a cer
 the next proxy restart.
 
 A certificate is due once about a third of its lifetime remains, which is when lego itself would
-renew it. On every other day the check reads the certificates' dates and stops: lego is neither
-pulled nor started, so the image that is handed your DNS credentials and keys runs only when it has
-work to do. To renew a name before then — after a revocation notice from the authority, say — run
-it by hand:
+renew it, or when it or its key is missing. On every other day the check reads the certificates'
+dates through the proxy's image and stops: lego is neither pulled nor started, so the image that is
+handed your DNS credentials and keys runs only when it has work to do.
+
+To renew a name before then — after a revocation notice from the authority, say — run lego by hand.
+`LEGO_RENEW_FORCE` is needed, because lego applies the same rule and would otherwise decline:
 
 ```bash
-docker compose --profile certs run --rm -e LEGO_DOMAINS=homespool.example.com certs
+sudo docker compose --profile certs run --rm -e LEGO_DOMAINS=homespool.example.com -e LEGO_RENEW_FORCE=true certs
+```
+
+```bash
 docker compose restart proxy
 ```
 

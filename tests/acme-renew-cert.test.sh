@@ -75,6 +75,7 @@ test_case() {
     esac
     echo "- $1"
     cleanup
+    cert_dir=''
     scratch="$(mktemp -d "${TMPDIR:-/tmp}/acme-renew.XXXXXX")"
     mkdir -p "$scratch/bin" "$scratch/compose"
 
@@ -98,7 +99,7 @@ payload=''
 for a in "$@"; do payload="$a"; done
 
 case "$payload" in
-    'printf %s "${ACME_HOSTS:-}"')
+    'printf %s "${ACME_HOSTS-!}"')
         # A daemon that errors, or a dns.env compose cannot open: nothing on stdout, a message on
         # stderr, a failing status - which must not be mistaken for an empty ACME_HOSTS.
         if [ -n "${STUB_HOSTS_FAIL:-}" ]; then
@@ -130,6 +131,13 @@ case "$payload" in
             echo "no such service: proxy" >&2
             exit 1
         fi
+        # The one payload a case may ask to have RUN, against a directory of real certificates
+        # standing in for the proxy's: what it prints decides which names are skipped, and only
+        # running it shows that. A case does this with ordinary names only.
+        if [ -n "${STUB_CERT_DIR:-}" ]; then
+            printf '%s\n' "$payload" | sed "s#/etc/nginx/certs/certificates#$STUB_CERT_DIR#g" | sh
+            exit 0
+        fi
         printf %s "${STUB_DATES:-}"
         ;;
     '[ -s /certs/certificates/'*)
@@ -159,6 +167,7 @@ renew() {
         STUB_HOSTS_FAIL="${4:-}" \
         STUB_DATES="${5:-}" \
         STUB_DATES_FAIL="${6:-}" \
+        STUB_CERT_DIR="${cert_dir:-}" \
             "$posix_sh" "$script" 2>&1
     )"
     status=$?
@@ -171,6 +180,16 @@ issued() {
     printf '%s|%s|%s\n' "$1" \
         "$(date -u -d "-$2 days" '+%b %e %H:%M:%S %Y GMT')" \
         "$(date -u -d "+$3 days -1 minute" '+%b %e %H:%M:%S %Y GMT')"
+}
+
+# A real self-signed certificate and key for $1 in the scratch certificate directory, valid for $2
+# days from now, and the directory handed to the stub so the dates are read from it by the script's
+# own snippet.
+real_certificate() {
+    cert_dir="$scratch/certificates"
+    mkdir -p "$cert_dir"
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days "$2" \
+        -subj "/CN=$1" -keyout "$cert_dir/$1.key" -out "$cert_dir/$1.crt" > /dev/null 2>&1
 }
 
 asked()    { cat "$scratch/docker.log" 2>/dev/null; }
@@ -284,7 +303,7 @@ fi
 if test_case "a name the proxy has no certificate for is due"; then
     renew "homespool.example.com;new.example.com" "" "" "" "$(issued homespool.example.com 30 60)"
     assert_contains "$(asked)" "LEGO_DOMAINS=new.example.com" "the new name is obtained"
-    assert_contains "$out" "new.example.com: no certificate the proxy can read - due" "and the reason given"
+    assert_contains "$out" "new.example.com: no certificate and key the proxy can read - due" "and the reason given"
 fi
 
 if test_case "a date that cannot be read is due, not skipped"; then
@@ -311,6 +330,71 @@ if test_case "a refused name still fails the unit on a day nothing is due"; then
     renew "no_good.example.com;homespool.example.com" "" "" "" "$(issued homespool.example.com 30 60)"
     assert_status "$status" 1 "the bad entry is still a failure"
     assert_not_contains "$(asked)" "LEGO_DOMAINS" "with nothing renewed"
+fi
+
+if test_case "the daily questions are asked of the proxy image, and the certs service is not started"; then
+    # The certs service is given the DNS provider's token whatever it is started to do, so a day
+    # with nothing due must not start it even to read the list of names.
+    renew "homespool.example.com" "" "" "" "$(issued homespool.example.com 30 60)"
+    assert_contains "$(asked)" "--entrypoint sh proxy -c printf %s \"\${ACME_HOSTS-!}\"" "the names are read through the proxy"
+    assert_not_contains "$(asked)" "sh certs" "no shell is started in the certs service"
+    assert_not_contains "$(asked)" "run --rm -e" "nor lego itself"
+    assert_not_contains "$(asked)" "pull" "and nothing is pulled"
+fi
+
+if test_case "a proxy service that was never given ACME_HOSTS fails the unit"; then
+    # What the read answers when compose.yaml is older than the script. Not "nothing to renew".
+    renew "!"
+    assert_status "$status" 1 "a compose file that cannot answer is a failure"
+    assert_contains "$out" "does not carry ACME_HOSTS" "and says what is wrong"
+    assert_not_contains "$out" "nothing to renew" "and is not reported as nothing to do"
+    assert_not_contains "$(asked)" "LEGO_DOMAINS" "with nothing asked of any authority"
+fi
+
+if ! command -v openssl > /dev/null 2>&1; then
+    echo "SKIP  the cases that read real certificates: no openssl here."
+else
+    if test_case "a real certificate with its key, far from expiry, is not due"; then
+        real_certificate homespool.example.com 90
+        renew "homespool.example.com"
+        assert_status "$status" 0 "a clean run"
+        assert_contains "$out" "days left of 90 - not due" "the dates openssl prints are understood"
+        assert_not_contains "$(asked)" "LEGO_DOMAINS" "and lego is not started"
+    fi
+
+    if test_case "a real certificate whose key is missing is due"; then
+        # Served the self-signed certificate whatever its dates say, and the verification runs over
+        # the due names alone - so "not due" here would mean nothing ever looks at it again.
+        real_certificate homespool.example.com 90
+        rm "$cert_dir/homespool.example.com.key"
+        renew "homespool.example.com"
+        assert_contains "$out" "no certificate and key the proxy can read - due" "the missing key makes it due"
+        assert_contains "$(asked)" "LEGO_DOMAINS=homespool.example.com" "so lego is asked"
+        assert_contains "$(verified)" "[ -s /certs/certificates/homespool.example.com.key ]" "and the key is verified afterwards"
+    fi
+
+    if test_case "a real certificate whose key is empty is due"; then
+        real_certificate homespool.example.com 90
+        : > "$cert_dir/homespool.example.com.key"
+        renew "homespool.example.com"
+        assert_contains "$(asked)" "LEGO_DOMAINS=homespool.example.com" "an empty key is no key"
+    fi
+
+    if test_case "a file that is not a certificate is due"; then
+        real_certificate homespool.example.com 90
+        echo "not a certificate" > "$cert_dir/homespool.example.com.crt"
+        renew "homespool.example.com"
+        assert_contains "$(asked)" "LEGO_DOMAINS=homespool.example.com" "what openssl cannot read goes to lego"
+    fi
+
+    if test_case "of two real certificates only the one without a key is renewed"; then
+        real_certificate homespool.example.com 90
+        real_certificate other.example.com 90
+        rm "$cert_dir/other.example.com.key"
+        renew "homespool.example.com;other.example.com"
+        assert_contains "$(asked)" "LEGO_DOMAINS=other.example.com" "the broken name is renewed"
+        assert_not_contains "$(asked)" "LEGO_DOMAINS=homespool.example.com" "the sound one is left alone"
+    fi
 fi
 
 if test_case "a registry that cannot be reached warns, and the renewal goes ahead anyway"; then

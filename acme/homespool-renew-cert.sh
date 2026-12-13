@@ -3,7 +3,8 @@
 # only if one actually changed.
 #
 # Run daily from homespool-renew-cert.timer, and on most days it reads the certificates' dates and
-# stops there. lego is pulled and started only for a name whose certificate is missing or close
+# stops there, having started nothing but the proxy's image. lego is pulled and started only for a
+# name whose certificate is missing or close
 # enough to expiry that lego would renew it - see "Which names are due" below for why the decision
 # is made here rather than left to lego. Comparing the certificates either side of a run is what
 # keeps the proxy from being restarted by a run that renewed nothing.
@@ -53,6 +54,18 @@ in_certs() {
     compose run --rm --entrypoint sh certs -c "$1"
 }
 
+# A shell in the proxy's image, as the user that serves the certificates. This is what answers the
+# questions asked every day, because it is handed nothing: the certs service gets the DNS provider's
+# token in its environment whatever it is started to do, so it is started only once something is
+# due. --no-deps because the proxy declares depends_on, and a read must not start the application.
+#
+# Still under the certs profile, so compose opens dns.env on every run although no container here
+# is given it: a credentials file that has gone missing fails the unit today, not on the day a
+# certificate first needs it.
+in_proxy() {
+    compose run --rm --no-deps --entrypoint sh proxy -c "$1"
+}
+
 # Every issued certificate, hashed. Read as the proxy's uid deliberately: "root can read it" is not
 # the question, "can nginx read it" is. A certificate this cannot read hashes to nothing, which shows
 # up as a change below and, more importantly, as an empty verification afterwards.
@@ -69,8 +82,19 @@ fingerprint() {
 # configured" and exits 0 - so a daemon error, or a dns.env the compose CLI could not open, left the
 # unit green and the certificate to expire. The status is taken before anything is piped, because a
 # pipeline reports its last command and `tr` does not fail.
-if ! raw_hosts="$(in_certs 'printf %s "${ACME_HOSTS:-}"')"; then
+#
+# Nor is a proxy service that was never given the variable. compose.yaml sets it there, empty when
+# .env has none, so UNSET means the compose file is older than this script - and reading that as
+# "no ACME configured" would be the same green unit over an expiring certificate. `!` stands for
+# unset because no list of names can be it.
+if ! raw_hosts="$(in_proxy 'printf %s "${ACME_HOSTS-!}"')"; then
     echo "ERROR: could not read ACME_HOSTS through compose - not renewing, and not assuming it is empty." >&2
+    exit 1
+fi
+
+if [ "$raw_hosts" = '!' ]; then
+    echo "ERROR: the proxy service in $COMPOSE_DIR/compose.yaml does not carry ACME_HOSTS - not renewing." >&2
+    echo "       This script is newer than that compose file. Update the checkout it came from." >&2
     exit 1
 fi
 acme_hosts="$(printf %s "$raw_hosts" | tr -d '\r')"
@@ -127,17 +151,23 @@ set -- $checked
 # hijacked tag has to be live on a day a renewal is due before it is ever given those secrets.
 #
 # Read in the proxy image, as the user that serves the certificates, for the reason the expiry
-# check gives: "can nginx read it" is the question. One container for every name. --no-deps
-# because the proxy declares depends_on, and this must not start the application to read a file.
+# check gives: "can nginx read it" is the question. One container for every name.
+#
+# A certificate answers only with its key beside it. A name whose key is missing or empty is being
+# served the self-signed certificate whatever its dates say, and the verification at the end of this
+# script runs over the due names alone - so a name not made due here is a name nothing looks at
+# again until its dates run out.
 #
 # EVERY DOUBT IS "DUE". A name with no line in the answer, a date that does not parse, the proxy
 # image failing to run at all: each sends the name to lego, which then decides for itself exactly
 # as it did when it was asked every day. The gate can only ever skip a run it has positively shown
 # to be unnecessary.
-if raw_dates="$(compose run --rm --no-deps --entrypoint sh proxy -c '
+if raw_dates="$(in_proxy '
     for h in '"$*"'; do
         c="/etc/nginx/certs/certificates/$h.crt"
+        k="/etc/nginx/certs/certificates/$h.key"
         [ -s "$c" ] || continue
+        [ -s "$k" ] || continue
         s=$(openssl x509 -in "$c" -noout -startdate 2>/dev/null) || continue
         e=$(openssl x509 -in "$c" -noout -enddate 2>/dev/null) || continue
         echo "$h|${s#notBefore=}|${e#notAfter=}"
@@ -158,8 +188,10 @@ fi
 #
 # This is the certificate's dates and nothing else. An authority can also ask for a renewal early
 # (ACME Renewal Information), which lego hears only when it runs, so with this gate such a request
-# waits for the window; `docker compose --profile certs run --rm -e LEGO_DOMAINS=<name> certs` by
-# hand is the answer to a revocation notice.
+# waits for the window. So does a changed LEGO_PROFILE, which lego would otherwise act on at its
+# next run. Either is answered by hand, and with LEGO_RENEW_FORCE=true, since a lego that has not
+# been told anything by the authority still sees a certificate outside its window:
+# `docker compose --profile certs run --rm -e LEGO_DOMAINS=<name> -e LEGO_RENEW_FORCE=true certs`.
 now="$(date +%s)"
 due=''
 
@@ -172,7 +204,7 @@ for host in "$@"; do
     if [ -z "$not_before" ] || [ -z "$not_after" ] \
         || ! start="$(date -d "$not_before" +%s 2>/dev/null)" \
         || ! end="$(date -d "$not_after" +%s 2>/dev/null)"; then
-        echo "$host: no certificate the proxy can read - due"
+        echo "$host: no certificate and key the proxy can read - due"
         due="$due$host "
         continue
     fi

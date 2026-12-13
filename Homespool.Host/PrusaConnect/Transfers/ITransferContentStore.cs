@@ -24,6 +24,10 @@ public interface ITransferContentStore
     /// answer: the caller learns that these bytes are not for it, and nothing about whether they
     /// exist for somebody else. See <see cref="ITransferOffers.Offer"/> for why the binding exists.
     /// </para>
+    /// <para>
+    /// So is an offer that may take no new reader: one past its lifetime, or one already being read
+    /// by as many transfers as it allows, however many of them are still reading.
+    /// </para>
     /// <para>The caller owns the returned <see cref="ITransferContent"/> and disposes it when the
     /// transfer ends.</para>
     /// </remarks>

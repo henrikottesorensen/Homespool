@@ -52,6 +52,28 @@ namespace Homespool.Host.PrusaConnect.Transfers;
 public sealed class TransferOfferStore : ITransferContentStore, ITransferOffers
 {
     /// <summary>
+    /// How many transfers may read one offer at once. One more is refused as if the token were
+    /// unknown.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A printer reads an offer one request at a time: firmware's download requests are strictly
+    /// sequential, and the websocket actor holds one view for a whole transfer. The headroom is for
+    /// a request still dying on a connection the printer has already dropped and replaced. A
+    /// refusal is a 404, which firmware retries every second, so going over for a moment heals
+    /// itself once the dead request is aborted.
+    /// </para>
+    /// <para>
+    /// <b>The bound that matters is on the encrypted path</b>, where the token is an IV in a
+    /// plain-HTTP URL and anyone who saw it can fetch anonymously: each fetch is a disk read and an
+    /// AES pass over the file. A rate limit keyed on the client address would bound the wrong
+    /// thing, since behind the proxy every printer shares one address; this bounds the work per
+    /// token, and the token is the whole of the caller's authority.
+    /// </para>
+    /// </remarks>
+    public const int MaxReaders = 4;
+
+    /// <summary>
     /// How long a printer has to make its first request for an offer before the offer is closed.
     /// </summary>
     /// <remarks>
@@ -94,7 +116,9 @@ public sealed class TransferOfferStore : ITransferContentStore, ITransferOffers
     /// </para>
     /// <para>
     /// <b>Only idle offers are closed</b>, so no limit here cuts a request in progress; a borrowed
-    /// offer is skipped and collected once it is given back.
+    /// offer is skipped and collected once it is given back. The ceiling still refuses a new
+    /// request while others are reading, or overlapping two requests would keep it from ever
+    /// applying.
     /// </para>
     /// </remarks>
     public static readonly TimeSpan ResumeWithin = TimeSpan.FromMinutes(30);
@@ -257,14 +281,18 @@ public sealed class TransferOfferStore : ITransferContentStore, ITransferOffers
         // the way in is what makes the limit exact for the one thing that matters to a stranger -
         // whether the token still opens anything - and the answer is the one the sweep would have
         // given a moment later.
-        if (offer.IsAbandoned(_options.CurrentValue.TransferOfferMaxLifetime))
+        TimeSpan maxLifetime = _options.CurrentValue.TransferOfferMaxLifetime;
+
+        if (offer.IsAbandoned(maxLifetime))
         {
             RetireAbandoned(hash, offer);
 
             return false;
         }
 
-        content = offer.Borrow();
+        // An offer somebody is reading is never abandoned, so the ceiling and the reader cap are
+        // checked again where the loan is made, under the offer's own lock.
+        content = offer.Borrow(maxLifetime);
 
         return content is not null;
     }
@@ -454,15 +482,30 @@ public sealed class TransferOfferStore : ITransferContentStore, ITransferOffers
         }
 
         /// <summary>
-        /// Lends the content out. The borrower disposes its view, not the handle. Null once the
-        /// offer is retired: a sweep on another thread can take it out of service between a lookup
-        /// finding it and this call, and a view over a closed handle would fail on its first read.
+        /// Lends the content out. The borrower disposes its view, not the handle.
         /// </summary>
-        public ITransferContent? Borrow()
+        /// <remarks>
+        /// <para>
+        /// Null once the offer is retired: a sweep on another thread can take it out of service
+        /// between a lookup finding it and this call, and a view over a closed handle would fail on
+        /// its first read.
+        /// </para>
+        /// <para>
+        /// Null too once the offer is <paramref name="maxLifetime"/> old, or already lent to
+        /// <see cref="MaxReaders"/> transfers, however many are reading it. Unlike
+        /// <see cref="IsAbandoned"/>, which only closes an offer nobody holds, this asks whether a
+        /// new reader may start; a reader holding a view keeps it either way. The offer is not
+        /// retired here, because a transfer still reading it is still standing; the sweep closes it
+        /// once the last view is given back.
+        /// </para>
+        /// </remarks>
+        public ITransferContent? Borrow(TimeSpan maxLifetime)
         {
             lock (_gate)
             {
-                if (_retired)
+                if (_retired ||
+                    _readers >= MaxReaders ||
+                    _timeProvider.GetUtcNow() - _offeredAt >= maxLifetime)
                 {
                     return null;
                 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
+using System.Threading.Tasks;
 
 using AwesomeAssertions;
 
@@ -16,8 +17,8 @@ namespace Homespool.Host.Test;
 /// <summary>
 /// What <see cref="TransferOfferStore"/> promises about who may open an offer and when it leaves
 /// service - the binding to a printer, the release a printer's own terminal event triggers, the
-/// limits on an offer nobody came back for and on one that never ends, and the hook that lets a key kept beside an offer
-/// follow it out.
+/// limits on an offer nobody came back for, on one that never ends and on how many may read one at
+/// once, and the hook that lets a key kept beside an offer follow it out.
 /// </summary>
 public sealed class TransferOfferStoreTests : IDisposable
 {
@@ -355,6 +356,109 @@ public sealed class TransferOfferStoreTests : IDisposable
 
         // Assert
         retired.Should().Equal(token);
+    }
+
+    /// <summary>
+    /// A borrowed offer is never abandoned, so a ceiling checked only on idle offers is one that two
+    /// overlapping fetches step around for ever. Each new fetch is refused at the ceiling however
+    /// many are still reading.
+    /// </summary>
+    [Fact]
+    public void OverlappingFetchesDoNotCarryAnOfferPastTheConfiguredCeiling()
+    {
+        // Arrange
+        TimeSpan ceiling = _options.CurrentValue.TransferOfferMaxLifetime;
+        TimeSpan step = TimeSpan.FromMinutes(1);
+        string token = Offer(Printer);
+
+        _store.TryOpen(token, Printer, out ITransferContent? held).Should().BeTrue();
+
+        // Act - each fetch starts before the last one is given back, so somebody is always reading
+        for (TimeSpan age = step; age < ceiling; age += step)
+        {
+            _clock.Advance(step);
+            _store.TryOpen(token, Printer, out ITransferContent? next).Should().BeTrue("at {0} it is inside the ceiling", age);
+            held!.Dispose();
+            held = next;
+        }
+
+        _clock.Advance(step);
+
+        // Assert
+        _store.TryOpen(token, Printer, out _).Should().BeFalse("it is at the ceiling, and a fetch in progress does not move it");
+        held!.Dispose();
+    }
+
+    /// <summary>
+    /// The ceiling stops new readers, not the one already reading, and a transfer still reading is
+    /// still standing - the queue would otherwise send the file again under it. The offer is closed
+    /// by the first sweep after it is given back.
+    /// </summary>
+    [Fact]
+    public async Task AReadInProgressAtTheCeilingKeepsReadingAndItsTransferStillStands()
+    {
+        // Arrange
+        List<string> retired = [];
+        _store.Retired += retired.Add;
+
+        string token = Offer(Printer);
+        _store.TryOpen(token, Printer, out ITransferContent? reading).Should().BeTrue();
+
+        _clock.Advance(_options.CurrentValue.TransferOfferMaxLifetime);
+
+        // Act
+        bool reopened = _store.TryOpen(token, Printer, out _);
+        int read = await reading!.ReadAsync(new byte[64], 0, TestContext.Current.CancellationToken);
+
+        // Assert
+        reopened.Should().BeFalse("no new reader starts past the ceiling");
+        read.Should().Be(64, "the reader already in keeps its view");
+        _store.HasStandingOffer(Printer).Should().BeTrue("the transfer is still reading");
+        retired.Should().BeEmpty("a refused reader does not take the offer out from under the one reading it");
+
+        // Act
+        reading.Dispose();
+        _store.SweepIdle();
+
+        // Assert
+        retired.Should().Equal(token);
+    }
+
+    /// <summary>
+    /// Anyone who saw an encrypted download's URL can fetch it, and every fetch is a disk read and
+    /// an AES pass. So one offer lends itself to at most <see cref="TransferOfferStore.MaxReaders"/>
+    /// readers at once, and a view given back makes room for the next.
+    /// </summary>
+    [Fact]
+    public void AnOfferLendsItselfToNoMoreThanItsReadersAtOnce()
+    {
+        // Arrange
+        string token = Offer(Printer);
+        List<ITransferContent> readers = [];
+
+        for (int i = 0; i < TransferOfferStore.MaxReaders; i++)
+        {
+            _store.TryOpen(token, Printer, out ITransferContent? reader).Should().BeTrue("reader {0} is within the cap", i + 1);
+            readers.Add(reader!);
+        }
+
+        // Act
+        bool overCap = _store.TryOpen(token, Printer, out _);
+
+        // Assert
+        overCap.Should().BeFalse("the offer is already lent to as many readers as it allows");
+
+        // Act
+        readers[0].Dispose();
+
+        // Assert
+        _store.TryOpen(token, Printer, out ITransferContent? next).Should().BeTrue("one reader gave its view back");
+        readers.Add(next!);
+
+        foreach (ITransferContent reader in readers)
+        {
+            reader.Dispose();
+        }
     }
 
     /// <summary>

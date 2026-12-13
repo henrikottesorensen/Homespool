@@ -43,10 +43,24 @@ cd "$COMPOSE_DIR"
 # one outcome this unit exists to prevent: a certificate expiring with nobody told. The status is
 # taken before anything is piped, because a pipeline reports its last command and `tr` does not
 # fail. stderr is left alone so the reason reaches the journal.
-if ! raw_hosts="$(docker compose --profile certs run --rm --entrypoint sh certs \
-    -c 'printf %s "${ACME_HOSTS:-}"')"; then
+#
+# Asked of the proxy service, which carries the list and no credentials; the certs service would be
+# started with the DNS provider's token in its environment to answer the same question. Still under
+# the certs profile, so that compose opens dns.env and an unreadable one is reported here.
+#
+# compose.yaml gives the proxy the variable, empty when .env has none, so UNSET means the compose
+# file is older than this script. That must not read as "no ACME_HOSTS" either. `!` stands for
+# unset because no list of names can be it.
+if ! raw_hosts="$(docker compose --profile certs run --rm --no-deps --entrypoint sh proxy \
+    -c 'printf %s "${ACME_HOSTS-!}"')"; then
     echo "CRITICAL: could not read ACME_HOSTS through compose, so nothing was checked."
     echo "          Check: docker compose ps; docker compose --profile certs config"
+    exit 2
+fi
+
+if [ "$raw_hosts" = '!' ]; then
+    echo "CRITICAL: the proxy service in $COMPOSE_DIR/compose.yaml does not carry ACME_HOSTS, so nothing was checked."
+    echo "          This script is newer than that compose file. Update the checkout it came from."
     exit 2
 fi
 acme_hosts="$(printf %s "$raw_hosts" | tr -d '\r')"

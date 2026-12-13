@@ -2,9 +2,10 @@
 Description=Daily renewal check for Homespool's publicly-trusted certificates
 
 [Timer]
-# Daily, not weekly: lego renews at 30 days remaining on a 90-day certificate, so there is a 30-day
-# window to succeed in and no single miss matters. A weekly timer turns that into four attempts,
-# which is few enough that a transient DNS failure starts to count.
+# Daily, not weekly: lego renews once a third of a certificate's lifetime remains, so on a 90-day
+# certificate there is a 30-day window to succeed in and no single miss matters. A weekly timer
+# turns that into four attempts, which is few enough that a transient DNS failure starts to count.
+# Outside that window a run reads the certificates' dates and stops, without starting lego.
 OnCalendar=daily
 
 # Spread load on the certificate authority, and avoid every host on earth asking at midnight. Also

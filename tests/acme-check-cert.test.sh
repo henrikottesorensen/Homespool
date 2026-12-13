@@ -71,7 +71,13 @@ payload=''
 for a in "$@"; do payload="$a"; done
 
 case "$payload" in
-    'printf %s "${ACME_HOSTS:-}"')
+    'printf %s "${ACME_HOSTS-!}"')
+        # Asked of the proxy, never of the certs service: that one is started with the DNS
+        # provider's token, and this check has no use for it.
+        case " $* " in
+            *" proxy "*) ;;
+            *) echo "ACME_HOSTS was not read through the proxy service" >&2; exit 1 ;;
+        esac
         if [ -n "${STUB_HOSTS_FAIL:-}" ]; then
             echo "permission denied reading /etc/lego/dns.env" >&2
             exit 1
@@ -120,6 +126,14 @@ if test_case "a failed read of ACME_HOSTS is critical, not an empty one"; then
     assert_status "$status" 2 "an unreadable configuration is the expired-or-unreadable code"
     assert_contains "$out" "could not read ACME_HOSTS" "and says so"
     assert_contains "$out" "permission denied reading /etc/lego/dns.env" "with the reason compose gave"
+fi
+
+if test_case "a proxy service that was never given ACME_HOSTS is critical, not an empty one"; then
+    # What the read answers when compose.yaml is older than the script: the variable is unset in the
+    # proxy, which is not the same as a deployment that has no public names.
+    check "!"
+    assert_status "$status" 2 "a compose file that cannot answer is the expired-or-unreadable code"
+    assert_contains "$out" "does not carry ACME_HOSTS" "and says what is wrong"
 fi
 
 if test_case "a failed run of the proxy image is critical and shows why"; then

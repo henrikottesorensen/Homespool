@@ -815,6 +815,12 @@ services:
       # an alias - see .env.example.
       USER_HOSTS: "${USER_HOSTS:-localhost}"
 
+      # The names with a publicly-trusted certificate, for acme/homespool-renew-cert.sh and
+      # acme/homespool-check-cert.sh to read. nginx does not use it. It is here so the daily "is
+      # anything due" question is asked of this image, which holds no credentials, rather than of
+      # the certs service, which is started with the DNS provider's token in its environment.
+      ACME_HOSTS: "${ACME_HOSTS:-}"
+
       # The port a browser should ask for, named in two places that must agree: the redirect from
       # the HTTP listener, and the Host the proxy passes to the application, which is what every
       # emailed link is built from. Neither can read it off the request - $host carries no port, and
@@ -924,16 +930,19 @@ services:
   #
   # Pinned to the major, not a digest. This container holds the DNS API token and writes every
   # user-facing TLS key, and homespool-renew-cert.sh pulls whatever the tag points at before each
-  # daily run - so an untagged image meant an unreviewed build about twice a month (lego released
-  # fourteen times between May and August 2026). A digest would be stricter but goes stale at
-  # that cadence; the major keeps patch releases flowing and makes a breaking change a deliberate
-  # edit here.
+  # run that has a certificate to renew - so an untagged image meant an unreviewed build about
+  # twice a month (lego released fourteen times between May and August 2026). A digest would be
+  # stricter but goes stale at that cadence; the major keeps patch releases flowing and makes a
+  # breaking change a deliberate edit here.
+  #
+  # What bounds the float is how seldom it is exercised: the script reads the certificates' dates
+  # through the proxy image first, and neither pulls nor starts this one on a day nothing is due.
   #
   # The pull is the script's, not compose's. `docker compose run` does NOT re-pull a tag it already
   # has - the default pull_policy is `missing` - so without it the first lego:v5 this machine
   # fetched would run forever. Not `pull_policy: always` here either: the script starts this
   # service several times a run, and that would make every one of those starts, reads included,
-  # fail whenever the registry cannot be reached.
+  # fail whenever the registry cannot be reached - and pull on the days nothing is due.
   certs:
     logging: *logging
     image: goacme/lego:v5
@@ -1031,8 +1040,9 @@ services:
       # DELIBERATELY NOT LEGO_DOMAINS, and the difference matters: lego splits a domain list on
       # COMMAS, so handing it a semicolon-joined string asks for a single certificate for one
       # nonsensical name - and it would try, and fail against the authority, saying nothing about
-      # separators. acme/homespool-renew-cert.sh reads this, splits it, and sets LEGO_DOMAINS to one
-      # name for each run.
+      # separators. acme/homespool-renew-cert.sh splits the list and sets LEGO_DOMAINS to one name for
+      # each run. It reads the list from the proxy's copy of this variable; the one here is for an
+      # installed script from before the proxy carried it, which reads this service.
       #
       # Leaving LEGO_DOMAINS unset here is also what makes a bare `docker compose run --rm certs`
       # fail immediately and legibly, instead of quietly doing the wrong thing.

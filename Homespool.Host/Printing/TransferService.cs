@@ -98,8 +98,15 @@ public sealed class TransferService : BackgroundService, IPrinterEventObserver
     /// </summary>
     private readonly ConcurrentDictionary<int, Lazy<Mailbox>> _mailboxes = new();
 
-    // 1 once Stop has run, from StopAsync or Dispose, whichever came first.
-    private int _stopped;
+    /// <summary>
+    /// Held for the whole of a stop, so a dispose - which stops first - waits for a stop already under
+    /// way instead of releasing the source beneath its cancel.
+    /// </summary>
+    private readonly Lock _stopGate = new();
+
+    // True once the service has stopped, from StopAsync or Dispose, whichever came first. Guarded by
+    // _stopGate.
+    private bool _stopped;
 
     public TransferService(IServiceScopeFactory scopeFactory, TimeProvider timeProvider, ILogger<TransferService> logger)
     {
@@ -377,7 +384,13 @@ public sealed class TransferService : BackgroundService, IPrinterEventObserver
     }
 
     /// <summary>Stops, if nothing has yet, and lets go of the token source.</summary>
-    /// <remarks>Stops first, so nothing is left running against a disposed source.</remarks>
+    /// <remarks>
+    /// Stops first, so nothing is left running against a disposed source - and a stop begun on another
+    /// thread has finished cancelling before that returns, since both take <see cref="_stopGate"/>. The
+    /// host may dispose this service while another thread is still stopping it: a test host stops once
+    /// from its own teardown and once from the application's <c>Run</c>, at the same time, and either
+    /// may dispose the container first.
+    /// </remarks>
     public override void Dispose()
     {
         Stop();
@@ -387,20 +400,29 @@ public sealed class TransferService : BackgroundService, IPrinterEventObserver
 
     /// <summary>
     /// Cancels the work and completes every mailbox, once - safe from <see cref="StopAsync"/> and
-    /// <see cref="Dispose"/> in either order, since the host may call both.
+    /// <see cref="Dispose"/> in any order, and from both at the same time.
     /// </summary>
+    /// <remarks>
+    /// <see cref="CancellationTokenSource.Cancel()"/> runs the token's callbacks on this thread with
+    /// the gate held, so a callback must never wait on a thread that is stopping or disposing this
+    /// service. None does: what they cancel is a send's or a settle's own work.
+    /// </remarks>
     private void Stop()
     {
-        if (Interlocked.Exchange(ref _stopped, 1) == 1)
+        lock (_stopGate)
         {
-            return;
-        }
+            if (_stopped)
+            {
+                return;
+            }
 
-        _stopping.Cancel();
+            _stopped = true;
+            _stopping.Cancel();
 
-        foreach (Lazy<Mailbox> mailbox in _mailboxes.Values)
-        {
-            mailbox.Value.Messages.Writer.TryComplete();
+            foreach (Lazy<Mailbox> mailbox in _mailboxes.Values)
+            {
+                mailbox.Value.Messages.Writer.TryComplete();
+            }
         }
     }
 

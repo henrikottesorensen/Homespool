@@ -634,6 +634,79 @@ public sealed class TransferServiceTests : IDisposable
     }
 
     /// <summary>
+    /// A dispose waits for a stop already under way on another thread instead of releasing the token
+    /// source beneath it. A test host stops and disposes at the same time, and a source disposed
+    /// between a stop's claim and its cancel threw from the host's teardown.
+    /// </summary>
+    /// <remarks>
+    /// The stop is parked inside its cancel, by a callback the send registered on its token - the one
+    /// point inside a stop a test can hold. The host's window was just before the cancel, where nothing
+    /// can be hooked; a dispose that waits out the whole stop closes both.
+    /// </remarks>
+    [Fact]
+    public async Task DisposingWaitsForAStopAlreadyUnderWay()
+    {
+        // Arrange - a send waiting on the printer, whose cancellation the test holds
+        HSFile file = await SeedAsync();
+        using ManualResetEventSlim release = new();
+        TaskCompletionSource offered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource cancelling = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<CommandSendResult> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        IPrinterConnectionActor actor = Substitute.For<IPrinterConnectionActor>();
+        actor.IsOpen.Returns(true);
+        actor.SendCommandAsync(Arg.Any<ISendableCommand>(), Arg.Any<CancellationToken>())
+             .Returns(call =>
+             {
+                 if (call.Arg<ISendableCommand>() is not (StartConnectDownload or StartEncryptedDownload))
+                 {
+                     return Task.FromResult(new CommandSendResult(CommandSendOutcome.Completed,
+                                                                  new CommandOutcome(PrinterEventType.Info, null)));
+                 }
+
+                 CancellationToken token = call.Arg<CancellationToken>();
+                 token.Register(() =>
+                 {
+                     cancelling.TrySetResult();
+                     release.Wait(Bound);
+                     answer.TrySetCanceled(token);
+                 });
+                 offered.TrySetResult();
+
+                 return answer.Task;
+             });
+        _registry.Register(PrinterId, actor, overPlaintext: false);
+
+        TransferService transfers = _services.GetRequiredService<TransferService>();
+        Task<TransferResult> send = transfers.SendAsync(Request(file), TestContext.Current.CancellationToken);
+        await offered.Task.WaitAsync(Bound, TestContext.Current.CancellationToken);
+
+        Task stop = Task.Run(() => transfers.StopAsync(TestContext.Current.CancellationToken),
+                             TestContext.Current.CancellationToken);
+        await cancelling.Task.WaitAsync(Bound, TestContext.Current.CancellationToken);
+
+        // Act - a dispose from another thread while the stop is held in its cancel
+        Task dispose = Task.Run(transfers.Dispose, TestContext.Current.CancellationToken);
+        Task first = await Task.WhenAny(dispose,
+                                        Task.Delay(TimeSpan.FromMilliseconds(250), TestContext.Current.CancellationToken));
+        bool disposedUnderTheStop = first == dispose;
+
+        release.Set();
+
+        // Assert
+        disposedUnderTheStop.Should().BeFalse("the source must outlive a stop that is still cancelling it");
+
+        Func<Task> stopped = () => stop.WaitAsync(Bound, TestContext.Current.CancellationToken);
+        await stopped.Should().NotThrowAsync();
+
+        Func<Task> disposed = () => dispose.WaitAsync(Bound, TestContext.Current.CancellationToken);
+        await disposed.Should().NotThrowAsync();
+
+        Func<Task> sent = () => send.WaitAsync(Bound, TestContext.Current.CancellationToken);
+        await sent.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    /// <summary>
     /// A person's send is recorded as an attempt nothing in the queue waits on: its end settles it,
     /// and an abort only says the partial has gone - nothing is counted against the file.
     /// </summary>

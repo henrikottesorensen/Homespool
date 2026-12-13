@@ -19,14 +19,26 @@ every name cannot exist here: no authority will sign `homespool.lan`.
 
 ## What it does
 
-Runs [lego](https://go-acme.github.io/lego/) daily in a container, answering the ACME **DNS-01**
-challenge. The challenge is answered by writing a DNS record, so **nothing has to be reachable from
-the internet** — no port 80 forward, no public address. A machine behind a household router can hold
-a certificate for a name that resolves anywhere.
+Checks daily whether a certificate is due, and when one is, runs
+[lego](https://go-acme.github.io/lego/) in a container to answer the ACME **DNS-01** challenge. The
+challenge is answered by writing a DNS record, so **nothing has to be reachable from the
+internet** — no port 80 forward, no public address. A machine behind a household router can hold a
+certificate for a name that resolves anywhere.
 
 lego writes into `certificates/` inside the certificate volume, which is the first place the proxy
 looks. There is nothing to link, copy or rename; a certificate obtained is a certificate served, at
 the next proxy restart.
+
+A certificate is due once about a third of its lifetime remains, which is when lego itself would
+renew it. On every other day the check reads the certificates' dates and stops: lego is neither
+pulled nor started, so the image that is handed your DNS credentials and keys runs only when it has
+work to do. To renew a name before then — after a revocation notice from the authority, say — run
+it by hand:
+
+```bash
+docker compose --profile certs run --rm -e LEGO_DOMAINS=homespool.example.com certs
+docker compose restart proxy
+```
 
 ## Setting it up
 

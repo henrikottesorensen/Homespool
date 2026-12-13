@@ -2,11 +2,11 @@
 # Obtain or renew a publicly-trusted certificate for every name in ACME_HOSTS, and restart the proxy
 # only if one actually changed.
 #
-# Run daily from homespool-renew-cert.timer. `lego run` is "get or renew": it exits without
-# contacting the certificate authority at all until a certificate is inside its renewal window, so
-# running this every day costs one container start per name and nothing else. Comparing the
-# certificates either side is what keeps the proxy from being restarted on the ~89 of 90 runs that
-# do nothing.
+# Run daily from homespool-renew-cert.timer, and on most days it reads the certificates' dates and
+# stops there. lego is pulled and started only for a name whose certificate is missing or close
+# enough to expiry that lego would renew it - see "Which names are due" below for why the decision
+# is made here rather than left to lego. Comparing the certificates either side of a run is what
+# keeps the proxy from being restarted by a run that renewed nothing.
 #
 # ONE RUN PER NAME, and this is the part that is easy to get wrong: lego names the files it writes
 # after the FIRST domain it was given, so a single run naming three domains produces one certificate
@@ -82,19 +82,6 @@ if [ -z "$acme_hosts" ]; then
     exit 0
 fi
 
-# The current lego:v5, asked for once per run. compose.yaml floats the tag so that lego's releases
-# arrive, but `compose run` never re-pulls a tag it already has, so without this the copy fetched on
-# the first run would be the one used for the life of the machine.
-#
-# A failed pull is a warning, not a failure: the registry being unreachable today is no reason to let
-# a certificate expire, and the copy already here renewed it yesterday. The run that follows reaches
-# the certificate authority over the same network, so a real outage still fails the unit there.
-if ! compose pull --quiet certs; then
-    echo "WARNING: could not pull the current lego image - renewing with the one already here" >&2
-fi
-
-before="$(fingerprint)"
-
 failed=0
 
 OLD_IFS="$IFS"
@@ -102,7 +89,7 @@ IFS=';'
 set -- $acme_hosts
 IFS="$OLD_IFS"
 
-# Checked once, here, and both loops below work from what this leaves in "$@". The verification pass
+# Checked once, here, and every loop below works from what this leaves in "$@". The verification pass
 # splices each name into a shell command, where it becomes a file path, so a name outside the
 # hostname character set has to be refused before it gets there - and a name outside it could not
 # have been issued a certificate anyway, no authority would sign one, so nothing usable is lost.
@@ -133,6 +120,97 @@ done
 
 set -- $checked
 
+# Which names are due. lego could answer this itself - `lego run` leaves a certificate alone until
+# it is inside its renewal window - but asking it means pulling whatever its tag points at today
+# and starting that with the DNS provider's token and every user-facing key, on some sixty days
+# for each one a certificate is actually renewed. Read here instead, an image published under a
+# hijacked tag has to be live on a day a renewal is due before it is ever given those secrets.
+#
+# Read in the proxy image, as the user that serves the certificates, for the reason the expiry
+# check gives: "can nginx read it" is the question. One container for every name. --no-deps
+# because the proxy declares depends_on, and this must not start the application to read a file.
+#
+# EVERY DOUBT IS "DUE". A name with no line in the answer, a date that does not parse, the proxy
+# image failing to run at all: each sends the name to lego, which then decides for itself exactly
+# as it did when it was asked every day. The gate can only ever skip a run it has positively shown
+# to be unnecessary.
+if raw_dates="$(compose run --rm --no-deps --entrypoint sh proxy -c '
+    for h in '"$*"'; do
+        c="/etc/nginx/certs/certificates/$h.crt"
+        [ -s "$c" ] || continue
+        s=$(openssl x509 -in "$c" -noout -startdate 2>/dev/null) || continue
+        e=$(openssl x509 -in "$c" -noout -enddate 2>/dev/null) || continue
+        echo "$h|${s#notBefore=}|${e#notAfter=}"
+    done')"; then
+    dates="$(printf %s "$raw_dates" | tr -d '\r')"
+else
+    echo "WARNING: could not read the certificates through the proxy image - treating every name as due" >&2
+    dates=''
+fi
+
+# lego's own rule, with its margin taken whole. It renews once a third of the certificate's
+# lifetime remains - half, for a certificate of ten days or less - moved up to five percent of the
+# lifetime either way by a jitter derived from the serial number. 39 and 55 are those fractions
+# plus the full five percent, so a name is never called "not due" here on a day lego would have
+# renewed it; the price is a few days at the front of the window where lego is started and
+# declines. A fraction rather than a count of days because the lifetime is the authority's to set,
+# and a count right for ninety days is wrong for forty-five.
+#
+# This is the certificate's dates and nothing else. An authority can also ask for a renewal early
+# (ACME Renewal Information), which lego hears only when it runs, so with this gate such a request
+# waits for the window; `docker compose --profile certs run --rm -e LEGO_DOMAINS=<name> certs` by
+# hand is the answer to a revocation notice.
+now="$(date +%s)"
+due=''
+
+for host in "$@"; do
+    line="$(printf '%s\n' "$dates" | awk -F'|' -v h="$host" '$1 == h { print $2 "|" $3; exit }')"
+    not_before="${line%%|*}"
+    not_after="${line#*|}"
+
+    # The emptiness is tested first because `date -d ""` is not an error: it answers midnight today.
+    if [ -z "$not_before" ] || [ -z "$not_after" ] \
+        || ! start="$(date -d "$not_before" +%s 2>/dev/null)" \
+        || ! end="$(date -d "$not_after" +%s 2>/dev/null)"; then
+        echo "$host: no certificate the proxy can read - due"
+        due="$due$host "
+        continue
+    fi
+
+    lifetime=$((end - start))
+    remaining=$((end - now))
+
+    # Ten days as lego counts them: the lifetime rounded to whole days.
+    if [ "$lifetime" -lt 907200 ]; then percent=55; else percent=39; fi
+
+    if [ $((remaining * 100)) -lt $((lifetime * percent)) ]; then
+        echo "$host: $((remaining / 86400)) days left of $((lifetime / 86400)) - due"
+        due="$due$host "
+    else
+        echo "$host: $((remaining / 86400)) days left of $((lifetime / 86400)) - not due"
+    fi
+done
+
+if [ -z "$due" ]; then
+    echo "nothing is due - lego was neither pulled nor started"
+    exit "$failed"
+fi
+
+set -- $due
+
+# The current lego:v5, asked for once per run that has something to renew. compose.yaml floats the
+# tag so that lego's releases arrive, but `compose run` never re-pulls a tag it already has, so
+# without this the copy fetched on the first run would be the one used for the life of the machine.
+#
+# A failed pull is a warning, not a failure: the registry being unreachable today is no reason to let
+# a certificate expire, and the copy already here renewed the last one. The run that follows reaches
+# the certificate authority over the same network, so a real outage still fails the unit there.
+if ! compose pull --quiet certs; then
+    echo "WARNING: could not pull the current lego image - renewing with the one already here" >&2
+fi
+
+before="$(fingerprint)"
+
 for host in "$@"; do
     echo "--- $host ---"
 
@@ -150,7 +228,7 @@ done
 
 after="$(fingerprint)"
 
-# Verify what the proxy will actually find, for every name that was asked for. This is the check
+# Verify what the proxy will actually find, for every name that was due. This is the check
 # that catches the quiet failures: a certificate written somewhere the proxy does not look, or
 # written with ownership it cannot read. Both leave a deployment serving a self-signed certificate
 # and reporting perfect health.

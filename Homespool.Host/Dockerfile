@@ -103,9 +103,11 @@ WORKDIR /src
 # not recognized" - a message naming neither this file nor the reason. The referenced projects come
 # with it, because a restore that cannot see them skips them with a line that reads like a note
 # ("Skipping project ... because it was not found") and then fails somewhere else.
+# Directory.Packages.props is not optional either: no project file names a package version, so
+# without it every reference fails restore with NU1015.
 #
 # Still only the manifests, so the layer caches on the project files rather than on the whole tree.
-COPY ["Directory.Build.props", "./"]
+COPY ["Directory.Build.props", "Directory.Packages.props", "./"]
 COPY ["Homespool.Host/Homespool.Host.csproj", "Homespool.Host/"]
 COPY ["Homespool.Data/Homespool.Data.csproj", "Homespool.Data/"]
 COPY ["Homespool.Model/Homespool.Model.csproj", "Homespool.Model/"]

@@ -121,7 +121,7 @@ done | tail -n +11 | while read -r old; do rm -f &quot;$old&quot;; done"
             is the one that understands modern C#: stable 1.1.118 predates file-scoped namespaces,
             records and collection expressions.
         -->
-        <PackageReference Include="StyleCop.Analyzers.Unstable" Version="1.2.0.556">
+        <PackageReference Include="StyleCop.Analyzers.Unstable">
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
@@ -130,7 +130,7 @@ done | tail -n +11 | while read -r old; do rm -f &quot;$old&quot;; done"
             For VSTHRD100, async void, which .editorconfig makes an error; the analyser's other rules
             are off there, each with the count that was measured before it went.
         -->
-        <PackageReference Include="Microsoft.VisualStudio.Threading.Analyzers" Version="18.12.1">
+        <PackageReference Include="Microsoft.VisualStudio.Threading.Analyzers">
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
@@ -140,7 +140,7 @@ done | tail -n +11 | while read -r old; do rm -f &quot;$old&quot;; done"
             blocks separated by a blank line. SA1210 has to be off for it, which .editorconfig says
             more about. Everywhere for the same reason StyleCop is everywhere.
         -->
-        <PackageReference Include="UsingLayoutAnalyser" Version="0.4.0">
+        <PackageReference Include="UsingLayoutAnalyser">
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
@@ -150,7 +150,7 @@ done | tail -n +11 | while read -r old; do rm -f &quot;$old&quot;; done"
             root; a use is RS0030, which the build treats as an error like any other warning.
             Everywhere, so a banned call cannot move into a project that does not check for it.
         -->
-        <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0">
+        <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers">
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
@@ -163,14 +163,14 @@ done | tail -n +11 | while read -r old; do rm -f &quot;$old&quot;; done"
         the *.Testing helpers) stay in the project that wants them.
     -->
     <ItemGroup Condition="$(MSBuildProjectName.EndsWith('Test'))">
-        <PackageReference Include="AwesomeAssertions" Version="9.6.0" />
-        <PackageReference Include="AwesomeAssertions.Analyzers" Version="9.0.8">
+        <PackageReference Include="AwesomeAssertions" />
+        <PackageReference Include="AwesomeAssertions.Analyzers">
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
-        <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
-        <PackageReference Include="xunit.v3" Version="3.2.2" />
-        <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5">
+        <PackageReference Include="Microsoft.NET.Test.Sdk" />
+        <PackageReference Include="xunit.v3" />
+        <PackageReference Include="xunit.runner.visualstudio">
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>

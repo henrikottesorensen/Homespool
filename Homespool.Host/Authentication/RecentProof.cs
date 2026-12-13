@@ -1,8 +1,11 @@
 using System;
 using System.Globalization;
+using System.Security.Claims;
 
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
+
+using Homespool.Host.Accounts;
 
 namespace Homespool.Host.Authentication;
 
@@ -24,13 +27,23 @@ namespace Homespool.Host.Authentication;
 /// it does not open the administration screens. The window here runs from the last proof and slides
 /// with use, so it is a different clock from the one the session keeps, and a person who signed in an
 /// hour ago and a person who signed in a minute ago are asked the same question the first time they
-/// reach a gated page. Sign-out ends it with the session.
+/// reach a gated page.
 /// </para>
 /// <para>
-/// <b>Bound to the account and to the server's clock, and neither is taken from the client.</b> The
-/// cookie carries a data-protected user id, issue time and the method that proved; a mark earned by one
-/// account does not serve another on the same browser, and the window is measured from the protected
-/// timestamp rather than from the cookie's own expiry, which a client may keep as long as it likes.
+/// <b>Bound to the session it was earned in, the account and the server's clock, and none is taken
+/// from the client.</b> The cookie carries a data-protected user id, issue time, the hash of the
+/// session's <see cref="HSClaimTypes.SessionSecret"/> and the method that proved. A mark earned by one
+/// account does not serve another on the same browser, and one earned in one session does not serve
+/// the next: every sign-in starts a new session, so a sign-in never inherits a proof - not after a
+/// browser restart, not when somebody signs in over a session still open, and not when a proof cookie
+/// is carried to another session of the same account. A refresh keeps the session's secret, so the
+/// person's own proved acts - a password change, a new authenticator - keep the proof they were proved
+/// for. The window is measured from the protected timestamp rather than from the cookie's lifetime.
+/// </para>
+/// <para>
+/// <b>A browser-session cookie</b>, with no expiry of its own: closing the browser ends it even under a
+/// remembered sign-in, and the protected timestamp is what bounds it while the browser stays open.
+/// Sign-in and sign-out both clear it as well, so the browser is not left holding a dead one.
 /// </para>
 /// <para>
 /// <b>Site-wide, since the pages that want it are everywhere</b> - the administration screens, the
@@ -74,8 +87,9 @@ public sealed class RecentProof
     }
 
     /// <summary>
-    /// Whether <paramref name="userId"/> proved themselves on this browser within <paramref name="maxAge"/>
-    /// - <see cref="Window"/> when none is given. Reads only: the window is left where it was.
+    /// Whether <paramref name="userId"/> proved themselves in this request's session within
+    /// <paramref name="maxAge"/> - <see cref="Window"/> when none is given. Reads only: the window is left
+    /// where it was.
     /// </summary>
     public bool IsProved(HttpContext context, long userId, TimeSpan? maxAge = null)
     {
@@ -126,7 +140,7 @@ public sealed class RecentProof
 
         string[] parts = payload.Split('|');
 
-        if (parts.Length != 3 ||
+        if (parts.Length != 4 ||
             !long.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out long proved) ||
             !long.TryParse(parts[1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long issuedTicks))
         {
@@ -134,6 +148,14 @@ public sealed class RecentProof
         }
 
         if (proved != userId)
+        {
+            return null;
+        }
+
+        // No session, or another one: a proof cookie outliving the session it was earned in - the
+        // browser closed under a remembered proof, a sign-in over an open session, a cookie copied
+        // across - is no proof here.
+        if (SessionOf(context) is not string session || !string.Equals(parts[2], session, StringComparison.Ordinal))
         {
             return null;
         }
@@ -146,34 +168,53 @@ public sealed class RecentProof
             return null;
         }
 
-        return parts[2];
+        return parts[3];
     }
 
-    /// <summary>Records that <paramref name="userId"/> proved themselves by <paramref name="method"/> on this browser, for <see cref="Window"/>.</summary>
+    /// <summary>
+    /// Records that <paramref name="userId"/> proved themselves by <paramref name="method"/> in this
+    /// request's session, for <see cref="Window"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The request is not signed in to a session.</exception>
     public void Grant(HttpContext context, long userId, string method)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentException.ThrowIfNullOrEmpty(method);
 
+        string session = SessionOf(context) ??
+                         throw new InvalidOperationException("A proof is earned inside a signed-in session, and this request carries none.");
+
         DateTimeOffset now = _time.GetUtcNow();
 
-        string payload = string.Create(CultureInfo.InvariantCulture, $"{userId}|{now.UtcTicks}|{method.Replace('|', '_')}");
+        string payload = string.Create(CultureInfo.InvariantCulture, $"{userId}|{now.UtcTicks}|{session}|{method.Replace('|', '_')}");
 
-        context.Response.Cookies.Append(CookieName, _protector.Protect(payload), Options(context, now.Add(Window)));
+        context.Response.Cookies.Append(CookieName, _protector.Protect(payload), Options(context));
     }
 
     /// <summary>
-    /// Ends any proof on this browser. Sign-out calls it, so that signing out and back in inside the
-    /// window does not walk straight past the gate.
+    /// Ends any proof on this browser. Sign-in and sign-out call it; the session binding already
+    /// refuses a proof from an earlier session, and this takes the dead cookie away too.
     /// </summary>
     public void Clear(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        context.Response.Cookies.Delete(CookieName, Options(context, expires: null));
+        context.Response.Cookies.Delete(CookieName, Options(context));
     }
 
-    private static CookieOptions Options(HttpContext context, DateTimeOffset? expires)
+    /// <summary>
+    /// The hash of the session secret the request is signed in with, or <see langword="null"/> when it
+    /// carries none. The hash rather than the secret, so the session's credential is not written into
+    /// a second cookie.
+    /// </summary>
+    private static string? SessionOf(HttpContext context)
+    {
+        string? secret = context.User.FindFirstValue(HSClaimTypes.SessionSecret);
+
+        return string.IsNullOrEmpty(secret) ? null : ApiTokenService.HashSecret(secret);
+    }
+
+    private static CookieOptions Options(HttpContext context)
     {
         return new CookieOptions
         {
@@ -185,7 +226,6 @@ public sealed class RecentProof
             // gated page reached from somewhere else, which is rare and cheap.
             SameSite = SameSiteMode.Strict,
             Secure = context.Request.IsHttps,
-            Expires = expires,
         };
     }
 }

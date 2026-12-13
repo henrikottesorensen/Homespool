@@ -162,4 +162,20 @@ public sealed class LocalSignInTests : IDisposable
 
         request.Response.Headers.SetCookie.ToString().Should().Contain("Homespool.RecentProof=;");
     }
+
+    /// <summary>
+    /// A sign-in starts a session that has proved nothing, so it takes away any proof cookie the
+    /// browser still holds - from a session it is replacing, or one closed without signing out.
+    /// </summary>
+    [Fact]
+    public async Task SigningInClearsTheRecentProof()
+    {
+        await using LocalSchemeRig rig = await LocalSchemeRig.CreateAsync(_databasePath);
+        HSUser user = await rig.AddUserAsync("owner@example.com");
+        DefaultHttpContext request = rig.NewRequest(await rig.SessionCookieAsync(user));
+
+        await LocalSchemeRig.SignInOf(request).SignInAsync(request, await rig.PrincipalOf(user), isPersistent: false);
+
+        request.Response.Headers.SetCookie.ToString().Should().Contain("Homespool.RecentProof=;");
+    }
 }

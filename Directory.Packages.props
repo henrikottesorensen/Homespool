@@ -1,0 +1,113 @@
+<Project>
+
+    <!--
+        Every package version in the repository, in one place. A project says which packages it uses,
+        with no Version; the version comes from here, so two projects cannot ask for different ones.
+        A comment on a PackageReference says why a project uses the package; a comment here says why
+        it is at this version.
+
+        Transitive pinning (CentralPackageTransitivePinningEnabled) stays off. It would pin every
+        package listed here wherever it appears in a graph, and Microsoft.EntityFrameworkCore.Design
+        carries a Roslyn of its own: pinned to the analysers' 5.9.0, its exact-version constraints
+        fail restore with NU1608. A transitive package that needs lifting gets a direct reference in
+        the project that brings it instead.
+    -->
+    <PropertyGroup>
+        <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+
+        <!--
+            The patch release of the .NET 10 packages that ship with the runtime: ASP.NET Core, EF Core,
+            Identity, and the runtime's own out-of-band libraries. They are released together, so they
+            move together; a security release is one edit here.
+        -->
+        <FrameworkPackageVersion>10.0.16</FrameworkPackageVersion>
+    </PropertyGroup>
+
+    <!-- Released with the runtime. -->
+    <ItemGroup>
+        <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="$(FrameworkPackageVersion)" />
+        <PackageVersion Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" Version="$(FrameworkPackageVersion)" />
+        <PackageVersion Include="Microsoft.AspNetCore.Diagnostics.EntityFrameworkCore" Version="$(FrameworkPackageVersion)" />
+        <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="$(FrameworkPackageVersion)" />
+        <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="$(FrameworkPackageVersion)" />
+        <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="$(FrameworkPackageVersion)" />
+        <!--
+            Not used directly: Microsoft.IdentityModel.Tokens, under the OpenID Connect handler, asks
+            for 10.0.2, and 10.0.0 through 10.0.15 carry GHSA-jhxf-6qff-p2jg (CVE-2026-128145), a
+            denial of service on crafted JSON or CBOR. Unlike the framework's own assemblies this one
+            is not in Microsoft.AspNetCore.App, so the package's dll is the one that runs. Host
+            references it to lift it. Remove that reference once Microsoft.IdentityModel.Tokens asks
+            for 10.0.16 or later; 8.25.0 still asks for 10.0.2.
+        -->
+        <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="$(FrameworkPackageVersion)" />
+        <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="$(FrameworkPackageVersion)" />
+        <PackageVersion Include="Microsoft.EntityFrameworkCore.Abstractions" Version="$(FrameworkPackageVersion)" />
+        <PackageVersion Include="Microsoft.EntityFrameworkCore.Analyzers" Version="$(FrameworkPackageVersion)" />
+        <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="$(FrameworkPackageVersion)" />
+        <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="$(FrameworkPackageVersion)" />
+        <PackageVersion Include="Microsoft.EntityFrameworkCore.Tools" Version="$(FrameworkPackageVersion)" />
+        <PackageVersion Include="Microsoft.Extensions.Identity.Stores" Version="$(FrameworkPackageVersion)" />
+    </ItemGroup>
+
+    <!-- Everything else. -->
+    <ItemGroup>
+        <!-- The version MailKit brings, so the two agree. -->
+        <PackageVersion Include="BouncyCastle.Cryptography" Version="2.7.0" />
+        <PackageVersion Include="Duende.IdentityModel" Version="8.1.0" />
+        <!--
+            Exact, not a floor: the reader runs on whatever anybody uploads, and the bounds it promises
+            are vouched for by the library's own tests at this version only.
+        -->
+        <PackageVersion Include="libbgcode.NET" Version="[0.2.0]" />
+        <PackageVersion Include="Lib.Net.Http.WebPush" Version="3.3.1" />
+        <PackageVersion Include="MailKit" Version="4.18.2" />
+        <PackageVersion Include="QRCoder" Version="1.8.1" />
+        <PackageVersion Include="Serilog" Version="4.4.0" />
+        <PackageVersion Include="Serilog.AspNetCore" Version="10.0.0" />
+        <PackageVersion Include="Serilog.Extensions.Logging" Version="10.0.0" />
+        <PackageVersion Include="Serilog.Formatting.Compact" Version="3.0.0" />
+        <PackageVersion Include="SimpleBase" Version="5.6.4" />
+        <PackageVersion Include="Squint" Version="0.2.0" />
+        <PackageVersion Include="Swashbuckle.AspNetCore.SwaggerUI" Version="10.3.0" />
+        <PackageVersion Include="YamlDotNet" Version="18.1.0" />
+    </ItemGroup>
+
+    <!-- Analysers, in every project or in the one that wants them. -->
+    <ItemGroup>
+        <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
+        <PackageVersion Include="Microsoft.VisualStudio.Threading.Analyzers" Version="18.12.1" />
+        <PackageVersion Include="NSubstitute.Analyzers.CSharp" Version="1.0.17" />
+        <PackageVersion Include="SerilogAnalyzer" Version="0.15.0" />
+        <PackageVersion Include="StyleCop.Analyzers.Unstable" Version="1.2.0.556" />
+        <PackageVersion Include="UsingLayoutAnalyser" Version="0.4.0" />
+    </ItemGroup>
+
+    <!--
+        Roslyn, for building this repository's own analysers. Not a version to raise with the rest:
+        an analyser built against a newer compiler than the one running it is refused with CS9057, so
+        this stays at or below the Roslyn in the oldest SDK global.json admits.
+    -->
+    <ItemGroup>
+        <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="5.9.0" />
+        <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
+        <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.9.0" />
+    </ItemGroup>
+
+    <!-- Tests. -->
+    <ItemGroup>
+        <PackageVersion Include="AwesomeAssertions" Version="9.6.0" />
+        <PackageVersion Include="AwesomeAssertions.Analyzers" Version="9.0.8" />
+        <PackageVersion Include="coverlet.collector" Version="10.1.0" />
+        <!-- Released from dotnet/extensions on its own numbering, not with the runtime. -->
+        <PackageVersion Include="Microsoft.Extensions.Diagnostics.Testing" Version="10.11.0" />
+        <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.11.0" />
+        <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+        <PackageVersion Include="Microsoft.Playwright" Version="1.63.0" />
+        <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
+        <PackageVersion Include="NSubstitute" Version="6.2.0" />
+        <PackageVersion Include="Otp.NET" Version="1.4.1" />
+        <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
+        <PackageVersion Include="xunit.v3" Version="3.2.2" />
+    </ItemGroup>
+
+</Project>

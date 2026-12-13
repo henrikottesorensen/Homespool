@@ -6,14 +6,14 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="coverlet.collector" Version="10.1.0">
+        <PackageReference Include="coverlet.collector">
           <PrivateAssets>all</PrivateAssets>
           <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
-        <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
+        <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
         <!-- The browsers themselves are not in the package: install-browsers.sh fetches the builds
              this version drives, and the tests skip until it has run. -->
-        <PackageReference Include="Microsoft.Playwright" Version="1.63.0" />
+        <PackageReference Include="Microsoft.Playwright" />
     </ItemGroup>
 
     <ItemGroup>

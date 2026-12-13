@@ -6,21 +6,21 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="coverlet.collector" Version="10.1.0">
+        <PackageReference Include="coverlet.collector">
           <PrivateAssets>all</PrivateAssets>
           <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
         <!-- Drives the real ASP.NET Core pipeline (routing, the setup gate, [Authorize], cookie auth)
              through an in-memory TestServer rather than calling services directly - the one thing that
              distinguishes every test in this project from Homespool.Host.Test. -->
-        <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
-        <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.11.0" />
+        <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+        <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
         <!-- Only used by LoginWith2faTests, to generate a valid RFC 6238 TOTP code for a seeded
              account's authenticator secret. UserManager.GenerateTwoFactorTokenAsync does not work
              for AuthenticatorTokenProvider - it's designed for validation only, since a real
              authenticator app (not this server) generates the code in production. A standard library
              is used deliberately rather than hand-rolling RFC 6238 in test code. -->
-        <PackageReference Include="Otp.NET" Version="1.4.1" />
+        <PackageReference Include="Otp.NET" />
     </ItemGroup>
 
     <ItemGroup>

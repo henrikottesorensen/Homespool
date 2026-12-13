@@ -198,14 +198,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: Homespool.Host.BrowserTest/Homespool.Host.BrowserTest.csproj
+          sparse-checkout: Directory.Packages.props
           sparse-checkout-cone-mode: false
 
       - id: read
         run: |
-          version=$(grep -oP 'Include="Microsoft\.Playwright" Version="\K[0-9.]+(?=")' Homespool.Host.BrowserTest/Homespool.Host.BrowserTest.csproj)
+          version=$(grep -oP 'Include="Microsoft\.Playwright" Version="\K[0-9.]+(?=")' Directory.Packages.props)
           if [ -z "$version" ]; then
-            echo "::error::No Microsoft.Playwright version found in Homespool.Host.BrowserTest.csproj"
+            echo "::error::No Microsoft.Playwright version found in Directory.Packages.props"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"

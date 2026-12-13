@@ -8,47 +8,44 @@
         <!-- Checks a Prusa firmware image's secp256k1 signature. The framework's ECDsa has the curve
              on Linux, through OpenSSL, and not on macOS, where it uses Apple's frameworks, which have
              never offered it - so verification would work in the container and fail every test on a
-             Mac. Referenced directly rather than relied on through MailKit, at the version MailKit
-             brings. -->
-        <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
-        <PackageReference Include="Duende.IdentityModel" Version="8.1.0" />
-        <!-- Exact, not a floor: the reader runs on whatever anybody uploads, and the bounds it
-             promises are vouched for by the library's own tests at this version only. -->
-        <PackageReference Include="libbgcode.NET" Version="[0.2.0]" />
+             Mac. Referenced directly rather than relied on through MailKit. -->
+        <PackageReference Include="BouncyCastle.Cryptography" />
+        <PackageReference Include="Duende.IdentityModel" />
+        <PackageReference Include="libbgcode.NET" />
         <!-- The Web Push encryption and signature. On net6.0 and later it uses the framework's own
              cryptography, with no BouncyCastle. Three of its defaults are unsafe and are overridden in
              WebPushChannel; read that class before upgrading. -->
-        <PackageReference Include="Lib.Net.Http.WebPush" Version="3.3.1" />
-        <PackageReference Include="MailKit" Version="4.18.2" />
-        <PackageReference Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" Version="10.0.16" />
-        <PackageReference Include="Microsoft.AspNetCore.Diagnostics.EntityFrameworkCore" Version="10.0.16" />
-        <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.16" />
-        <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" />
-        <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16"/>
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="10.0.16">
+        <PackageReference Include="Lib.Net.Http.WebPush" />
+        <PackageReference Include="MailKit" />
+        <PackageReference Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" />
+        <PackageReference Include="Microsoft.AspNetCore.Diagnostics.EntityFrameworkCore" />
+        <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
+        <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
+        <PackageReference Include="Microsoft.AspNetCore.OpenApi"/>
+        <!-- Not called: the OpenID Connect handler brings it at a vulnerable version, and a direct
+             reference is what lifts it, for Host and every project that references Host. The
+             advisory and when to remove this are next to its version. -->
+        <PackageReference Include="Microsoft.Bcl.Cryptography" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Tools">
           <PrivateAssets>all</PrivateAssets>
           <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
-        <PackageReference Include="QRCoder" Version="1.8.1" />
-        <PackageReference Include="Serilog" Version="4.4.0" />
-        <PackageReference Include="Serilog.AspNetCore" Version="10.0.0" />
-        <PackageReference Include="Serilog.Extensions.Logging" Version="10.0.0" />
-        <PackageReference Include="Serilog.Formatting.Compact" Version="3.0.0" />
-        <PackageReference Include="SerilogAnalyzer" Version="0.15.0" />
-        <PackageReference Include="SimpleBase" Version="5.6.4" />
-        <PackageReference Include="Squint" Version="0.2.0" />
+        <PackageReference Include="QRCoder" />
+        <PackageReference Include="Serilog" />
+        <PackageReference Include="Serilog.AspNetCore" />
+        <PackageReference Include="Serilog.Extensions.Logging" />
+        <PackageReference Include="Serilog.Formatting.Compact" />
+        <PackageReference Include="SerilogAnalyzer" />
+        <PackageReference Include="SimpleBase" />
+        <PackageReference Include="Squint" />
         <!-- The UI only. Document generation stays with Microsoft.AspNetCore.OpenApi; this package
              carries the swagger-ui assets and nothing else, so it renders whatever document it is
              pointed at without bringing SwaggerGen's own schema generator into the build. -->
-        <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" Version="10.3.0" />
+        <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" />
         <!-- Reads the camera sidecar's go2rtc.yaml, to learn which source each stream holds. The
              representation model only: nothing is deserialised into a type, so no reflection. -->
-        <PackageReference Include="YamlDotNet" Version="18.1.0" />
-        <PackageReference Update="UsingLayoutAnalyser" Version="0.4.0">
-          <PrivateAssets>all</PrivateAssets>
-          <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-        </PackageReference>
+        <PackageReference Include="YamlDotNet" />
     </ItemGroup>
 
     <ItemGroup>

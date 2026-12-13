@@ -231,6 +231,31 @@ public class CameraSourcePolicyTests
         check.Error!.Key.Should().Be("Cameras_SourceFragmentAddress");
     }
 
+    /// <summary>
+    /// A backslash in the authority is refused as no address at all, before any host is checked.
+    /// </summary>
+    /// <remarks>
+    /// The credential is cut out of a source by hand, and that cut ends the authority at <c>/</c>,
+    /// <c>?</c> or <c>#</c> only. A parser that read <c>\</c> as the end of the host would check
+    /// <c>allowed</c> here while the cut stored <c>169.254.169.254</c> as the address. <see cref="System.Uri"/>
+    /// refuses these outright today, and this is what notices if a runtime starts reading them. The
+    /// resolver answers with a public address, so nothing but the parse is left to refuse them.
+    /// </remarks>
+    [Theory]
+    [InlineData(@"http://allowed\:pass@169.254.169.254/")] // betterleaks:allow - a made-up credential; the parse is under test
+    [InlineData(@"https://camera.example\@169.254.169.254/")]
+    [InlineData(@"rtsp://admin\x:secret@169.254.169.254/live")]
+    [InlineData(@"http://camera.example\snapshot.jpg")]
+    public async Task ABackslashInTheAuthorityIsRefused(string source)
+    {
+        CameraSourcePolicy policy = Build();
+
+        CameraSourceCheck check = await policy.CheckAsync(source, CancellationToken.None);
+
+        check.IsAcceptable.Should().BeFalse("the host checked here would not be the address stored");
+        check.Error!.Key.Should().Be("Cameras_SourceIncomplete");
+    }
+
     /// <summary>A fragment that names no address is left alone - it is the sidecar's own vocabulary.</summary>
     [Theory]
     [InlineData("rtsp://camera.example/live#backchannel=0")]
@@ -495,6 +520,25 @@ public class CameraSourcePolicyTests
     public void TheUnspecifiedAddressIsNotReachable(string address)
     {
         CameraSourcePolicy.IsReachableAddress(IPAddress.Parse(address)).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// The rest of 0.0.0.0/8 is "this network" too, and no camera can hold an address in it - so the
+    /// whole block is refused rather than relying on which of its addresses a kernel treats as local.
+    /// </summary>
+    [Theory]
+    [InlineData("0.1.2.3")]
+    [InlineData("0.255.255.255")]
+    [InlineData("::ffff:0.1.2.3")]
+    public void TheThisNetworkBlockIsNotReachable(string address)
+    {
+        CameraSourcePolicy.IsReachableAddress(IPAddress.Parse(address)).Should().BeFalse();
+    }
+
+    [Fact]
+    public void TheFirstAddressPastTheThisNetworkBlockIsReachable()
+    {
+        CameraSourcePolicy.IsReachableAddress(IPAddress.Parse("1.0.0.0")).Should().BeTrue();
     }
 
     /// <summary>

@@ -210,8 +210,8 @@ public sealed class CameraSourcePolicy
     }
 
     /// <summary>
-    /// Whether an address may be reached: refuses loopback and link-local, including IPv6 and the
-    /// IPv4-mapped forms of both.
+    /// Whether an address may be reached: refuses loopback, link-local and the unspecified
+    /// addresses, including IPv6 and the IPv4-mapped forms of each.
     /// </summary>
     /// <remarks>
     /// Everything else is allowed deliberately. Reaching a camera on the LAN is the entire purpose,
@@ -245,6 +245,14 @@ public sealed class CameraSourcePolicy
         if (candidate.AddressFamily == AddressFamily.InterNetwork)
         {
             byte[] octets = candidate.GetAddressBytes();
+
+            // 0.0.0.0/8 - "this network", which no camera can hold. The whole block rather than the
+            // one address above, so the answer does not rest on which of them a kernel treats as
+            // local.
+            if (octets[0] == 0)
+            {
+                return false;
+            }
 
             // 169.254.0.0/16 - IPv4 link-local, and where cloud metadata endpoints live.
             if (octets[0] == 169 && octets[1] == 254)

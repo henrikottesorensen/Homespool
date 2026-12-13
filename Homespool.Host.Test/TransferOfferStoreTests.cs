@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
+using System.Threading.Tasks;
 
 using AwesomeAssertions;
 
@@ -110,6 +111,39 @@ public sealed class TransferOfferStoreTests : IDisposable
         _store.TryOpen(token, Printer, out ITransferContent? again).Should().BeTrue("a borrowed offer is not idle");
         again!.Dispose();
         reading!.Dispose();
+    }
+
+    /// <summary>
+    /// <b>Revoking a printer's offers takes one being read as well</b>, which is what separates it
+    /// from a release: the printer is gone, so nothing it fetches next should open. The read under way
+    /// keeps its handle until it gives it back, and no other printer's offer moves.
+    /// </summary>
+    [Fact]
+    public async Task RevokeAllTakesEveryOfferForThatPrinterEvenOneBeingRead()
+    {
+        // Arrange
+        List<string> retired = [];
+        _store.Retired += retired.Add;
+
+        string idle = Offer(Printer);
+        string borrowed = Offer(Printer);
+        string foreign = Offer(OtherPrinter);
+        _store.TryOpen(borrowed, Printer, out ITransferContent? reading).Should().BeTrue();
+
+        // Act
+        _store.RevokeAll(Printer);
+
+        // Assert
+        _store.TryOpen(idle, Printer, out _).Should().BeFalse();
+        _store.TryOpen(borrowed, Printer, out _).Should().BeFalse("a borrowed offer goes too, unlike a release");
+        retired.Should().BeEquivalentTo([idle, borrowed], "the hook is what zeroes a key kept beside each offer");
+
+        byte[] buffer = new byte[16];
+        (await reading!.ReadAsync(buffer, 0, TestContext.Current.CancellationToken)).Should().Be(16, "the read under way keeps its handle");
+        reading.Dispose();
+
+        _store.TryOpen(foreign, OtherPrinter, out ITransferContent? untouched).Should().BeTrue("another printer's offer is not part of it");
+        untouched!.Dispose();
     }
 
     /// <summary>

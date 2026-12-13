@@ -199,6 +199,18 @@ public sealed class TransferOfferStore : ITransferContentStore, ITransferOffers
     }
 
     /// <inheritdoc />
+    public void RevokeAll(int printerId)
+    {
+        foreach (KeyValuePair<string, PinnedOffer> entry in _offers)
+        {
+            if (entry.Value.PrinterId == printerId && _offers.TryRemove(entry))
+            {
+                Retire(entry.Key, entry.Value);
+            }
+        }
+    }
+
+    /// <inheritdoc />
     public void Release(int printerId, string? hash)
     {
         if (hash is not null)

@@ -2707,6 +2707,9 @@ A stick that already works with your printer is the right stick. If you are form
   <data name="Printers_RemoveNameMismatch" xml:space="preserve">
     <value>Nothing was removed: that is not this printer. Type {0} to confirm.</value>
   </data>
+  <data name="Printers_RemoveWhileInstalling" xml:space="preserve">
+    <value>Nothing was removed: firmware is being installed on {0}. Remove it once the install has finished.</value>
+  </data>
   <data name="Printers_Removed" xml:space="preserve">
     <value>Removed {0} and everything recorded about it.</value>
   </data>

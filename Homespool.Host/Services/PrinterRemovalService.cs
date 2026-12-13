@@ -11,6 +11,7 @@ using Homespool.Host.Authorisation;
 using Homespool.Host.Exceptions;
 using Homespool.Host.Pages;
 using Homespool.Host.Printing;
+using Homespool.Host.PrusaConnect.Transfers;
 using Homespool.Host.Queue;
 using Homespool.Host.Telemetry;
 using Homespool.Model;
@@ -25,7 +26,7 @@ namespace Homespool.Host.Services;
 /// <para>
 /// <b>Its own service rather than a method on <see cref="PrinterQueryService"/></b>, which owns the
 /// edits a printer's row can take. Those are one <c>SaveChanges</c> each; this is an ordered sequence
-/// across three components that has to be right in that order, and folding it in would put a
+/// across four components that has to be right in that order, and folding it in would put a
 /// connection registry and a telemetry writer into the constructor of a class every printer page
 /// resolves to render a list.
 /// </para>
@@ -83,6 +84,7 @@ public class PrinterRemovalService
     private readonly QueueSnapshotReader _snapshots;
     private readonly PrinterConnectionRegistry _registry;
     private readonly ITelemetryEviction _telemetry;
+    private readonly ITransferOffers _offers;
     private readonly ILogger<PrinterRemovalService> _logger;
 
     public PrinterRemovalService(HomespoolDbContext dbContext,
@@ -90,6 +92,7 @@ public class PrinterRemovalService
                                   QueueSnapshotReader snapshots,
                                   PrinterConnectionRegistry registry,
                                   ITelemetryEviction telemetry,
+                                  ITransferOffers offers,
                                   ILogger<PrinterRemovalService> logger)
     {
         _dbContext = dbContext;
@@ -97,6 +100,7 @@ public class PrinterRemovalService
         _snapshots = snapshots;
         _registry = registry;
         _telemetry = telemetry;
+        _offers = offers;
         _logger = logger;
     }
 
@@ -120,9 +124,16 @@ public class PrinterRemovalService
     /// removing, the single kind that cannot be. So an unreachable printer's state is treated as the
     /// memory it is, and only a printer that is actually connected can refuse.
     /// </para>
+    /// <para>
+    /// <b>A firmware install refuses whether or not the printer is connected</b>, because the printer
+    /// is disconnected for the part of it that matters most: restarting into the new image. The
+    /// install would carry on against a printer that is no longer here and end in a failure nobody can
+    /// see. It ends on its own, by its timeouts at the latest, so the refusal says wait.
+    /// </para>
     /// </remarks>
     /// <exception cref="TeamAccessDeniedException">Caller lacks <see cref="Capability.ManagePrinter"/>.</exception>
     /// <exception cref="PrinterBusyException">The printer is connected and mid-something.</exception>
+    /// <exception cref="PrinterInstallingFirmwareException">Firmware is being installed on the printer.</exception>
     public async Task<string?> RemovePrinterAsync(Guid uuid, Caller caller, CancellationToken cancellationToken)
     {
         if (await _access.FindAsync(uuid, caller, Capability.ViewPrinter, cancellationToken) is null)
@@ -135,6 +146,11 @@ public class PrinterRemovalService
         await _access.RequireAsync(printer.Id, caller, Capability.ManagePrinter, cancellationToken);
 
         QueueSnapshot snapshot = await _snapshots.ReadAsync(printer.Id, cancellationToken);
+
+        if (snapshot.FirmwareInstalling)
+        {
+            throw new PrinterInstallingFirmwareException(printer.Id, PrinterDisplayName.For(printer));
+        }
 
         if (snapshot.Connected && !RemovalAllowed.Contains(snapshot.Status))
         {
@@ -169,7 +185,11 @@ public class PrinterRemovalService
         _dbContext.Printers.Remove(printer);
         await _dbContext.SaveChangesAsync(CancellationToken.None);
 
-        // 4. The printer is gone: refused for good, and the telemetry store emptied of it.
+        // 4. The printer is gone: refused for good, its offers withdrawn, and the telemetry store
+        //    emptied of it. The offers go only now, because a delete that failed leaves a printer that
+        //    reconnects and should find the file it was fetching still there. Run after the delete, it
+        //    also takes anything offered in the moment before it; after it, no send can find the row.
+        _offers.RevokeAll(printer.Id);
         await eviction.CompleteAsync(CancellationToken.None);
 
         _logger.LogInformation("[{PrinterId}] removed by {Caller}.", printer.Id, caller.UserId);

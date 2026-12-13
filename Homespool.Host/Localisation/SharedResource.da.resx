@@ -2577,6 +2577,9 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
   <data name="Printers_RemoveNameMismatch" xml:space="preserve">
     <value>Intet blev fjernet: det er ikke denne printer. Skriv {0} for at bekræfte.</value>
   </data>
+  <data name="Printers_RemoveWhileInstalling" xml:space="preserve">
+    <value>Intet blev fjernet: Firmware på {0} er ved at blive opdateret. Fjern den, når installationen er færdig.</value>
+  </data>
   <data name="Printers_Removed" xml:space="preserve">
     <value>Fjernede {0} og alt, der var registreret om den.</value>
   </data>

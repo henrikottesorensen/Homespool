@@ -49,6 +49,24 @@ public interface ITransferOffers
     void Revoke(string token);
 
     /// <summary>
+    /// Withdraws every offer made to <paramref name="printerId"/>, including one a fetch is reading
+    /// right now. For a printer that no longer exists.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Unlike <see cref="TransferOfferStore.Release"/>, a borrowed offer goes too.</b> Release is a
+    /// printer saying a transfer ended, and has to leave alone a fetch still running under it. Here the
+    /// printer itself is gone, and nothing it fetches next is anyone's business: the anonymous
+    /// encrypted route asks the offer, not the database, so a standing offer would go on serving it.
+    /// </para>
+    /// <para>
+    /// A read already under way finishes the range it is serving; the handle closes when it is given
+    /// back, and the next request is refused.
+    /// </para>
+    /// </remarks>
+    void RevokeAll(int printerId);
+
+    /// <summary>
     /// Whether an offer of a file named <paramref name="fileName"/> still stands for
     /// <paramref name="printerId"/> - one the printer is pulling, or has been told to fetch and has not
     /// yet opened.

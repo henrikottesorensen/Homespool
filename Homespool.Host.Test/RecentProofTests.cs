@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Reflection;
 using System.Security.Claims;
 using System.Threading.Tasks;
@@ -29,13 +30,16 @@ namespace Homespool.Host.Test;
 /// <remarks>
 /// <b>The refusals are the file's reason for existing.</b> A proof that said yes to everything would
 /// pass any test asserting that a granted one works, so a cookie belonging to another account, one
-/// past its window, and one somebody edited each have their own test. The filter's half pins the two
+/// past its window, one earned in another session, and one somebody edited each have their own test.
+/// The filter's half pins the two
 /// things a reader of the attribute is promised: a handler-level declaration gates that handler alone,
 /// and a refused request is sent to the proof page with its path and never replayed.
 /// </remarks>
 public sealed class RecentProofTests
 {
     private const long Account = 7;
+
+    private const string Session = "this-session-secret";
 
     private static readonly DateTimeOffset Now = new(2026, 9, 12, 12, 0, 0, TimeSpan.Zero);
 
@@ -70,6 +74,42 @@ public sealed class RecentProofTests
         rig.Proof.Grant(granting, Account, "pwd");
 
         rig.Proof.IsProved(rig.Next(granting), Account + 1).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// A proof is the session's, not the browser's. Every sign-in starts a new session, so a proof
+    /// cookie still held when the browser signs in again - after a restart, over a session still open,
+    /// or copied to another session of the same account - proves nothing there.
+    /// </summary>
+    [Fact]
+    public void AProofBelongsToTheSessionThatEarnedIt()
+    {
+        Rig rig = new();
+        DefaultHttpContext granting = Rig.Request();
+        rig.Proof.Grant(granting, Account, "pwd");
+
+        rig.Proof.IsProved(rig.Next(granting, session: "another-session-secret"), Account).Should().BeFalse();
+    }
+
+    [Fact]
+    public void ARequestWithNoSessionHasNoProof()
+    {
+        Rig rig = new();
+        DefaultHttpContext granting = Rig.Request();
+        rig.Proof.Grant(granting, Account, "pwd");
+
+        rig.Proof.IsProved(rig.Next(granting, session: null), Account).Should().BeFalse();
+    }
+
+    /// <summary>A proof is earned inside a session, so a request outside one has nothing to bind it to.</summary>
+    [Fact]
+    public void GrantingOutsideASessionIsRefused()
+    {
+        Rig rig = new();
+
+        Action granting = () => rig.Proof.Grant(Rig.Request(session: null), Account, "pwd");
+
+        granting.Should().Throw<InvalidOperationException>();
     }
 
     [Fact]
@@ -180,6 +220,22 @@ public sealed class RecentProofTests
 
         string setCookie = granting.Response.Headers.SetCookie.ToString();
         setCookie.Should().Contain("path=/;").And.Contain("httponly").And.Contain("samesite=strict");
+    }
+
+    /// <summary>
+    /// A browser-session cookie: closing the browser ends the proof even under a remembered sign-in,
+    /// and the protected timestamp bounds it while the browser stays open.
+    /// </summary>
+    [Fact]
+    public void TheCookieEndsWithTheBrowser()
+    {
+        Rig rig = new();
+        DefaultHttpContext granting = Rig.Request();
+
+        rig.Proof.Grant(granting, Account, "pwd");
+
+        string setCookie = granting.Response.Headers.SetCookie.ToString();
+        setCookie.Should().NotContain("expires=").And.NotContain("max-age=");
     }
 
     // ---------- the filter ----------
@@ -306,18 +362,30 @@ public sealed class RecentProofTests
 
         public RecentProof Proof { get; }
 
-        public static DefaultHttpContext Request()
+        /// <summary>
+        /// A request signed in as <see cref="Account"/> in the session <paramref name="session"/> names,
+        /// or signed in to none when it is <see langword="null"/>.
+        /// </summary>
+        public static DefaultHttpContext Request(string? session = Session)
         {
-            return new DefaultHttpContext();
+            List<Claim> claims = [new Claim(JwtClaimTypes.Subject, Account.ToString(CultureInfo.InvariantCulture))];
+
+            if (session is not null)
+            {
+                claims.Add(new Claim(HSClaimTypes.SessionSecret, session));
+            }
+
+            return new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")) };
         }
 
         /// <summary>
-        /// The next request from the same browser: whatever <paramref name="previous"/> told the
-        /// browser to keep comes back as a cookie header.
+        /// The next request from the same browser, in the same session unless <paramref name="session"/>
+        /// says otherwise: whatever <paramref name="previous"/> told the browser to keep comes back as a
+        /// cookie header.
         /// </summary>
-        public DefaultHttpContext Next(DefaultHttpContext previous)
+        public DefaultHttpContext Next(DefaultHttpContext previous, string? session = Session)
         {
-            DefaultHttpContext next = Request();
+            DefaultHttpContext next = Request(session);
 
             string setCookie = previous.Response.Headers.SetCookie.ToString();
             next.Request.Headers.Cookie = setCookie.Split(';')[0];
@@ -355,7 +423,6 @@ public sealed class RecentProofTests
                 http = Request();
             }
 
-            http.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(JwtClaimTypes.Subject, Account.ToString())], "test"));
             http.Request.Path = path;
             http.Request.Method = method;
 

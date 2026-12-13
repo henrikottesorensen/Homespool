@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -189,6 +190,28 @@ public sealed class ReauthenticatePageTests : IDisposable
         result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be("/Admin/Settings");
     }
 
+    /// <summary>
+    /// A proof is the session's, not the browser's: signing in again inside the window - a browser
+    /// restarted under a remembered sign-in, or a sign-in over an open session - starts a session that
+    /// has proved nothing, whatever cookie the browser still holds.
+    /// </summary>
+    [Fact]
+    public async Task AProofDoesNotCarryIntoTheNextSession()
+    {
+        await using Rig rig = await Rig.CreateAsync(_databasePath);
+        HSUser user = await rig.Schemes.AddUserAsync("owner@example.com");
+        (ReauthenticateModel proving, DefaultHttpContext proved) = await rig.PageAsync(user, LocalSchemeRig.Password);
+        await proving.OnPostAsync();
+
+        await rig.SignInAgainAsync(user);
+        (ReauthenticateModel model, _) = await rig.PageAsync(user, password: null, Rig.ProofCookieOf(proved)!);
+        model.ReturnUrl = "/Admin/Settings";
+
+        IActionResult result = await model.OnGetAsync();
+
+        result.Should().BeOfType<PageResult>("the proof cookie names the session it was earned in");
+    }
+
     /// <summary>A sign-in is not a proof: a fresh session with no mark is asked, however recent the login.</summary>
     [Fact]
     public async Task AFreshSessionIsAskedToProve()
@@ -253,6 +276,12 @@ public sealed class ReauthenticatePageTests : IDisposable
     private sealed class Rig : IAsyncDisposable
     {
         private const string ProofCookieName = "Homespool.RecentProof";
+
+        /// <summary>
+        /// Each account's application cookie, so every request a test makes as one account is the same
+        /// browser session, as it would be - the proof is bound to it.
+        /// </summary>
+        private readonly Dictionary<long, string> _sessions = [];
 
         private Rig()
         {
@@ -371,6 +400,7 @@ public sealed class ReauthenticatePageTests : IDisposable
             }
 
             DefaultHttpContext next = Schemes.NewRequest(cookie);
+            next.User = request.User;
 
             return next.RequestServices.GetRequiredService<RecentProof>().IsProved(next, user.Id);
         }
@@ -384,14 +414,26 @@ public sealed class ReauthenticatePageTests : IDisposable
             return header?[..header.IndexOf(';', StringComparison.Ordinal)];
         }
 
+        /// <summary>Signs <paramref name="user"/> in again: the requests that follow belong to a new session.</summary>
+        public async Task SignInAgainAsync(HSUser user)
+        {
+            _sessions[user.Id] = await Schemes.SessionCookieAsync(user);
+        }
+
         /// <summary>
         /// A request from a browser signed in as <paramref name="user"/>: the application cookie a
         /// real sign-in wrote, authenticated, and its principal on the request as the pipeline would
-        /// leave it.
+        /// leave it. The first request for an account signs it in; the rest reuse that session.
         /// </summary>
         private async Task<DefaultHttpContext> SignedInRequestAsync(HSUser user, params string[] cookies)
         {
-            DefaultHttpContext request = Schemes.NewRequest([await Schemes.SessionCookieAsync(user), .. cookies]);
+            if (!_sessions.TryGetValue(user.Id, out string? session))
+            {
+                await SignInAgainAsync(user);
+                session = _sessions[user.Id];
+            }
+
+            DefaultHttpContext request = Schemes.NewRequest([session, .. cookies]);
             request.Request.Path = "/Account/Reauthenticate";
             request.Request.Headers.Origin = $"https://{RelyingPartyId}";
             request.Response.Body = new MemoryStream();

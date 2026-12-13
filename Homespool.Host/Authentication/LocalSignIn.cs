@@ -112,6 +112,10 @@ public sealed class LocalSignIn
 
         await EndSessionAsync(context);
 
+        // A new session holds no proof. The binding to the session already refuses one from before,
+        // and clearing takes the cookie away rather than leaving it to be refused.
+        _proof.Clear(context);
+
         AuthenticationProperties properties = new() { IsPersistent = isPersistent };
         await StartSessionAsync(context, principal, properties);
         await SignInCoreAsync(context, principal, properties);
@@ -278,10 +282,9 @@ public sealed class LocalSignIn
     /// framework leaves it.
     /// </summary>
     /// <remarks>
-    /// <b>The proof goes with the session</b>, and it is cleared here rather than on the logout page
-    /// so that every route out of a session takes it. Otherwise signing out and back in inside the
-    /// window would walk past every gate without proving anything - which is exactly the
-    /// shared-machine case the window is there to bound.
+    /// <b>The proof goes with the session.</b> It is bound to the session's secret, so no later session
+    /// would accept it; it is cleared here rather than on the logout page so that every route out of a
+    /// session takes the cookie as well.
     /// </remarks>
     public async Task SignOutAsync(HttpContext context)
     {

@@ -102,10 +102,10 @@ public sealed class DetailModelTests : IDisposable
     /// not need.
     /// </summary>
     private static async Task<(DetailModel model, HSUser user, Team team, PrinterConnectionRegistry connectionRegistry)>
-        NewModelAsync(HomespoolDbContext context)
+        NewModelAsync(HomespoolDbContext context, IFirmwareInstallations? installations = null)
     {
         (DetailModel model, HSUser user, Team team, PrinterConnectionRegistry registry, _) =
-            await NewModelWithUsersAsync(context);
+            await NewModelWithUsersAsync(context, installations);
 
         return (model, user, team, registry);
     }
@@ -116,7 +116,7 @@ public sealed class DetailModelTests : IDisposable
     /// </summary>
     private static async Task<(DetailModel model, HSUser user, Team team,
                                PrinterConnectionRegistry connectionRegistry, UserManager<HSUser> users)>
-        NewModelWithUsersAsync(HomespoolDbContext context)
+        NewModelWithUsersAsync(HomespoolDbContext context, IFirmwareInstallations? installations = null)
     {
         (UserManager<HSUser> users, _, DefaultHttpContext httpContext, IServiceProvider provider) = IdentityTestHarness.BuildIdentityServices(context);
 
@@ -142,7 +142,7 @@ public sealed class DetailModelTests : IDisposable
 
         PrinterAccessService access = new(context, NullLogger<PrinterAccessService>.Instance);
         QueueSnapshotReader snapshots = new(context, TestTelemetryContext.For(context), connectionRegistry, TimeProvider.System, access,
-                                            Substitute.For<ITransferOffers>(), Substitute.For<IFirmwareInstallations>());
+                                            Substitute.For<ITransferOffers>(), installations ?? Substitute.For<IFirmwareInstallations>());
         PrintHistoryService history = new(context, access, snapshots, new UserNameLookup(context));
 
         PrintQueueService queueService = new(context, access,
@@ -159,6 +159,7 @@ public sealed class DetailModelTests : IDisposable
         DetailModel model = new(new PrinterQueryService(context, TestTelemetryContext.For(context), new PrinterAccessService(context, NullLogger<PrinterAccessService>.Instance), new TeamCapabilityLookup(context), TimeProvider.System),
                                 new PrinterRemovalService(context, access, snapshots, connectionRegistry,
                                                           Substitute.For<ITelemetryEviction>(),
+                                                          Substitute.For<ITransferOffers>(),
                                                           NullLogger<PrinterRemovalService>.Instance),
                                 new DefaultPrinterService(access, users),
                                 provider.GetRequiredService<RecentProof>(),
@@ -1341,6 +1342,36 @@ public sealed class DetailModelTests : IDisposable
 
         context.ChangeTracker.Clear();
         (await context.Printers.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+    }
+
+    /// <summary>
+    /// <b>A printer having firmware installed is not removed, and the page says why in removal's own
+    /// words</b> - not the install's general refusal, which tells the person to send files later.
+    /// </summary>
+    [Fact]
+    public async Task RemoveRefusesWhileFirmwareIsInstallingAndSaysSo()
+    {
+        // Arrange
+        await using HomespoolDbContext context = await MigratedContextAsync();
+
+        IFirmwareInstallations installations = Substitute.For<IFirmwareInstallations>();
+        installations.IsInstalling(Arg.Any<int>()).Returns(true);
+        (DetailModel model, _, Team team, _) = await NewModelAsync(context, installations);
+
+        Printer printer = NewPrinter(team.Id, name: "Workshop");
+        context.Printers.Add(printer);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        // Act
+        IActionResult result = await model.OnPostRemoveAsync(printer.Uuid, "Workshop", CancellationToken.None);
+
+        // Assert
+        model.StatusSuccess.Should().BeFalse();
+        model.StatusMessage.Should().Be("Nothing was removed: firmware is being installed on Workshop. Remove it once the install has finished.");
+        result.Should().BeOfType<RedirectToPageResult>().Which.PageName.Should().BeNull("a refusal stays on this page");
+
+        context.ChangeTracker.Clear();
+        (await context.Printers.CountAsync(TestContext.Current.CancellationToken)).Should().Be(1);
     }
 
     /// <summary>

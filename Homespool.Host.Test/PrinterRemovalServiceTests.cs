@@ -50,11 +50,13 @@ public sealed class PrinterRemovalServiceTests : IDisposable
 {
     private readonly string _databasePath = Path.Combine(Path.GetTempPath(), $"hs-printerremove-{Guid.NewGuid():N}.db");
 
+    private readonly string _offeredPath = Path.Combine(Path.GetTempPath(), $"hs-printerremove-{Guid.NewGuid():N}.gcode");
+
     private readonly FakeLogger<PrinterConnectionRegistry> _registryLogger = new();
 
     public void Dispose()
     {
-        foreach (string path in new[] { _databasePath, _databasePath + "-wal", _databasePath + "-shm" })
+        foreach (string path in new[] { _databasePath, _databasePath + "-wal", _databasePath + "-shm", _offeredPath })
         {
             if (File.Exists(path))
             {
@@ -230,9 +232,10 @@ public sealed class PrinterRemovalServiceTests : IDisposable
         IPrinterEviction eviction = Substitute.For<IPrinterEviction>();
         ITelemetryEviction telemetry = Substitute.For<ITelemetryEviction>();
         telemetry.BeginEvictionAsync(printer.Id, Arg.Any<CancellationToken>()).Returns(eviction);
+        ITransferOffers offers = Substitute.For<ITransferOffers>();
 
         // Act
-        Func<Task> removing = () => NewService(context, telemetry: telemetry)
+        Func<Task> removing = () => NewService(context, telemetry: telemetry, offers: offers)
                                         .RemovePrinterAsync(printer.Uuid, TestCallers.Scoped(1, Capability.ManagePrinter),
                                                             CancellationToken.None);
 
@@ -241,6 +244,9 @@ public sealed class PrinterRemovalServiceTests : IDisposable
 
         await eviction.Received(1).DisposeAsync();
         await eviction.DidNotReceive().CompleteAsync(Arg.Any<CancellationToken>());
+
+        // The printer stays and will reconnect, so a transfer it was pulling must still be there.
+        offers.DidNotReceive().RevokeAll(Arg.Any<int>());
 
         await using HomespoolDbContext verification = NewContext();
         verification.Printers.Should().ContainSingle();
@@ -415,6 +421,108 @@ public sealed class PrinterRemovalServiceTests : IDisposable
     }
 
     /// <summary>
+    /// <b>A removed printer's offers are withdrawn, the one it is reading included.</b> The anonymous
+    /// encrypted route asks the offer and never the database, so an offer left standing would go on
+    /// serving a printer that no longer exists.
+    /// </summary>
+    [Fact]
+    public async Task RemovingAPrinterWithdrawsItsOffersEvenOneBeingRead()
+    {
+        // Arrange
+        await using HomespoolDbContext context = await MigratedContextAsync();
+
+        TeamMember membership = await AddTeamAsync(context, userId: 1, CapabilityPresets.Manager);
+        Printer printer = await AddPrinterAsync(context, membership.TeamId);
+        Printer other = await AddPrinterAsync(context, membership.TeamId);
+
+        await File.WriteAllBytesAsync(_offeredPath, new byte[64], TestContext.Current.CancellationToken);
+        TransferOfferStore offers = new(TimeProvider.System, TestOptions.Monitor(new PrusaConnectOptions()),
+                                        NullLogger<TransferOfferStore>.Instance);
+        offers.Offer("idle", _offeredPath, printer.Id).Should().NotBeNull();
+        offers.Offer("reading", _offeredPath, printer.Id).Should().NotBeNull();
+        offers.Offer("other", _offeredPath, other.Id).Should().NotBeNull();
+        offers.TryOpen("reading", printer.Id, out ITransferContent? reading).Should().BeTrue();
+
+        // Act
+        await NewService(context, offers: offers).RemovePrinterAsync(printer.Uuid, TestCallers.Scoped(1, Capability.ManagePrinter),
+                                                                     CancellationToken.None);
+
+        // Assert
+        offers.TryOpen("idle", printer.Id, out _).Should().BeFalse();
+        offers.TryOpen("reading", printer.Id, out _).Should().BeFalse("its next request is refused");
+        offers.HasStandingOffer(printer.Id).Should().BeFalse();
+        reading!.Dispose();
+
+        offers.TryOpen("other", other.Id, out ITransferContent? untouched).Should().BeTrue("another printer's transfer goes on");
+        untouched!.Dispose();
+    }
+
+    /// <summary>
+    /// <b>A printer having firmware installed refuses, connected or not</b> - it is disconnected while
+    /// it restarts into the new image, which is when removing it would leave the install running
+    /// against nothing. Refused before anything is touched.
+    /// </summary>
+    [Fact]
+    public async Task APrinterHavingFirmwareInstalledRefusesEvenWhileDisconnected()
+    {
+        // Arrange
+        await using HomespoolDbContext context = await MigratedContextAsync();
+
+        TeamMember membership = await AddTeamAsync(context, userId: 1, CapabilityPresets.Manager);
+        Printer printer = await AddPrinterAsync(context, membership.TeamId, name: "Workshop");
+
+        IFirmwareInstallations installations = Substitute.For<IFirmwareInstallations>();
+        installations.IsInstalling(printer.Id).Returns(true);
+        ITelemetryEviction telemetry = Substitute.For<ITelemetryEviction>();
+        ITransferOffers offers = Substitute.For<ITransferOffers>();
+
+        // Act - nothing registered, so nothing is connected.
+        Func<Task> removing = () => NewService(context, telemetry: telemetry, offers: offers, installations: installations)
+            .RemovePrinterAsync(printer.Uuid, TestCallers.Scoped(1, Capability.ManagePrinter), CancellationToken.None);
+
+        // Assert
+        (await removing.Should().ThrowAsync<PrinterInstallingFirmwareException>()).Which.PrinterName.Should().Be("Workshop");
+
+        await telemetry.DidNotReceive().BeginEvictionAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+        offers.DidNotReceive().RevokeAll(Arg.Any<int>());
+
+        await using HomespoolDbContext verification = NewContext();
+        verification.Printers.Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// The same refusal, ahead of the connection's: a connected printer mid-install refuses
+    /// for the install, and its connection is left open.
+    /// </summary>
+    [Fact]
+    public async Task AConnectedPrinterHavingFirmwareInstalledKeepsItsConnection()
+    {
+        // Arrange
+        await using HomespoolDbContext context = await MigratedContextAsync();
+
+        TeamMember membership = await AddTeamAsync(context, userId: 1, CapabilityPresets.Manager);
+        Printer printer = await AddPrinterAsync(context, membership.TeamId);
+
+        PrinterConnectionRegistry registry = new(TimeProvider.System, _registryLogger);
+        IPrinterConnectionActor actor = Substitute.For<IPrinterConnectionActor>();
+        actor.IsOpen.Returns(true);
+        registry.Register(printer.Id, actor, overPlaintext: false);
+
+        await SetLiveStatusAsync(context, printer.Id, PrinterStatus.Idle);
+
+        IFirmwareInstallations installations = Substitute.For<IFirmwareInstallations>();
+        installations.IsInstalling(printer.Id).Returns(true);
+
+        // Act
+        Func<Task> removing = () => NewService(context, registry, installations: installations)
+            .RemovePrinterAsync(printer.Uuid, TestCallers.Scoped(1, Capability.ManagePrinter), CancellationToken.None);
+
+        // Assert
+        await removing.Should().ThrowAsync<PrinterInstallingFirmwareException>();
+        actor.DidNotReceive().Complete();
+    }
+
+    /// <summary>
     /// A caller who can see the printer but not manage it is refused by name, having already been
     /// shown that it exists.
     /// </summary>
@@ -509,7 +617,9 @@ public sealed class PrinterRemovalServiceTests : IDisposable
 
     private PrinterRemovalService NewService(HomespoolDbContext context,
                                               PrinterConnectionRegistry? registry = null,
-                                              ITelemetryEviction? telemetry = null)
+                                              ITelemetryEviction? telemetry = null,
+                                              ITransferOffers? offers = null,
+                                              IFirmwareInstallations? installations = null)
     {
         registry ??= new PrinterConnectionRegistry(TimeProvider.System, _registryLogger);
 
@@ -518,9 +628,10 @@ public sealed class PrinterRemovalServiceTests : IDisposable
             new PrinterAccessService(context, NullLogger<PrinterAccessService>.Instance),
             new QueueSnapshotReader(context, TestTelemetryContext.For(context), registry, TimeProvider.System,
                                     new PrinterAccessService(context, NullLogger<PrinterAccessService>.Instance),
-                                    Substitute.For<ITransferOffers>(), Substitute.For<IFirmwareInstallations>()),
+                                    Substitute.For<ITransferOffers>(), installations ?? Substitute.For<IFirmwareInstallations>()),
             registry,
             telemetry ?? Substitute.For<ITelemetryEviction>(),
+            offers ?? Substitute.For<ITransferOffers>(),
             NullLogger<PrinterRemovalService>.Instance);
     }
 

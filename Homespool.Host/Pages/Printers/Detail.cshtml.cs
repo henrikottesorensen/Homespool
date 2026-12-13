@@ -1604,6 +1604,13 @@ public class DetailModel : PageModel
 
             return RedirectToPage(new { uuid });
         }
+        catch (PrinterInstallingFirmwareException)
+        {
+            // Not the exception's own sentence, which is about sending the printer files.
+            (StatusMessage, StatusSuccess) = (_localiser["Printers_RemoveWhileInstalling", name].Value, false);
+
+            return RedirectToPage(new { uuid });
+        }
 
         (StatusMessage, StatusSuccess) = (_localiser["Printers_Removed", name].Value, true);
 

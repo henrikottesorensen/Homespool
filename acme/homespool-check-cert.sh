@@ -73,6 +73,8 @@ fi
 
 # Names are interpolated into a shell command below, so they are checked first. A name outside the
 # hostname character set cannot have been issued a certificate anyway - no authority would sign it.
+# The trim and the refusal print with printf, not echo, for the reason homespool-renew-cert.sh gives:
+# dash's echo would rewrite a backslash in a name into some other name, in the test and in the message.
 checked=''
 OLD_IFS="$IFS"
 IFS=';'
@@ -80,11 +82,11 @@ set -- $acme_hosts
 IFS="$OLD_IFS"
 
 for host in "$@"; do
-    host="$(echo "$host" | tr -d '[:space:]')"
+    host="$(printf '%s' "$host" | tr -d '[:space:]')"
     [ -n "$host" ] || continue
     case "$host" in
         *[!A-Za-z0-9.-]* | .*)
-            echo "CRITICAL: $host is not a usable hostname; check ACME_HOSTS in .env"
+            printf 'CRITICAL: %s is not a usable hostname; check ACME_HOSTS in .env\n' "$host"
             exit 2
             ;;
     esac

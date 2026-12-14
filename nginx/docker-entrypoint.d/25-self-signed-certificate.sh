@@ -93,9 +93,14 @@ issue() {
 
 # The word list of a `for` is expanded once, before the first iteration, so IFS only has to hold
 # across that expansion - the body is free to leave it alone. It is restored immediately after.
+#
+# Pathname expansion is off across the split for the backstop's sake: a glob would otherwise expand
+# to file names here, before the charset test below could refuse it, and those names pass it.
 OLD_IFS="$IFS"
 IFS=';'
+set -f
 set -- $NAMES
+set +f
 IFS="$OLD_IFS"
 
 for host in "$@"; do
@@ -109,7 +114,8 @@ for host in "$@"; do
     # deleted: this reads a variable, and a variable is not a promise about who set it.
     case "$host" in
         *[!A-Za-z0-9.-]* | .* | '')
-            echo "$0: refusing $host - not a usable hostname" >&2
+            # printf: dash's echo would print a backslash in the name as some other name.
+            printf '%s: refusing %s - not a usable hostname\n' "$0" "$host" >&2
             continue
             ;;
     esac

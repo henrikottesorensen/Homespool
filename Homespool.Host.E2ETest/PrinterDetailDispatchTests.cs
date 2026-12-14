@@ -49,6 +49,10 @@ public sealed class PrinterDetailDispatchTests : IAsyncLifetime
     {
         _factory = new HomespoolFactory(_scratch);
 
+        // The plate is asked for in the background once a print's objects are seen; in production it
+        // waits for the queue's questions at the start of a print, which nothing here asks.
+        _factory.ConfigurationOverrides["PrusaConnect:PlateReadDelaySeconds"] = "0";
+
         _ = _factory.Server;
 
         using IServiceScope scope = _factory.Services.CreateScope();
@@ -706,7 +710,8 @@ public sealed class PrinterDetailDispatchTests : IAsyncLifetime
     /// <summary>
     /// <b>A print of one object gets no plate at all.</b> Cancelling the only object does not stop
     /// the print - firmware skips its moves and runs the rest - so the card would offer a worse Stop
-    /// beside the real one. The printer still reports the object; the page declines to show it.
+    /// beside the real one. The printer still reports the object; the page declines to show it, and
+    /// nothing asks the printer for it.
     /// </summary>
     [Fact]
     public async Task ASingleObjectPrintShowsNoPlate()
@@ -716,6 +721,9 @@ public sealed class PrinterDetailDispatchTests : IAsyncLifetime
         using (client)
         {
             await SeedOpenPrintAsync(uuid, ownerId);
+
+            // Several telemetry reports, each of which would have requested the plate of a print with one.
+            await Task.Delay(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
 
             using HttpResponseMessage fragment = await client.GetAsync($"/Printers/Detail/{uuid}?handler=Plate",
                                                                        TestContext.Current.CancellationToken);
@@ -727,6 +735,50 @@ public sealed class PrinterDetailDispatchTests : IAsyncLifetime
                 .Should().NotContain("SEND_FILE_INFO", "a plate that is not shown is not asked for");
 
             await EndRunAsync(fake, run);
+        }
+    }
+
+    /// <summary>
+    /// <b>The plate is asked for because the print has one, not because somebody looked</b>: the
+    /// printer is asked once with no page open, and the page and its poll then send it nothing.
+    /// </summary>
+    /// <remarks>
+    /// A <c>GET</c> that reached a printer would be one a link on another site could fire with the
+    /// viewer's cookie, and would hold the printer's one command slot while it did.
+    /// </remarks>
+    [Fact]
+    public async Task ThePlateIsAskedForWithoutAViewerAndNoGetReachesThePrinter()
+    {
+        (Guid uuid, long ownerId, HttpClient client, FakePrinterClient fake, Task run) = await PrintingPlateAsync();
+
+        using (client)
+        {
+            await SeedOpenPrintAsync(uuid, ownerId);
+
+            DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+
+            while (DateTime.UtcNow < deadline && !Asked(fake).Contains("SEND_FILE_INFO"))
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);
+            }
+
+            Asked(fake).Should().ContainInOrder(["SEND_JOB_INFO", "SEND_FILE_INFO"], "the watch asks with nobody on the page");
+
+            int askedBefore = Asked(fake).Count;
+
+            string plate = await GetPlateAsync(client, uuid, until: html => html.Contains("Hinge", StringComparison.Ordinal));
+            _ = await GetPageAsync(client, uuid);
+            _ = await GetPlateAsync(client, uuid, until: _ => true);
+
+            plate.Should().Contain("Hinge");
+            Asked(fake).Should().HaveCount(askedBefore, "a page and its poll only read what was asked for");
+
+            await EndRunAsync(fake, run);
+        }
+
+        static List<string?> Asked(FakePrinterClient fake)
+        {
+            return [.. fake.ReceivedCommands.Select(frame => frame.TryGetJsonCommandName())];
         }
     }
 
@@ -807,9 +859,8 @@ public sealed class PrinterDetailDispatchTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// The plate fragment, polled until <paramref name="until"/> holds or ten seconds pass - the
-    /// first read of a print's names is asked of the printer, which the fragment waits on only
-    /// briefly.
+    /// The plate fragment, polled until <paramref name="until"/> holds or ten seconds pass - a print's
+    /// names are asked of the printer in the background, and the fragment shows them once they are in.
     /// </summary>
     private static async Task<string> GetPlateAsync(HttpClient client, Guid uuid, Func<string, bool> until)
     {

@@ -33,7 +33,7 @@ namespace Homespool.Host.PrusaConnect.Commands;
 /// kwarg - and hardware answered one in 0.13 s.
 /// </para>
 /// </remarks>
-public class SendJobInfo : ISendableCommand<JobInfoEventDataDTO>
+public class SendJobInfo : IUnattendedQuery<JobInfoEventDataDTO>
 {
     /// <summary>
     /// Which job to describe. <b>Firmware will not answer without one</b>, so this is read from the

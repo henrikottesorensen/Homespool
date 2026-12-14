@@ -19,10 +19,10 @@
 # the offer check splits on that, so normalising them would test a different input.
 *.sdp -text
 
-# Vendored client assets, restored by LibMan from libman.json. Third-party
-# bytes we do not own, so they are left exactly as shipped rather than
-# normalised. (Note: .gitignore lists this directory, but some files under it
-# were committed before that entry existed and are still tracked.)
+# Vendored client assets, copied from node_modules by Homespool.Host's build.
+# Third-party bytes we do not own, so they are left exactly as shipped rather
+# than normalised. .gitignore lists this directory and nothing under it is
+# tracked; this keeps it so if a file is ever added by force.
 Homespool.Host/wwwroot/lib/** -text
 
 # Binary.

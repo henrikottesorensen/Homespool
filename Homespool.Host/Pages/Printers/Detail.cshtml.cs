@@ -839,9 +839,9 @@ public class DetailModel : PageModel
         await LoadThumbnailAsync(cancellationToken);
         await LoadChartAsync(uuid, caller, cancellationToken);
 
-        // Without waiting on the printer: a plate not yet read renders by number, and the plate's own
-        // poll fills in the names within seconds rather than the whole page stalling for them.
-        await LoadPlateAsync(caller, TimeSpan.Zero, cancellationToken);
+        // A plate not yet read renders by number, and the plate's own poll fills in the names once
+        // they have been asked for.
+        LoadPlate();
 
         return Page();
     }
@@ -1053,9 +1053,8 @@ public class DetailModel : PageModel
     /// an object is cancelled or the print changes, so almost every poll is skipped.
     /// </para>
     /// <para>
-    /// <b>It may wait a few seconds for the printer</b>, the first time a print is looked at: the names
-    /// and outlines are asked of the printer once per print, and this is where that is paid. Every
-    /// later poll is answered from what was read.
+    /// <b>It never reaches the printer</b>, as no <c>GET</c> does: the names and outlines are asked for
+    /// once per print by <see cref="PlateWatch"/>, and every poll is answered from what was read.
     /// </para>
     /// </remarks>
     public async Task<IActionResult> OnGetPlateAsync(Guid uuid, CancellationToken cancellationToken)
@@ -1074,7 +1073,7 @@ public class DetailModel : PageModel
             return NotFound();
         }
 
-        await LoadPlateAsync(caller, PrinterPlateReader.RenderWait, cancellationToken);
+        LoadPlate();
 
         return Partial("_PrintPlate", this);
     }
@@ -1160,22 +1159,16 @@ public class DetailModel : PageModel
     /// Works out the plate from the live state <see cref="LoadStatusAsync"/> read, and the slicer's
     /// description of it where the printer has given one.
     /// </summary>
-    /// <param name="caller">Who is looking; a first read of the plate is asked under their permission.</param>
-    /// <param name="wait">How long to wait for a read still in flight.</param>
-    /// <param name="cancellationToken">The request's own.</param>
-    private async Task LoadPlateAsync(Caller caller, TimeSpan wait, CancellationToken cancellationToken)
+    /// <remarks>
+    /// <b>Read from what has been fetched, never asked for here</b> - whether or not the printer is
+    /// still connected, since a plate already read is still the plate of the print the live state
+    /// names.
+    /// </remarks>
+    private void LoadPlate()
     {
         PrinterLiveState? live = Statistics.LiveState;
 
-        // Only inside a print. The printer sends an empty set when one ends, but a count stored before a
-        // restart would otherwise outlive a print that ended while nobody was listening.
-        //
-        // And only with two objects or more. The slicer labels a lone object too, but cancelling it does
-        // not stop the print: firmware skips that object's moves and still runs everything outside it -
-        // purge, wipe tower, end gcode - so the job goes on printing nothing and ends as finished. Stop
-        // is the control for one object, and the card would only offer a worse one beside it.
-        if (live is not { CancellableObjectCount: > 1 and int count } ||
-            live.Status is not (PrinterStatus.Printing or PrinterStatus.Paused or PrinterStatus.Attention))
+        if (live?.CancellableObjectCount is not int count || !PrinterPlateReader.HasPlate(live.Status, count))
         {
             Plate = null;
             PlatePending = false;
@@ -1183,8 +1176,8 @@ public class DetailModel : PageModel
             return;
         }
 
-        PlateReading reading = live.JobId is int jobId && Connected ?
-            await _plates.ReadAsync(Statistics.Printer.Id, jobId, caller, wait, cancellationToken) :
+        PlateReading reading = live.JobId is int jobId ?
+            _plates.Read(Statistics.Printer.Id, jobId) :
             new PlateReading(null, Settled: false);
 
         Plate = PlateDrawing.For(count, CancelledObjects.Parse(live.CancelledObjectIds), reading.Layout,

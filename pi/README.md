@@ -11,6 +11,18 @@ The result lands in `pi/work/out/homespool-rpi-arm64.img`. Flash **that**, not t
 it — Raspberry Pi Imager's "Use Custom" accepts a `.img` and only a `.img`, and handed a `.zst` it
 writes compressed bytes to the card and then cheerfully verifies them.
 
+**A card downloaded from a release** comes zipped, with a build provenance attestation: proof, signed
+through Sigstore, that the release workflow built that exact zip. With the
+[GitHub CLI](https://cli.github.com/):
+
+```bash
+gh attestation verify homespool-<version>-rpi-arm64.zip --repo henrikottesorensen/Homespool \
+    --signer-workflow henrikottesorensen/Homespool/.github/workflows/publish-card.yml
+```
+
+0.1 was released before the attestations and carries none; the SHA-256 the release page lists for
+the asset is the check there.
+
 ## Which board it runs on
 
 **One card, every 64-bit board.** The image is named for the architecture rather than a board because
@@ -54,7 +66,7 @@ afternoon in qemu.
 | file | what it is |
 |---|---|
 | `build.sh` | the entry point: builds the app images (or, for a release, checks the published ones), stages the payload, drives the image build |
-| `release-images.sh` | a release card's images: checks GHCR has them for the release's commit, and pulls them into the card's store |
+| `release-images.sh` | a release card's images: checks GHCR has them for the release's commit, attested by the release workflow, and pulls them into the card's store |
 | `Dockerfile.builder` | Debian trixie + `rpi-image-gen`, pinned to a SHA. Its supported host is Debian arm64, which macOS is not — hence a container |
 | `config/homespool.yaml` | the image definition: device layer, partition sizes, keyboard, which layers |
 | `layer/homespool-rpi-all.yaml` | the device layer that puts **both** kernels on one card |
@@ -74,8 +86,12 @@ because overlay2's layer tree and the content store are daemon-managed.
 **Which images depends on what is checked out.** On a release — `HEAD` carries a `v` tag such as
 `v0.1` and the tree is clean — nothing is built: that daemon pulls the release's published images from
 `ghcr.io/henrikottesorensen`, for arm64, under the version's tag, and `build.sh` refuses unless each
-one carries the commit checked out. It checks that before the root filesystem is built, too, so a
-release that is not published, or whose packages are still private, fails in seconds. The card's
+one carries the commit checked out and is attested by the release workflow from the release's tag.
+The attestation is what proves who pushed the image; the commit label is only the image's word about
+itself. It checks both before the root filesystem is built, too, so a release that is not published,
+or whose packages are still private, fails in seconds — and checks the attestation again for the
+digest it actually pulled. Building a release's card therefore needs `gh` signed in to GitHub, and a
+release published before the attestations (0.1) cannot be built into a card any more. The card's
 `.env` names the registry, so the stack follows `latest` there — see
 [Checking for newer images](#checking-for-newer-images). Pulled, not saved and loaded: only a pull
 records the registry's digest for an image, and that digest is how the card's update check knows its

@@ -11,8 +11,9 @@
 #
 # docker is a stub: it records every call, answers `buildx imagetools inspect` with a configuration
 # per image from the scratch directory, and answers the build daemon's `image inspect` with a
-# revision from the environment. jq is real, because reading the registry's answer is jq. Nothing
-# reaches a daemon or a registry.
+# revision, or the digest it pulled, from the environment. gh is a stub too: it records every call
+# and refuses an attestation for any reference named in STUB_UNATTESTED. jq is real, because reading
+# the registry's answer is jq. Nothing reaches a daemon, a registry or GitHub.
 set -uo pipefail
 
 tests_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -25,6 +26,8 @@ failed=0
 scratch=""
 
 registry="ghcr.example.net/someone"
+repository="someone/Homespool"
+digest="sha256:0000000000000000000000000000000000000000000000000000000000c0ffee"
 commit="0123456789abcdef0123456789abcdef01234567"
 other="fedcba9876543210fedcba9876543210fedcba98"
 names="homespool homespool-proxy homespool-go2rtc"
@@ -120,7 +123,17 @@ case "$1" in
         shift 3
         case "$1" in
             pull) [ -n "${STUB_PULL_FAILS:-}" ] && exit 1 ;;
-            image) printf '%s\n' "$STUB_PULLED_REVISION" ;;
+            # image inspect --format <format> <reference>
+            image)
+                case "$4" in
+                    *RepoDigests*)
+                        [ -n "${STUB_NO_DIGEST:-}" ] && exit 0
+                        name="${5##*/}"
+                        printf 'elsewhere.example.net/%s@sha256:bad\n%s@%s\n' "${name%:*}" "${5%:*}" "$STUB_DIGEST"
+                        ;;
+                    *) printf '%s\n' "$STUB_PULLED_REVISION" ;;
+                esac
+                ;;
         esac
         ;;
 esac
@@ -128,11 +141,27 @@ exit 0
 STUB
     chmod 755 "$scratch/bin/docker"
 
+    cat > "$scratch/bin/gh" <<'STUB'
+#!/bin/sh
+printf 'gh %s\n' "$*" >> "$STUB_LOG"
+# attestation verify oci://<reference> ...
+reference="${3#oci://}"
+for unattested in ${STUB_UNATTESTED:-}; do
+    if [ "$reference" = "$unattested" ]; then
+        echo "Error: failed to fetch attestations for subject" >&2
+        exit 1
+    fi
+done
+echo "Verification succeeded!"
+STUB
+    chmod 755 "$scratch/bin/gh"
+
     export PATH="$scratch/bin:$PATH"
     export STUB_LOG="$scratch/docker.log"
     export STUB_PUBLISHED="$scratch/published"
     export STUB_PULLED_REVISION="$commit"
-    unset STUB_PULL_FAILS
+    export STUB_DIGEST="$digest"
+    unset STUB_PULL_FAILS STUB_UNATTESTED STUB_NO_DIGEST
     : > "$STUB_LOG"
     for name in $names; do
         publish_index "$name" "$commit"
@@ -149,25 +178,28 @@ run() {
 # ---- check ----------------------------------------------------------------------------------------
 
 if test_case "check: a release whose three images carry the commit for arm64 passes"; then
-    run check "$registry" 0.1 "$commit"
+    run check "$registry" "$repository" 0.1 "$commit"
     assert_status "$status" 0 "the release is accepted"
     for name in $names; do
         assert_contains "$log" "buildx imagetools inspect --format {{json .Image}} $registry/$name:0.1" \
             "$name is read under the version's tag"
-        assert_contains "$output" "$registry/$name:0.1 is $commit, for linux/arm64" "and said to be the commit"
+        assert_contains "$output" "$registry/$name:0.1 is $commit, for linux/arm64, attested" \
+            "and said to be the commit, and attested"
+        assert_contains "$log" "gh attestation verify oci://$registry/$name:0.1 --repo $repository --signer-workflow $repository/.github/workflows/publish-images.yml --source-ref refs/tags/v0.1 --deny-self-hosted-runners" \
+            "its attestation is checked: the repository, its release workflow, the release's tag, a GitHub runner"
     done
     assert_not_contains "$log" "pull" "nothing is pulled"
 fi
 
 if test_case "check: a single arm64 manifest passes too"; then
     image_config arm64 "$commit" > "$scratch/published/homespool-proxy"
-    run check "$registry" 0.1 "$commit"
+    run check "$registry" "$repository" 0.1 "$commit"
     assert_status "$status" 0 "a single manifest for arm64 is accepted"
 fi
 
 if test_case "check: refuses an image published from another commit"; then
     publish_index homespool-go2rtc "$other"
-    run check "$registry" 0.1 "$commit"
+    run check "$registry" "$repository" 0.1 "$commit"
     assert_status "$status" 1 "another commit is refused"
     assert_contains "$output" "$registry/homespool-go2rtc:0.1 is revision '$other' in the registry, not $commit" \
         "and names the image and what it found"
@@ -176,7 +208,7 @@ fi
 if test_case "check: refuses when only another architecture's image carries the commit"; then
     printf '{"linux/amd64":%s,"linux/arm64":%s}\n' "$(image_config amd64 "$commit")" \
         "$(image_config arm64 "$other")" > "$scratch/published/homespool"
-    run check "$registry" 0.1 "$commit"
+    run check "$registry" "$repository" 0.1 "$commit"
     assert_status "$status" 1 "the arm64 image is the one compared"
     assert_contains "$output" "revision '$other'" "and its revision is the one reported"
 fi
@@ -184,31 +216,60 @@ fi
 if test_case "check: refuses an image without a label"; then
     printf '{"linux/arm64":{"architecture":"arm64","os":"linux","config":{}}}\n' \
         > "$scratch/published/homespool"
-    run check "$registry" 0.1 "$commit"
+    run check "$registry" "$repository" 0.1 "$commit"
     assert_status "$status" 1 "no revision is not the commit"
     assert_contains "$output" "is revision '' in the registry" "and says it found none"
 fi
 
 if test_case "check: refuses a release with no arm64 image"; then
     printf '{"linux/amd64":%s}\n' "$(image_config amd64 "$commit")" > "$scratch/published/homespool-proxy"
-    run check "$registry" 0.1 "$commit"
+    run check "$registry" "$repository" 0.1 "$commit"
     assert_status "$status" 1 "an index without arm64 is refused"
     assert_contains "$output" "$registry/homespool-proxy:0.1 has no linux/arm64 image" "and says why"
 fi
 
 if test_case "check: refuses a single manifest for another architecture"; then
     image_config amd64 "$commit" > "$scratch/published/homespool"
-    run check "$registry" 0.1 "$commit"
+    run check "$registry" "$repository" 0.1 "$commit"
     assert_status "$status" 1 "an amd64 manifest is refused"
     assert_contains "$output" "has no linux/arm64 image" "and says why"
 fi
 
 if test_case "check: refuses an image the registry does not serve"; then
     rm "$scratch/published/homespool-go2rtc"
-    run check "$registry" 0.1 "$commit"
+    run check "$registry" "$repository" 0.1 "$commit"
     assert_status "$status" 1 "an unreadable image is refused"
     assert_contains "$output" "could not read $registry/homespool-go2rtc:0.1" "and names it"
     assert_not_contains "$output" "is revision" "rather than going on to compare nothing"
+fi
+
+if test_case "check: refuses an image that is not attested, after reading its revision"; then
+    export STUB_UNATTESTED="$registry/homespool-proxy:0.1"
+    run check "$registry" "$repository" 0.1 "$commit"
+    assert_status "$status" 1 "an unattested image is refused"
+    assert_contains "$output" "$registry/homespool-proxy:0.1 is not attested by $repository's publish-images.yml for v0.1: Error: failed to fetch attestations" \
+        "and names the image, what it wanted, and gh's answer"
+    assert_not_contains "$output" "homespool-proxy:0.1 is $commit" "and does not call it the release"
+fi
+
+if test_case "check: refuses another commit before asking for an attestation"; then
+    publish_index homespool "$other"
+    run check "$registry" "$repository" 0.1 "$commit"
+    assert_status "$status" 1 "another commit is refused"
+    assert_not_contains "$log" "gh attestation verify oci://$registry/homespool:" "nothing is asked of GitHub for it"
+fi
+
+if test_case "check: refuses without gh, before reading the registry"; then
+    # A PATH of only what the script needs before it looks for gh, since a runner keeps gh in /usr/bin.
+    mkdir "$scratch/nogh"
+    for tool in bash jq; do ln -s "$(command -v "$tool")" "$scratch/nogh/$tool"; done
+    ln -s "$scratch/bin/docker" "$scratch/nogh/docker"
+    output="$(PATH="$scratch/nogh" "$script" check "$registry" "$repository" 0.1 "$commit" 2>&1)"
+    status=$?
+    log="$(cat "$STUB_LOG")"
+    assert_status "$status" 1 "no gh is refused"
+    assert_contains "$output" "needs gh, to check the images' attestations" "and says why"
+    assert_not_contains "$log" "imagetools" "before anything is asked of the registry"
 fi
 
 # ---- .env.example ---------------------------------------------------------------------------------
@@ -226,7 +287,7 @@ fi
 # ---- pull -----------------------------------------------------------------------------------------
 
 if test_case "pull: each image is pulled for arm64 through the build daemon, then tagged latest"; then
-    run pull homespool-dind "$registry" 0.1 "$commit"
+    run pull homespool-dind "$registry" "$repository" 0.1 "$commit"
     assert_status "$status" 0 "the pull succeeds"
     for name in $names; do
         assert_before "exec homespool-dind docker pull --quiet --platform linux/arm64 $registry/$name:0.1" \
@@ -237,9 +298,38 @@ if test_case "pull: each image is pulled for arm64 through the build daemon, the
     assert_not_contains "$log" "save" "or saved to one"
 fi
 
+if test_case "pull: the digest the store pulled is the one checked, before it is tagged latest"; then
+    run pull homespool-dind "$registry" "$repository" 0.1 "$commit"
+    assert_status "$status" 0 "the pull succeeds"
+    for name in $names; do
+        assert_before "gh attestation verify oci://$registry/$name@$digest --repo $repository --signer-workflow $repository/.github/workflows/publish-images.yml --source-ref refs/tags/v0.1 --deny-self-hosted-runners" \
+            "exec homespool-dind docker tag $registry/$name:0.1 $registry/$name:latest" "$STUB_LOG" \
+            "$name's pulled digest from this registry is checked, then tagged latest"
+    done
+    assert_not_contains "$log" "elsewhere.example.net" "a digest from another registry is not the one checked"
+fi
+
+if test_case "pull: refuses a pulled digest that is not attested, before tagging it"; then
+    export STUB_UNATTESTED="$registry/homespool-go2rtc@$digest"
+    run pull homespool-dind "$registry" "$repository" 0.1 "$commit"
+    assert_status "$status" 1 "an unattested digest is refused"
+    assert_contains "$output" "$registry/homespool-go2rtc@$digest is not attested by $repository's publish-images.yml for v0.1" \
+        "and names the digest"
+    assert_not_contains "$log" "docker tag $registry/homespool-go2rtc:0.1" "it is not tagged latest"
+fi
+
+if test_case "pull: refuses an image the store recorded no digest for"; then
+    export STUB_NO_DIGEST=1
+    run pull homespool-dind "$registry" "$repository" 0.1 "$commit"
+    assert_status "$status" 1 "no digest is refused"
+    assert_contains "$output" "$registry/homespool:0.1 has no digest from $registry in the card's store" "and says so"
+    assert_not_contains "$log" "docker tag" "nothing is tagged latest"
+    assert_not_contains "$log" "gh attestation" "and nothing is checked in its place"
+fi
+
 if test_case "pull: refuses an image that pulled as another revision, before tagging it"; then
     export STUB_PULLED_REVISION="$other"
-    run pull homespool-dind "$registry" 0.1 "$commit"
+    run pull homespool-dind "$registry" "$repository" 0.1 "$commit"
     assert_status "$status" 1 "another revision is refused"
     assert_contains "$output" "$registry/homespool:0.1 pulled as revision '$other', not $commit" "and says so"
     assert_not_contains "$log" "docker tag" "nothing is tagged latest"
@@ -247,7 +337,7 @@ fi
 
 if test_case "pull: a failed pull fails it"; then
     export STUB_PULL_FAILS=1
-    run pull homespool-dind "$registry" 0.1 "$commit"
+    run pull homespool-dind "$registry" "$repository" 0.1 "$commit"
     assert_status "$status" 1 "the failure stops it"
     assert_contains "$output" "could not pull $registry/homespool:0.1 into the card's store" "and names the image"
     assert_not_contains "$log" "docker tag" "nothing is tagged latest"
@@ -256,8 +346,12 @@ fi
 if test_case "refuses an unknown mode or the wrong arguments"; then
     run frobnicate
     assert_status "$status" 2 "an unknown mode is a usage error"
-    run check "$registry" 0.1
+    run check "$registry" "$repository" 0.1
     assert_status "$status" 2 "a missing argument is a usage error"
+    run check "$registry" 0.1 "$commit"
+    assert_status "$status" 2 "as is the old form, without the repository"
+    run pull homespool-dind "$registry" 0.1 "$commit"
+    assert_status "$status" 2 "for pull too"
     assert_not_contains "$log" "imagetools" "and nothing is asked of the registry"
 fi
 
@@ -269,7 +363,12 @@ if test_case "wiring: pi/build.sh checks, ships and pulls a release, builds anyt
         "a card's registry is GHCR's"
     assert_contains "$(cat "$build")" 'HOMESPOOL_VERSION="$("$repo_root/tools/release-version.sh")"' \
         "a release is what tools/release-version.sh says"
-    assert_before '"$pi_dir/release-images.sh" check "$card_registry" "$HOMESPOOL_VERSION" "$release_commit"' \
+    assert_contains "$(cat "$build")" 'card_repository="henrikottesorensen/Homespool"' \
+        "the attestations are wanted from the repository that publishes them"
+    assert_equals "$(sed -n 's/^card_registry="ghcr.io\/\(.*\)"$/\1/p' "$build")" \
+        "$(sed -n 's/^card_repository="\([^/]*\)\/.*"$/\1/p' "$build" | tr '[:upper:]' '[:lower:]')" \
+        "and it is the owner the registry is named for"
+    assert_before '"$pi_dir/release-images.sh" check "$card_registry" "$card_repository" "$HOMESPOOL_VERSION" \' \
         'run_imagegen -f' "$build" "the published images are checked before the root filesystem is built"
     # Step 1's branch: from its if to its fi, the check before the else, the build after it.
     awk '/^if \[ -n "\$HOMESPOOL_VERSION" \]; then$/ { on = 1 } on { print } on && /^fi$/ { exit }' \
@@ -284,6 +383,8 @@ if test_case "wiring: pi/build.sh checks, ships and pulls a release, builds anyt
     assert_contains "$(cat "$build")" 'docker save "$card_registry/homespool:latest" "$card_registry/homespool-proxy:latest"' \
         "and a card built here saves the images under those names"
     assert_not_contains "$(cat "$build")" '.env" 2>/dev/null' "the build's .env is not read for a card's names"
+    assert_contains "$(cat "$build")" '        "$card_registry" "$card_repository" "$HOMESPOOL_VERSION" "$release_commit"' \
+        "the pull is told the repository too"
     assert_before 'docker run -d --name homespool-dind' '"$pi_dir/release-images.sh" pull homespool-dind' \
         "$build" "the images are pulled by the card's build daemon"
     assert_before '"$pi_dir/release-images.sh" pull homespool-dind' 'docker stop homespool-dind' \

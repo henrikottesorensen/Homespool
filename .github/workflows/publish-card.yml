@@ -9,6 +9,17 @@
 # On an arm64 runner for the reason pi/build.sh refuses an x86 host: the card is arm64 throughout, and
 # would otherwise be built under emulation.
 #
+# The card carries a release's images only once each is attested by publish-images.yml from the
+# release's tag (pi/release-images.sh), and the zip is attested in turn, by the second job:
+#
+#   gh attestation verify homespool-<version>-rpi-arm64.zip --repo <owner>/Homespool \
+#       --signer-workflow <owner>/Homespool/.github/workflows/publish-card.yml
+#
+# A job of its own, because signing needs id-token, and the build runs a floating docker:dind and a
+# Debian builder --privileged: the identity that signs is never in a job that runs them. The build
+# job passes on the zip's digest, which is what is attested; GitHub records the same digest for the
+# release asset, so a download is checked against either.
+#
 # Zipped because the card is larger than the 2 GiB a release asset may be. The zip holds the .img to
 # flash; zstd, which pi/build.sh also writes, is kept out of the release because Raspberry Pi Imager's
 # custom-image path writes a .zst as it is rather than decompressing it.
@@ -41,10 +52,15 @@ jobs:
   card:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
+    # attestations to read the images' attestations, which pi/build.sh checks through gh.
     permissions:
       contents: write
+      attestations: read
     env:
       TAG: ${{ inputs.tag }}
+    outputs:
+      name: ${{ steps.zip.outputs.name }}
+      digest: ${{ steps.zip.outputs.digest }}
 
     steps:
       # The tag's commit, so tools/release-version.sh names the release and pi/build.sh takes its
@@ -72,7 +88,11 @@ jobs:
       - name: Free disk space
         run: df -h /
 
+      # gh, which pi/release-images.sh checks the images' attestations with, reads them through
+      # GitHub's API and wants a token for it.
       - name: Build the card
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: pi/build.sh
 
       - name: Free disk space after the build
@@ -82,15 +102,39 @@ jobs:
       # zip is installed when absent: the arm64 runner image is not the x86 one, and its package list
       # is not promised.
       - name: Zip the card
+        id: zip
         run: |
           if ! command -v zip >/dev/null; then
             sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends zip
           fi
-          zip -9 -j "$RUNNER_TEMP/homespool-$VERSION-rpi-arm64.zip" pi/work/out/homespool-rpi-arm64.img
-          ls -l "$RUNNER_TEMP/homespool-$VERSION-rpi-arm64.zip"
+          name="homespool-$VERSION-rpi-arm64.zip"
+          zip -9 -j "$RUNNER_TEMP/$name" pi/work/out/homespool-rpi-arm64.img
+          ls -l "$RUNNER_TEMP/$name"
+          digest="sha256:$(sha256sum "$RUNNER_TEMP/$name" | cut -d ' ' -f 1)"
+          echo "$digest  $name"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
       # --clobber, so a card built again for the same release replaces the first.
       - name: Attach it to the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" "$RUNNER_TEMP/homespool-$VERSION-rpi-arm64.zip" --clobber --repo "$GITHUB_REPOSITORY"
+
+  # The zip's attestation, from its digest alone: nothing is checked out, built or run here, so this is
+  # the one job holding id-token. After the upload, so a failed attestation leaves the card attached
+  # and "Re-run failed jobs" runs this job alone, with the digest the build job recorded.
+  attest:
+    needs: card
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+
+    steps:
+      # Pinned to a commit for the reason build-and-test.yml gives.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ needs.card.outputs.name }}
+          subject-digest: ${{ needs.card.outputs.digest }}

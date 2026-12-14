@@ -393,9 +393,9 @@ jobs:
         run: ./tests/publish-images.test.sh
 
       # What a card built from a release accepts as its published images - the commit, for arm64,
-      # under the version - that they are pulled into the card's store rather than loaded, so the
-      # card's update check can tell them for the published ones, and the .env.example it ships.
-      # docker is a stub; jq is real.
+      # under the version, attested by the release workflow - that they are pulled into the card's
+      # store rather than loaded, so the card's update check can tell them for the published ones, and
+      # the .env.example it ships. docker and gh are stubs; jq is real.
       - name: Test the Pi card's release images
         run: ./tests/pi-release-images.test.sh
 

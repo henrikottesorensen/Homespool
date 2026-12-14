@@ -145,6 +145,11 @@ fi
 # else to follow.
 card_registry="ghcr.io/henrikottesorensen"
 
+# The repository whose release workflow published them, which is whose attestation a release's
+# images must carry: named here rather than read from the images' own labels, which whoever pushed an
+# image wrote. A card built from a release therefore needs gh signed in to GitHub.
+card_repository="henrikottesorensen/Homespool"
+
 # The version only when HEAD carries a v-tag and the tree is clean, so a card built from a release
 # carries exactly what the release published, and anything else is built from what is checked out.
 HOMESPOOL_VERSION="$("$repo_root/tools/release-version.sh")"
@@ -154,7 +159,8 @@ if [ -n "$HOMESPOOL_VERSION" ]; then
     # The revision label the publish stamped, from the same tool, so the comparison is exact.
     release_commit="$("$repo_root/tools/gitref.sh")"
     echo "==> Release $HOMESPOOL_VERSION: checking its published images"
-    "$pi_dir/release-images.sh" check "$card_registry" "$HOMESPOOL_VERSION" "$release_commit"
+    "$pi_dir/release-images.sh" check "$card_registry" "$card_repository" "$HOMESPOOL_VERSION" \
+        "$release_commit"
 else
     echo "==> Building the Homespool container images for arm64"
     # Stamp the commit into the images. It matters more on a card than anywhere else: this artefact
@@ -418,7 +424,7 @@ fi
 # digest for an image, and the card's update check knows its images are the published ones by it.
 if [ -n "$HOMESPOOL_VERSION" ]; then
     "$pi_dir/release-images.sh" pull homespool-dind \
-        "$card_registry" "$HOMESPOOL_VERSION" "$release_commit"
+        "$card_registry" "$card_repository" "$HOMESPOOL_VERSION" "$release_commit"
 else
     docker exec homespool-dind docker load -i /images/homespool-images.tar.gz
 fi

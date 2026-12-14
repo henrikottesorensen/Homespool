@@ -47,6 +47,11 @@
 # reads the index from the registry instead, and wants every architecture in it at this commit. The
 # digests it prints are what a scan of the published images starts from.
 #
+# With PUBLISHED_DIGESTS naming a file, each tag read back also appends a line to it, as shasum
+# writes one - the digest's hex, two spaces, the repository - which is the subject list
+# publish-images.yml attests. Only what was read back is written, so a tag that fails its check
+# never reaches the attestation.
+#
 # Built through ./build.sh, so every stamp a local build carries - commit, base digests, the daily
 # apt refresh, the version - is in what is published. Needs the registry's login already in Docker,
 # docker buildx, and jq to read which release latest holds.
@@ -183,7 +188,14 @@ read_back() {
 
     digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$reference" |
         grep -F "$repository@" | head -n 1)"
-    echo "==> $reference  ${digest#"$repository"@}"
+    digest="${digest#"$repository"@}"
+    echo "==> $reference  $digest"
+    record_digest "$repository" "$digest"
+}
+
+# Appends one tag's digest to PUBLISHED_DIGESTS, when it names a file.
+record_digest() {
+    [ -z "${PUBLISHED_DIGESTS:-}" ] || printf '%s  %s\n' "${2#sha256:}" "$1" >> "$PUBLISHED_DIGESTS"
 }
 
 # Whether latest may move to this build in repository $1: it may unless the image latest holds there
@@ -309,6 +321,7 @@ read_back_index() {
     # {{.Manifest with its human-readable summary instead, and Debian and Ubuntu still ship one.
     digest="$(docker buildx imagetools inspect --format '{{print .Manifest.Digest}}' "$reference")"
     echo "==> $reference (${architectures[*]})  $digest"
+    record_digest "${reference%:*}" "$digest"
 }
 
 case "$mode" in

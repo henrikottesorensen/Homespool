@@ -1,15 +1,19 @@
 {
-  "name": "homespool-host-lint",
+  "name": "homespool-host",
   "private": true,
-  "description": "Lint tooling for wwwroot/js. Run by the build - see the ESLint targets in Homespool.Host.csproj. Nothing here is served.",
+  "description": "The client libraries the site serves, and the lint tooling for wwwroot/js. Installed by the build, which copies the served files into wwwroot/lib - see Homespool.Host.csproj.",
   "license": "UNLICENSED",
   "engines": {
     "node": "^20.19.0 || ^22.13.0 || >=24"
   },
+  "dependencies": {
+    "aspnet-client-validation": "0.11.1",
+    "bootstrap": "5.3.8"
+  },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@stylistic/eslint-plugin": "5.10.0",
-    "eslint": "10.10.0",
+    "eslint": "10.17.0",
     "globals": "17.12.0"
   }
 }

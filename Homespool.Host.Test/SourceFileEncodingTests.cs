@@ -40,7 +40,7 @@ public class SourceFileEncodingTests
 {
     /// <summary>
     /// Directories holding files this repository does not own or does not hand-write. <c>lib</c> is
-    /// LibMan's vendored client assets, and the last four are gitignored working directories that a
+    /// the vendored client assets the Host's build copies from npm, and the last four are gitignored working directories that a
     /// filesystem walk would otherwise wander into.
     /// </summary>
     private static readonly HashSet<string> SkippedDirectories = new(StringComparer.OrdinalIgnoreCase)

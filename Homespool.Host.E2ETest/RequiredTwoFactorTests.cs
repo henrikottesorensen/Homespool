@@ -166,9 +166,9 @@ public sealed partial class RequiredTwoFactorTests : IAsyncLifetime
                                             .Where(url => url.StartsWith('/') && !url.StartsWith("//", StringComparison.Ordinal))
                                             .Distinct(StringComparer.Ordinal)];
 
-        // What an anonymous visitor is served is what exists in this checkout: wwwroot/lib is libman's
-        // output and is not there until it has been restored, so a file the page names that nobody is
-        // served is not a file the hold withheld.
+        // What an anonymous visitor is served is what exists in this checkout: wwwroot/lib is the Host
+        // build's output and is not there until that build has copied it, so a file the page names that
+        // nobody is served is not a file the hold withheld.
         using HttpClient anonymous = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
         List<string> served = [];

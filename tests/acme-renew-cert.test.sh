@@ -452,6 +452,14 @@ if test_case "a glob does not become the names of the files beside the compose f
     assert_contains "$out" "not a usable hostname" "the glob itself is refused, unexpanded"
 fi
 
+if test_case "a backslash in a name is refused, not read as an escape"; then
+    # dash's echo reads \0056 as a dot, so a trim through it would ask an authority for evil.com.
+    renew 'evil\0056com'
+    assert_not_contains "$(asked)" "LEGO_DOMAINS=evil.com" "the escape does not become another name"
+    assert_contains "$out" 'refusing evil\0056com' "the name is refused as written"
+    assert_status "$status" 1 "and the unit fails"
+fi
+
 if test_case "a stray space around a semicolon is trimmed rather than refused"; then
     renew " homespool.example.com ; other.example.com "
     assert_status "$status" 0 "a typo in spacing is not a failure"

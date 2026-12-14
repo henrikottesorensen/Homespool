@@ -63,9 +63,13 @@ fi
 
 written=0
 
+# No pathname expansion across the split, or a glob becomes file names before the backstop below can
+# refuse it - see 25. Off for the split alone: the cleanup above is a glob, and means to be.
 OLD_IFS="$IFS"
 IFS=';'
+set -f
 set -- $NAMES
+set +f
 IFS="$OLD_IFS"
 
 for host in "$@"; do
@@ -74,7 +78,8 @@ for host in "$@"; do
     # variable, and it becomes a file path and a server_name here.
     case "$host" in
         *[!A-Za-z0-9.-]* | .* | '')
-            echo "$0: refusing $host - not a usable hostname" >&2
+            # printf: dash's echo would print a backslash in the name as some other name.
+            printf '%s: refusing %s - not a usable hostname\n' "$0" "$host" >&2
             continue
             ;;
     esac

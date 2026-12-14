@@ -139,6 +139,27 @@ if test_case "a name with no certificate at all is skipped, whatever HSTS says";
     assert_contains "$out" "no certificate for nowhere.lan" "and said so"
 fi
 
+if test_case "a glob in the name list is refused, not expanded into file names"; then
+    # The backstop's own case: a list that did not come through 16-user-server-names.envsh. Run from
+    # a directory holding a file named like a host that has a certificate, so an expansion would
+    # write a block for it.
+    mkdir "$scratch/cwd"
+    : > "$scratch/cwd/glob.lan"
+    self_signed glob.lan
+    out="$(cd "$scratch/cwd" && generate "*")"
+    [ -f "$scratch/conf.d/homespool-user-glob.lan.conf" ] && fail "the glob became a server block for a file name" || passed=$((passed + 1))
+    assert_contains "$out" "refusing * - not a usable hostname" "the glob is refused as written"
+fi
+
+if test_case "a block for a name no longer listed is removed"; then
+    # The cleanup is a glob, and has to stay one while the split beside it is not.
+    self_signed homespool.lan
+    printf 'stale\n' > "$scratch/conf.d/homespool-user-gone.lan.conf"
+    generate "homespool.lan" >/dev/null
+    [ -f "$scratch/conf.d/homespool-user-gone.lan.conf" ] && fail "a dropped name kept its block" || passed=$((passed + 1))
+    assert_contains "$(block homespool.lan)" "server_name homespool.lan;" "and the listed name is written"
+fi
+
 echo
 if [ "$failed" -eq 0 ]; then
     echo "$passed assertions passed."

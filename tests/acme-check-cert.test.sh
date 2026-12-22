@@ -160,6 +160,14 @@ if test_case "a missing certificate is critical"; then
     assert_contains "$out" "no readable certificate" "and says so"
 fi
 
+if test_case "a backslash in a name is critical, not read as an escape"; then
+    # The report answers for evil.com, which is what dash's echo would turn the name into - so a
+    # trim through echo would pass a name nobody wrote and call it fine.
+    check 'evil\0056com' "evil.com $far"
+    assert_status "$status" 2 "refused"
+    assert_contains "$out" 'evil\0056com is not a usable hostname' "and named as written"
+fi
+
 echo
 if [ "$failed" -eq 0 ]; then
     echo "$passed assertions passed."

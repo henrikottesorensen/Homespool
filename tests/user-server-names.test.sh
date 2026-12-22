@@ -135,6 +135,42 @@ if test_case "an empty USER_HOSTS falls back to localhost"; then
     assert_eq "localhost" "$(tls_names '')"
 fi
 
+# Sourced from inside DIR, which is what decides what a glob would expand to. The entrypoint runs
+# from /, where it would be the root directory's entries.
+tls_names_in() {
+    (cd "$1" && USER_HOSTS="$2" "$posix_sh" -c ". \"\$0\" 2>/dev/null; printf '%s' \"\$USER_TLS_NAMES\"" "$script")
+}
+
+if test_case "a glob is refused, not expanded into the names of the files beside it"; then
+    # Files named like hosts, so that an expansion would produce names the charset test accepts -
+    # which is what made this a way past it rather than one more refused entry.
+    globdir="$(mktemp -d "${TMPDIR:-/tmp}/user-server-names.XXXXXX")"
+    : > "$globdir/glob.lan"
+    : > "$globdir/other.lan"
+    assert_eq "localhost" "$(tls_names_in "$globdir" '*')" "a bare * must not become the directory listing"
+    assert_eq "home.lan;localhost" "$(tls_names_in "$globdir" 'home.lan;*.lan')" "nor a pattern beside a real name"
+    assert_contains "$(cd "$globdir" && complaints '*')" "refusing * from USER_HOSTS" "the glob is refused as written"
+    rm -rf "$globdir"
+fi
+
+if test_case "the shell that sources the script still expands globs afterwards"; then
+    # The flag is set inside the command substitution. Set in the sourcing shell instead, it would
+    # reach every hook the entrypoint runs after this one.
+    flags="$(USER_HOSTS='home.lan' "$posix_sh" -c ". \"\$0\" 2>/dev/null; printf '%s' \"\$-\"" "$script")"
+    case "$flags" in
+        *f*) fail "the entrypoint's shell was left with pathname expansion off" "no f in \$-" "$flags" ;;
+        *) passed=$((passed + 1)) ;;
+    esac
+fi
+
+if test_case "a backslash is refused, not read as an escape"; then
+    # dash's echo would turn the first into evil.com and the second into x - names the operator
+    # never wrote, each passing the charset test.
+    assert_eq "localhost" "$(tls_names 'evil\0056com')" "an octal escape must not become a dot"
+    assert_eq "ok.lan;localhost" "$(tls_names 'x\cy;ok.lan')" "and \\c must not truncate a name"
+    assert_contains "$(complaints 'evil\0056com')" 'refusing evil\0056com' "the name is refused as written"
+fi
+
 echo
 echo "shell:  $posix_sh"
 echo "passed: $passed  failed: $failed"

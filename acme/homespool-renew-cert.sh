@@ -121,19 +121,23 @@ IFS="$OLD_IFS"
 # and the expiry check apply, which is what makes it the same answer everywhere rather than a fifth
 # opinion.
 #
-# A stray space around a semicolon is a typo, not a name, so it is trimmed rather than refused.
+# A stray space around a semicolon is a typo, not a name, so it is trimmed rather than refused. The
+# trim prints with printf, not echo: this runs under dash, whose echo reads backslash escapes, so
+# `evil\0056com` would come out as `evil.com` - a name nobody wrote, asked of an authority, where
+# the backslash should have been refused. The refusal prints with printf for the same reason, or it
+# would name the rewritten host rather than the one in .env.
 #
 # Refused rather than fatal, for the reason the per-name failure below gives: one unusable name
 # should not stop a second name from renewing. The unit still fails at the end, so the timer says so.
 checked=''
 
 for host in "$@"; do
-    host="$(echo "$host" | tr -d '[:space:]')"
+    host="$(printf '%s' "$host" | tr -d '[:space:]')"
     [ -n "$host" ] || continue
 
     case "$host" in
         *[!A-Za-z0-9.-]* | .*)
-            echo "refusing $host from ACME_HOSTS - not a usable hostname" >&2
+            printf 'refusing %s from ACME_HOSTS - not a usable hostname\n' "$host" >&2
             failed=1
             continue
             ;;

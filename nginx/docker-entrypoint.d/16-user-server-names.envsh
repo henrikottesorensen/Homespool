@@ -40,6 +40,14 @@
 export USER_TLS_NAMES="$(
     IFS=';'
 
+    # No pathname expansion, because the split below is an unquoted expansion and globbing applies
+    # to what it produces. The entrypoint runs from /, so `USER_HOSTS=*` would otherwise arrive as a
+    # listing of the root directory - bin, etc, docker-entrypoint.sh - and every one of those passes
+    # the charset test and gets a certificate and a server block. Set in here, inside the command
+    # substitution, for the same reason IFS is: this file is sourced, and the flag must not reach the
+    # hooks that run after it.
+    set -f
+
     # Appended into the variable rather than onto the `for` word: field splitting applies only to
     # what an unquoted expansion produced, so a literal spliced onto the word would stay glued to
     # the last name instead of becoming another entry - and it would skip the duplicate check,
@@ -53,7 +61,11 @@ export USER_TLS_NAMES="$(
         # A stray space around a semicolon is a typo, not a name. Trimmed rather than refused,
         # because refusing means no certificate and therefore no listener - a punishing answer to
         # a space.
-        host="$(echo "$host" | tr -d '[:space:]')"
+        #
+        # printf, not echo: dash's echo reads backslash escapes and a leading -n, so it would turn
+        # `evil\0056com` into `evil.com` and `x\cy` into `x` - a name the operator did not write,
+        # passing the test below, where the backslash should have been refused.
+        host="$(printf '%s' "$host" | tr -d '[:space:]')"
         [ -n "$host" ] || continue
 
         # Letters, digits, dots and hyphens, and not a leading dot - the same test 25 and 26 apply,
@@ -62,7 +74,8 @@ export USER_TLS_NAMES="$(
         # this check moved here.
         case "$host" in
             *[!A-Za-z0-9.-]* | .*)
-                echo "16-user-server-names.envsh: refusing $host from USER_HOSTS - not a usable hostname" >&2
+                # printf for the reason given at the trim: echo would print a rewritten name here.
+                printf '16-user-server-names.envsh: refusing %s from USER_HOSTS - not a usable hostname\n' "$host" >&2
                 continue
                 ;;
         esac

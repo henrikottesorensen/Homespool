@@ -132,6 +132,45 @@ public sealed class CredentialChangeLimitTests : IDisposable
         again.Should().BeTrue();
     }
 
+    /// <summary>
+    /// The password waits on its own row: somebody adding and removing passkeys in the session must not
+    /// be able to hold the owner off changing it.
+    /// </summary>
+    [Fact]
+    public async Task ThePasswordIsNotHeldOffByTheOtherChanges()
+    {
+        // Arrange
+        await using LocalSchemeRig rig = await LocalSchemeRig.CreateAsync(_databasePath);
+        HSUser user = await rig.AddUserAsync("owner@example.com");
+        CredentialChangeLimit limit = NewLimit(rig);
+        await limit.TryStartAsync(user.Id, CancellationToken.None);
+
+        // Act
+        bool first = await limit.TryStartPasswordAsync(user.Id, CancellationToken.None);
+        bool second = await limit.TryStartPasswordAsync(user.Id, CancellationToken.None);
+
+        // Assert
+        (first, second).Should().Be((true, false));
+    }
+
+    [Fact]
+    public async Task ReturningThePasswordsCooldownLeavesTheOtherChangesWaiting()
+    {
+        // Arrange
+        await using LocalSchemeRig rig = await LocalSchemeRig.CreateAsync(_databasePath);
+        HSUser user = await rig.AddUserAsync("owner@example.com");
+        CredentialChangeLimit limit = NewLimit(rig);
+        await limit.TryStartAsync(user.Id, CancellationToken.None);
+        await limit.TryStartPasswordAsync(user.Id, CancellationToken.None);
+
+        // Act
+        await limit.ReturnPasswordAsync(user.Id, CancellationToken.None);
+
+        // Assert
+        (await limit.TryStartPasswordAsync(user.Id, CancellationToken.None)).Should().BeTrue();
+        (await limit.HasRoomAsync(user.Id, CancellationToken.None)).Should().BeFalse();
+    }
+
     private CredentialChangeLimit NewLimit(LocalSchemeRig rig)
     {
         return new CredentialChangeLimit(Attempts(rig), _time, _logger);

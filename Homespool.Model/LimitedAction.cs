@@ -131,4 +131,15 @@ public enum LimitedAction
     /// double the allowance. The administrator's passkey revoke does not use it.
     /// </remarks>
     ChangeSignIn = 10,
+
+    /// <summary>
+    /// The signed-in account's password changed on <c>Manage/ChangePassword</c>. Held to a fixed cooldown
+    /// after each change rather than counted.
+    /// </summary>
+    /// <remarks>
+    /// Mails the owner as the changes under <see cref="ChangeSignIn"/> do, and is bounded for the same
+    /// reason. Its own member because those are changes somebody else in the session could keep making,
+    /// and sharing their row would let them hold the owner off changing the password.
+    /// </remarks>
+    ChangePassword = 11,
 }

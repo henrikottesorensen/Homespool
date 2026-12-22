@@ -97,6 +97,17 @@ public sealed class RecentProof
     }
 
     /// <summary>
+    /// As <see cref="IsProved"/>, and only for a proof earned by <paramref name="method"/>. For an act
+    /// that one credential opens and the others do not.
+    /// </summary>
+    public bool IsProvedBy(HttpContext context, long userId, string method)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(method);
+
+        return string.Equals(Read(context, userId, maxAge: null), method, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// As <see cref="IsProved"/>, and when the proof is live, starts its window again from now. For the
     /// gate in front of a declared handler, which is the one request the window is measured from.
     /// </summary>

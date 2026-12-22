@@ -67,6 +67,9 @@ public class ReauthenticateModel : PageModel
     /// <summary>The authenticator setup page, which a person held by the two-factor requirement is sent to.</summary>
     public const string EnrolmentPage = "/Account/Manage/EnableAuthenticator";
 
+    /// <summary>The page that takes a passkey in place of the current password, and no other proof.</summary>
+    public const string ChangePasswordPage = "/Account/Manage/ChangePassword";
+
     private readonly UserManager<HSUser> _users;
     private readonly RecentProof _proof;
     private readonly LocalSignInRules _rules;
@@ -127,6 +130,18 @@ public class ReauthenticateModel : PageModel
     /// </remarks>
     public bool BeforeEnrolment { get; private set; }
 
+    /// <summary>
+    /// Whether the person is here to replace a password they cannot give, so only a passkey is offered.
+    /// </summary>
+    /// <remarks>
+    /// <b>The one destination that is particular about the proof.</b> The password page takes a
+    /// passkey in place of the current password and nothing else, so offering the password here would
+    /// ask for the thing they have forgotten, and a proof earned another way would send them back to a
+    /// page that does not accept it. False for an account with no passkey to offer, which is shown what
+    /// it has.
+    /// </remarks>
+    public bool PasskeyOnly { get; private set; }
+
     /// <summary>The identity providers this account signs in through.</summary>
     public IReadOnlyList<AuthenticationScheme> Providers { get; private set; } = [];
 
@@ -146,15 +161,16 @@ public class ReauthenticateModel : PageModel
             return NotFound();
         }
 
-        // Already proved recently - a bookmark or a back button rather than a request to prove again.
-        if (_proof.IsProved(HttpContext, user.Id))
-        {
-            return Redirect(Destination());
-        }
-
         await LoadAsync(user);
 
-        return Page();
+        // Already proved recently - a bookmark or a back button rather than a request to prove again.
+        // Where only a passkey counts, a proof earned another way is not the one being asked for, and
+        // following it would go round in a circle.
+        bool proved = PasskeyOnly ?
+            _proof.IsProvedBy(HttpContext, user.Id, PasskeyAuthenticationHandler.AuthenticationMethod) :
+            _proof.IsProved(HttpContext, user.Id);
+
+        return proved ? Redirect(Destination()) : Page();
     }
 
     /// <summary>The password, for an account that has one.</summary>
@@ -299,6 +315,14 @@ public class ReauthenticateModel : PageModel
             Url.Page("/Account/Manage/Index") ?? "/";
     }
 
+    /// <summary>Whether the proof will return to <paramref name="page"/>, by path alone.</summary>
+    private bool IsHeadedTo(string page)
+    {
+        return ReturnUrl is not null &&
+               Url.IsLocalUrl(ReturnUrl) &&
+               new PathString(ReturnUrl.Split('?')[0]).StartsWithSegments(page, StringComparison.OrdinalIgnoreCase);
+    }
+
     private IActionResult Proved(HSUser user, string method)
     {
         _proof.Grant(HttpContext, user.Id, method);
@@ -318,11 +342,10 @@ public class ReauthenticateModel : PageModel
 
     private async Task LoadAsync(HSUser user)
     {
-        BeforeEnrolment = ReturnUrl is not null &&
-                          Url.IsLocalUrl(ReturnUrl) &&
-                          new PathString(ReturnUrl.Split('?')[0]).StartsWithSegments(EnrolmentPage, StringComparison.OrdinalIgnoreCase);
+        BeforeEnrolment = IsHeadedTo(EnrolmentPage);
         UsesPassword = await _stepUp.UsesPasswordAsync(user);
         PasskeysAvailable = Scheme.Covers(Request.Host) && (await _users.GetPasskeysAsync(user)).Count > 0;
+        PasskeyOnly = PasskeysAvailable && IsHeadedTo(ChangePasswordPage);
 
         IList<UserLoginInfo> logins = await _users.GetLoginsAsync(user);
 

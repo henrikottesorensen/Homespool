@@ -953,6 +953,12 @@
   <data name="Manage_NoLocalPassword" xml:space="preserve">
     <value>Du logger ind med en ekstern udbyder, så denne konto har ingen adgangskode her at ændre. Administrér din adgangskode dér, hvor du logger ind.</value>
   </data>
+  <data name="Manage_ForgotCurrentPassword" xml:space="preserve">
+    <value>Har du glemt den? Bekræft med en adgangsnøgle i stedet</value>
+  </data>
+  <data name="Manage_PasskeyInsteadOfPassword" xml:space="preserve">
+    <value>Du har bekræftet med en adgangsnøgle, så din nuværende adgangskode er ikke nødvendig.</value>
+  </data>
   <data name="Manage_UpdatePassword" xml:space="preserve">
     <value>Opdatér adgangskode</value>
   </data>
@@ -3021,6 +3027,9 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
   <data name="Reauthenticate_NoPassword" xml:space="preserve">
     <value>Denne konto har ingen adgangskode. Bekræft med en adgangsnøgle eller med den udbyder, du logger ind igennem.</value>
   </data>
+  <data name="Reauthenticate_PasskeyOnly" xml:space="preserve">
+    <value>Bekræft med en adgangsnøgle for at vælge en ny adgangskode uden at indtaste din nuværende.</value>
+  </data>
   <data name="Reauthenticate_BeforeEnrolment" xml:space="preserve">
     <value>Opsætning af en tofaktorapp viser din godkendelsesnøgle, så du bliver spurgt igen, selvom du lige har logget ind.</value>
   </data>
@@ -3128,6 +3137,12 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
   </data>
   <data name="Email_ApiTokenIssuedBody" xml:space="preserve">
     <value>Der er netop udstedt et nyt API-token til din Homespool-konto. Det lader et script handle som dig uden at logge ind, og det gælder, indtil det tilbagekaldes, også selv om du skifter adgangskode. Hvis det ikke var dig, så tilbagekald det under Administrer / API-tokens og kontakt Homespool administratoren med det samme.</value>
+  </data>
+  <data name="Email_PasswordChangedSubject" xml:space="preserve">
+    <value>Adgangskoden til din Homespool-konto er blevet ændret</value>
+  </data>
+  <data name="Email_PasswordChangedBody" xml:space="preserve">
+    <value>Adgangskoden til din Homespool-konto er netop blevet ændret, og den gamle virker ikke længere. Hvis det ikke var dig, så vælg en ny med "Har du glemt din adgangskode?" på loginsiden, og kontakt Homespool administratoren med det samme.</value>
   </data>
   <data name="Push_CredentialChangeBody" xml:space="preserve">
     <value>Hvis det ikke var dig, så kontakt Homespool administratoren med det samme.</value>

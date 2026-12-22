@@ -298,7 +298,7 @@ listener; see `LEGACY_PRINTER_PORT` in [.env.example](.env.example) for what tha
 
 ## Building from source
 
-Development needs the .NET 10 SDK (10.0.302 or newer; see `global.json`):
+Development needs the .NET 10 SDK (10.0.402 or newer; see `global.json`):
 
 ```bash
 dotnet build Homespool.slnx

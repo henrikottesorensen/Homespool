@@ -46,7 +46,7 @@ jobs:
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          # `global.json` sets a floor - 10.0.302, rolling forward to the newest feature band a
+          # `global.json` sets a floor - 10.0.402, rolling forward to the newest feature band a
           # machine has - because Roslyn ships inside the SDK, so an older band silently enforces
           # fewer analysers than this repo thinks it enforces. Keeping the newest 10.0 here
           # satisfies that floor. Deliberately *not* `global-json-file`: that installs the floor

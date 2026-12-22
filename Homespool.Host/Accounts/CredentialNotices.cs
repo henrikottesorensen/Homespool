@@ -14,7 +14,7 @@ using Homespool.Model.Entities;
 namespace Homespool.Host.Accounts;
 
 /// <summary>
-/// Mails an account's owner when a way into the account is added or taken away.
+/// Mails an account's owner when a way into the account is added, changed or taken away.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -91,6 +91,7 @@ public sealed class CredentialNotices
             CredentialChange.PasskeyRemoved => ("Email_PasskeyRemovedSubject", "Email_PasskeyRemovedBody"),
             CredentialChange.PasskeyRevoked => ("Email_PasskeyRevokedSubject", "Email_PasskeyRevokedBody"),
             CredentialChange.ApiTokenIssued => ("Email_ApiTokenIssuedSubject", "Email_ApiTokenIssuedBody"),
+            CredentialChange.PasswordChanged => ("Email_PasswordChangedSubject", "Email_PasswordChangedBody"),
             _ => throw new ArgumentOutOfRangeException(nameof(change), change, "Not a change the owner is told about."),
         };
 
@@ -138,6 +139,7 @@ public sealed class CredentialNotices
             change switch
             {
                 CredentialChange.ApiTokenIssued => "/Account/Manage/ApiTokens",
+                CredentialChange.PasswordChanged => "/Account/Manage/ChangePassword",
                 CredentialChange.PasskeyAdded or CredentialChange.PasskeyRemoved or CredentialChange.PasskeyRevoked => "/Account/Manage/Passkeys",
                 _ => "/Account/Manage/ExternalLogins",
             },

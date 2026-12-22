@@ -6,10 +6,10 @@
 #   tools/check-firmware-tls.sh
 #
 # Buddy firmware compiles its TLS client down to one protocol, one curve and one ciphersuite, and
-# nginx/homespool-printer.conf is pinned to match. The firmware's half moves without notice: 9.0.0
-# replaced the only ciphersuite, its release notes said the connection was faster, and a printer that
-# took the update could no longer connect. Nothing in this repository changes when that happens, so
-# nothing here fails until a printer does.
+# nginx/homespool-printer.conf accepts a fixed list of each. The firmware's half moves without notice:
+# 9.0.0 replaced the only ciphersuite, its release notes said the connection was faster, and a printer
+# that took the update could no longer connect. Nothing in this repository changes when that happens,
+# so nothing here fails until a printer does.
 #
 # The settings are read out of the listener's own configuration rather than written here as well, so
 # there is one place to change them. Everything a release offers has to be accepted there. That is
@@ -104,6 +104,8 @@ suite_name() {
 curve_name() {
     case "$1" in
         SECP256R1) echo prime256v1 ;;
+        CURVE25519) echo X25519 ;;
+        CURVE448) echo X448 ;;
         *) printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]' ;;
     esac
 }

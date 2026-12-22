@@ -35,4 +35,10 @@ public enum CredentialChange
     /// expiry, that a password change leaves standing.
     /// </summary>
     ApiTokenIssued = 7,
+
+    /// <summary>
+    /// The owner's own page changed the password, on the current one or on a passkey in its place. Not
+    /// the mailed reset, whose link has already gone to the same address.
+    /// </summary>
+    PasswordChanged = 8,
 }

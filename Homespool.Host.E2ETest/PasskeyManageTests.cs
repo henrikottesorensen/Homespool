@@ -178,6 +178,58 @@ public sealed class PasskeyManageTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// A forgotten password is replaced by proving with a passkey: the form stops asking for the
+    /// current one, and takes the new one without it. The session holds a password proof throughout,
+    /// from adding the passkey, which opens none of this.
+    /// </summary>
+    [Fact]
+    public async Task APasskeyReplacesAForgottenPassword()
+    {
+        // Arrange
+        const string ChangePath = ReauthenticateModel.ChangePasswordPage;
+        const string ProofPath = "/Account/Reauthenticate?returnUrl=%2FAccount%2FManage%2FChangePassword";
+        const string NewPassword = "Different-Horse-Battery-Staple-2!"; // betterleaks:allow
+
+        (HSUser user, HttpClient client) = await EnrolmentFlowHelper.CreateAuthenticatedUserAsync(_factory, "owner@example.com");
+        using FakeAuthenticator authenticator = new() { Origin = Origin };
+
+        using (client)
+        {
+            client.DefaultRequestHeaders.Add(HeaderNames.Origin, Origin);
+            await EnrolmentFlowHelper.ReauthenticateAsync(client);
+            await AddPasskeyAsync(client, authenticator);
+
+            // Act - before the passkey proof
+            string asking = await client.GetStringAsync(ChangePath, TestContext.Current.CancellationToken);
+            HttpResponseMessage refused = await PostNewPasswordAsync(client, asking, NewPassword);
+            bool changedUnproved = await HasPasswordAsync(user, NewPassword);
+
+            // Act - the passkey proof
+            string proofPage = await client.GetStringAsync(ProofPath, TestContext.Current.CancellationToken);
+            string token = AntiforgeryTestHelper.ExtractToken(proofPage);
+            HttpResponseMessage challenge = await PostAsync(client, $"/Account/Reauthenticate?handler={LoginModel.PasskeyOptionsHandler}", token);
+            string options = await challenge.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            HttpResponseMessage proved = await PostAsync(client, $"{ProofPath}&handler=Passkey", token,
+                (PasskeyCredential.FormField, authenticator.Assert(options, user.Id.ToString(CultureInfo.InvariantCulture))));
+
+            // Act - the new password
+            string proven = await client.GetStringAsync(ChangePath, TestContext.Current.CancellationToken);
+            HttpResponseMessage changed = await PostNewPasswordAsync(client, proven, NewPassword);
+
+            // Assert
+            asking.Should().Contain("Input.OldPassword").And.Contain("id=\"forgot-current-password\"");
+            refused.StatusCode.Should().Be(HttpStatusCode.OK, "the page is rendered again, asking for the current password");
+            changedUnproved.Should().BeFalse("a password proof does not stand in for the current password");
+            proofPage.Should().Contain("id=\"passkey-form\"").And.NotContain("id=\"password-form\"");
+            proved.StatusCode.Should().Be(HttpStatusCode.Redirect);
+            proved.Headers.Location!.OriginalString.Should().Be(ChangePath);
+            proven.Should().Contain("id=\"passkey-proved\"").And.NotContain("Input.OldPassword");
+            changed.StatusCode.Should().Be(HttpStatusCode.Redirect);
+            (await HasPasswordAsync(user, NewPassword)).Should().BeTrue();
+        }
+    }
+
+    /// <summary>
     /// Removing a passkey takes a recent proof: an unproved session is sent to prove and the passkey
     /// stays; the same post from a proved session removes it.
     /// </summary>
@@ -329,6 +381,48 @@ public sealed class PasskeyManageTests : IAsyncLifetime
         match.Success.Should().BeTrue($"the page must render a button posting to the {handler} handler");
 
         return WebUtility.HtmlDecode(match.Groups["url"].Value);
+    }
+
+    /// <summary>Adds <paramref name="authenticator"/> as a passkey on the Manage page, in a session already proved.</summary>
+    private static async Task AddPasskeyAsync(HttpClient client, FakeAuthenticator authenticator)
+    {
+        string token = AntiforgeryTestHelper.ExtractToken(await client.GetStringAsync(ManagePath, TestContext.Current.CancellationToken));
+        HttpResponseMessage begin = await PostAsync(client, $"{ManagePath}?handler={PasskeysModel.BeginRegistrationHandler}", token);
+        string options = await begin.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        HttpResponseMessage registered = await PostAsync(client, $"{ManagePath}?handler=Register", token,
+            ("Input.Name", "MacBook"), (PasskeyCredential.FormField, authenticator.Attest(options)));
+
+        registered.StatusCode.Should().Be(HttpStatusCode.Redirect, "the passkey is setup for the test, not what it verifies");
+    }
+
+    /// <summary>Posts the password form rendered in <paramref name="html"/> without a current password.</summary>
+    private static Task<HttpResponseMessage> PostNewPasswordAsync(HttpClient client, string html, string password)
+    {
+        return PostAsync(client, ReauthenticateModel.ChangePasswordPage, AntiforgeryTestHelper.ExtractToken(html),
+            ("Input.NewPassword", password), ("Input.ConfirmPassword", password));
+    }
+
+    private static async Task<HttpResponseMessage> PostAsync(HttpClient client, string path, string token, params (string name, string value)[] fields)
+    {
+        Dictionary<string, string> form = new() { ["__RequestVerificationToken"] = token };
+
+        foreach ((string name, string value) in fields)
+        {
+            form[name] = value;
+        }
+
+        using FormUrlEncodedContent body = new(form);
+
+        return await client.PostAsync(path, body, TestContext.Current.CancellationToken);
+    }
+
+    private async Task<bool> HasPasswordAsync(HSUser user, string password)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        UserManager<HSUser> users = scope.ServiceProvider.GetRequiredService<UserManager<HSUser>>();
+        HSUser stored = (await users.FindByIdAsync(user.Id.ToString(CultureInfo.InvariantCulture)))!;
+
+        return await users.CheckPasswordAsync(stored, password);
     }
 
     /// <summary>Posts the Manage page's remove form for <paramref name="passkey"/>, with the page's own antiforgery token.</summary>

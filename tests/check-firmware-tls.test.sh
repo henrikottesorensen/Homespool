@@ -199,6 +199,17 @@ if test_case "reports a curve gained beside P-256, and accepts it once the liste
     assert_status "$status" 0 "accepted"
 fi
 
+if test_case "knows X25519 and X448 by the names nginx gives them"; then
+    listener "ECDHE-ECDSA-CHACHA20-POLY1305" 1000 "X25519:prime256v1:X448"
+    release v10.0.0 2027-01-01T00:00:00Z
+    header v10.0.0 "$chacha"
+    echo '#define MBEDTLS_ECP_DP_CURVE25519_ENABLED' >> "$scratch/v10.0.0.h"
+    echo '#define MBEDTLS_ECP_DP_CURVE448_ENABLED' >> "$scratch/v10.0.0.h"
+    run
+    assert_status "$status" 0 "accepted"
+    assert_contains "$output" "prime256v1 X25519 X448" "both named in the table"
+fi
+
 if test_case "reports firmware without P-256, even when the listener accepts its curve"; then
     listener "ECDHE-ECDSA-CHACHA20-POLY1305" 1000 "secp384r1:prime256v1"
     release v10.0.0 2027-01-01T00:00:00Z

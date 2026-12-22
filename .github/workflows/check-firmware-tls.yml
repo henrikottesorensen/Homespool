@@ -1,0 +1,47 @@
+# Reads the TLS settings of Prusa's newest firmware releases once a day, through
+# tools/check-firmware-tls.sh, and fails when one offers something the printer listener does not
+# accept. The script says why the releases are read again every day, and has its own suite in
+# build-and-test.yml.
+#
+# Red here means a printer that takes the named release may not be able to connect, or that firmware
+# has gained something stronger than the listener offers. The run's summary says which. It stays red
+# until nginx/homespool-printer.conf accepts what the release offers.
+#
+# Not part of build-and-test.yml, because the answer changes when Prusa publishes and not when
+# somebody pushes: a pull request would fail for a reason that has nothing to do with it.
+#
+# On the default branch only, which is where a schedule runs, and a failure is reported to whoever
+# last changed the cron line below. GitHub disables a scheduled workflow in a public repository after
+# sixty days without activity in it; it is switched back on from the Actions tab.
+name: check firmware tls
+
+on:
+  schedule:
+    # Daily, off the hour, and clear of the other two schedules: the start of an hour is when every
+    # schedule on GitHub fires, and runs queued then start late or are dropped.
+    - cron: '11 6 * * *'
+  workflow_dispatch:
+
+# Read-only, as in build-and-test.yml.
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      # Pinned to a commit for the reason build-and-test.yml gives.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # bash is named because that is what turns pipefail on: without it the step would take tee's
+      # exit status, and pass whatever the check found. The token only raises the API's rate limit,
+      # which a runner otherwise shares with every other job on its address.
+      - name: Compare the printer listener with the newest firmware
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: tools/check-firmware-tls.sh | tee -a "$GITHUB_STEP_SUMMARY"

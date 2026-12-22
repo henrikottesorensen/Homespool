@@ -9,6 +9,16 @@
 # then builds the Raspberry Pi card from them and attaches it to the release. publish-main.yml
 # publishes every green commit on main under main, and never touches the tags this moves.
 #
+# The merge job also attests every index it published - a build provenance attestation, signed with
+# this workflow's own identity through Sigstore and stored by GitHub - so anyone can check that an
+# image under a release's tags was pushed by this workflow from that tag:
+#
+#   gh attestation verify oci://ghcr.io/<owner>/homespool:<version> --repo <owner>/Homespool \
+#       --signer-workflow <owner>/Homespool/.github/workflows/publish-images.yml
+#
+# The card checks exactly that before it carries an image (pi/release-images.sh). Releases only: an
+# image under main is a commit, not something anybody is told to trust.
+#
 # On `released` only: a pre-release fires `published` but not this. A pre-release made a full release
 # later fires it then. A failed run is retried with "Re-run failed jobs". latest moves only to a
 # release no older than the one it holds, whatever order the runs come in, so an older line's patch, an
@@ -78,9 +88,14 @@ jobs:
     needs: platform
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # id-token to sign the attestation with this workflow's identity, attestations to store it. This
+    # job runs nothing but the script and GitHub's own actions, so the identity is never in reach of
+    # an image build.
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -96,15 +111,34 @@ jobs:
 
       # The architectures are the matrix's runners, named as the daemon on each reports itself.
       - name: Combine the architectures and move the tags
+        env:
+          PUBLISHED_DIGESTS: ${{ runner.temp }}/published-digests.txt
         run: tools/publish-images.sh --merge amd64 arm64
+
+      # The script lists every tag it read back, and a release's tags share one index, so each digest
+      # once. Only what passed the read-back is listed: a tag that holds another commit is never
+      # attested.
+      - name: List what to attest
+        run: |
+          sort -u "$RUNNER_TEMP/published-digests.txt" > "$RUNNER_TEMP/attest.txt"
+          cat "$RUNNER_TEMP/attest.txt"
+
+      # Pinned to a commit for the reason build-and-test.yml gives. Not pushed to the registry: GitHub
+      # keeps the attestation, which is where gh looks first, and the registry keeps only the images.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: ${{ runner.temp }}/attest.txt
 
   # The Raspberry Pi card, built from the images just published and attached to the release. After
   # the merge, because the card pulls the release's arm64 images under the version tag; and anonymously,
   # so a package still private fails it here, as it would fail every card's pull.
   card:
     needs: merge
+    # What publish-card.yml's jobs ask for: a called workflow gets no more than its caller grants.
     permissions:
       contents: write
+      attestations: write
+      id-token: write
     uses: ./.github/workflows/publish-card.yml
     with:
       tag: ${{ github.ref_name }}

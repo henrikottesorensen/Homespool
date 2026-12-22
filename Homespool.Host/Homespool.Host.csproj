@@ -59,19 +59,26 @@
     </ItemGroup>
 
     <!--
-        ESLint over wwwroot/js, as part of the build: a problem is a build error with a file and a
+        package.json, which holds two things: the client libraries the site serves, copied into
+        wwwroot/lib, and ESLint over wwwroot/js, where a problem is a build error with a file and a
         position, the same as a C# one. The rules are in eslint.config.mjs.
 
-        Node is needed, and its absence is a warning rather than a failure, so a machine without it
-        can still build. The Dockerfile brings its own Node, and CI's runner has one. ESLint failing
-        to run at all - a broken config, a Node too old for it - is an error: a check that cannot run
-        must not read as a check that passed.
+        npm ci installs both, and checks every package against the sha512 the lock file records. That
+        check is why the served libraries come through npm: the files are fetched at build time, in CI
+        and in the image, and a download is only as good as what verifies it.
 
-        Both targets are incremental. npm ci runs when the lock file is newer than the install, and
-        ESLint when a script, the config or the lock file is newer than the last clean run. The stamp
-        is written only on a clean run, so a failure is reported again on the next build.
+        Node is therefore needed to build, and a build without it fails - unless node_modules already
+        holds an install of the current lock file, which is all the copy needs. ESLint without Node
+        is skipped with a warning, so such a build can still finish. ESLint failing to run at all - a
+        broken config, a Node too old for it - is an error: a check that cannot run must not read as a
+        check that passed.
 
-        -p:ESLint=false skips both.
+        All three steps are incremental. npm ci runs when the lock file is newer than the install, the
+        copy skips a file that has not changed, and ESLint runs when a script, the config or the lock
+        file is newer than the last clean run. The stamp is written only on a clean run, so a failure
+        is reported again on the next build.
+
+        -p:ESLint=false skips ESLint, not the install or the copy.
     -->
     <ItemGroup>
         <Content Remove="package.json;package-lock.json" />
@@ -79,34 +86,83 @@
         <ESLintInput Include="wwwroot/js/**/*.js;eslint.config.mjs;eslint-msbuild-formatter.cjs;package-lock.json" />
     </ItemGroup>
 
-    <Target Name="ESLintFindNode"
-            Condition="'$(ESLint)' != 'false' And '$(DesignTimeBuild)' != 'true'">
+    <!--
+        The served files, each a path inside its package, copied to wwwroot/lib/<package>/<path>.
+        A library is added in package.json and here; removing one means deleting its folder under
+        wwwroot/lib by hand, since nothing removes a file this list no longer names. wwwroot/lib is
+        gitignored: everything in it comes from this list.
+
+        Bootstrap names @popperjs/core as a peer, so npm installs that too. It is not copied: the
+        bundle carries its own Popper.
+    -->
+    <ItemGroup>
+        <ClientLibraryFile Library="bootstrap" Include="
+            dist/css/bootstrap.css;
+            dist/css/bootstrap.css.map;
+            dist/css/bootstrap.min.css;
+            dist/css/bootstrap.min.css.map;
+            dist/js/bootstrap.bundle.js;
+            dist/js/bootstrap.bundle.js.map;
+            dist/js/bootstrap.bundle.min.js;
+            dist/js/bootstrap.bundle.min.js.map;
+            LICENSE" />
+        <ClientLibraryFile Library="aspnet-client-validation" Include="
+            dist/aspnet-validation.js;
+            dist/aspnet-validation.min.js;
+            dist/aspnet-validation.min.js.map;
+            LICENSE" />
+    </ItemGroup>
+
+    <Target Name="FindNode"
+            Condition="'$(DesignTimeBuild)' != 'true'">
         <Exec Command="node --version" IgnoreExitCode="true" StandardOutputImportance="low" EchoOff="true">
-            <Output TaskParameter="ExitCode" PropertyName="_ESLintNodeExitCode" />
+            <Output TaskParameter="ExitCode" PropertyName="_NodeExitCode" />
         </Exec>
-        <Warning Condition="'$(_ESLintNodeExitCode)' != '0'"
-                 Text="Node is not installed, so ESLint did not check wwwroot/js." />
     </Target>
 
-    <Target Name="ESLintInstall"
-            DependsOnTargets="ESLintFindNode"
-            Condition="'$(ESLint)' != 'false' And '$(DesignTimeBuild)' != 'true'"
+    <Target Name="NpmInstall"
+            DependsOnTargets="FindNode"
+            Condition="'$(DesignTimeBuild)' != 'true'"
             Inputs="package-lock.json"
             Outputs="node_modules/.package-lock.json">
-        <Exec Condition="'$(_ESLintNodeExitCode)' == '0'"
-              Command="npm ci --no-audit --no-fund"
+        <Error Condition="'$(_NodeExitCode)' != '0'"
+               Text="Node is not installed, and the build needs it: npm installs the client libraries in package.json, which the site serves from wwwroot/lib." />
+        <Exec Command="npm ci --no-audit --no-fund"
               WorkingDirectory="$(MSBuildProjectDirectory)"
               StandardOutputImportance="low" />
     </Target>
 
+    <!--
+        Before the static web assets are defined from Content, which was globbed when the project was
+        evaluated: on a build that copies a file for the first time the glob did not see it, so it is
+        added here.
+    -->
+    <Target Name="ClientLibraries"
+            BeforeTargets="ResolveProjectStaticWebAssets"
+            DependsOnTargets="NpmInstall"
+            Condition="'$(DesignTimeBuild)' != 'true'">
+        <ItemGroup>
+            <_ClientLibrarySource Include="@(ClientLibraryFile->'node_modules/%(Library)/%(Identity)')" />
+            <_ClientLibraryDestination Include="@(ClientLibraryFile->'wwwroot/lib/%(Library)/%(Identity)')" />
+        </ItemGroup>
+        <Copy SourceFiles="@(_ClientLibrarySource)"
+              DestinationFiles="@(_ClientLibraryDestination)"
+              SkipUnchangedFiles="true" />
+        <ItemGroup>
+            <Content Include="@(_ClientLibraryDestination)" Exclude="@(Content)" />
+        </ItemGroup>
+    </Target>
+
     <Target Name="ESLint"
             BeforeTargets="CoreCompile"
-            DependsOnTargets="ESLintInstall"
+            DependsOnTargets="NpmInstall"
             Condition="'$(ESLint)' != 'false' And '$(DesignTimeBuild)' != 'true'"
             Inputs="@(ESLintInput)"
             Outputs="$(IntermediateOutputPath)eslint.stamp">
+        <Warning Condition="'$(_NodeExitCode)' != '0'"
+                 Text="Node is not installed, so ESLint did not check wwwroot/js." />
         <!-- Exit code 1 means problems were found, and each is already logged as an error. -->
-        <Exec Condition="'$(_ESLintNodeExitCode)' == '0'"
+        <Exec Condition="'$(_NodeExitCode)' == '0'"
               Command="npx --no-install eslint --format ./eslint-msbuild-formatter.cjs wwwroot/js"
               WorkingDirectory="$(MSBuildProjectDirectory)"
               IgnoreExitCode="true">

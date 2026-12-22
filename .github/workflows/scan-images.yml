@@ -1,0 +1,93 @@
+# Judges the published latest images once a day and pushes the verdict beside them, as
+# homespool-verdict:latest, through tools/scan-images.sh - which carries the rules: Trivy pinned by
+# digest and handed nothing but a saved image, the .NET release metadata and Homespool's own fixes as
+# the other two sources, and no verdict at all when any source fails, so the previous one stays with
+# its older timestamp. The script has its own suite in build-and-test.yml.
+#
+# The verdict is the publisher's question - should latest be rebuilt? - and this only answers it. A
+# relevant verdict is data, not a failure: the run is red when the scan could not be made, and the
+# summary says what the verdict found. Nothing here rebuilds or republishes.
+#
+# On an arm64 runner, so the platform scanned is the one every card pulls. The image's packages are
+# the same Debian versions on either, but a card is the deployment that waits longest for a fix.
+#
+# GitHub disables a scheduled workflow in a public repository after sixty days without activity in
+# it; it is switched back on from the Actions tab. A failure is reported to whoever last changed the
+# cron line below.
+#
+# The first run creates homespool-verdict on GHCR. A package created by a workflow's own token is
+# given to the repository the workflow belongs to, so later runs can push to it; and it is private,
+# as every new package is, which suits it: the verdict is the publisher's, and no deployment reads it.
+# A package made any other way - a push from a developer's machine - would need this repository
+# added under Manage Actions access in its settings before the push here is allowed.
+name: scan images
+
+on:
+  schedule:
+    # Daily, off the hour, and after audit-packages.yml's: the start of an hour is when every schedule
+    # on GitHub fires, and runs queued then start late or are dropped.
+    - cron: '47 5 * * *'
+  workflow_dispatch:
+
+# Read-only by default, as in build-and-test.yml; the job widens it to packages alone, to push the
+# verdict.
+permissions:
+  contents: read
+
+# One verdict at a time: two would push in whatever order they finished.
+concurrency:
+  group: scan-images
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      # Pinned to a commit for the reason build-and-test.yml gives. No credentials left in .git/config:
+      # nothing here pushes to the repository, and this job's token can write packages.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # oras pushes the verdict. A release binary checked against the digest GitHub records for the
+      # asset, which is also the one in the release's own checksums file; move version and digest
+      # together, from https://github.com/oras-project/oras/releases.
+      - name: Install oras
+        env:
+          ORAS_VERSION: 1.4.0
+          ORAS_SHA256: 0791fc200831563e498638d30e8ee8aac20ad1da2610760120fe3f770e12a8a4
+        run: |
+          archive="oras_${ORAS_VERSION}_linux_arm64.tar.gz"
+          curl -fsSL --proto '=https' -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/oras-project/oras/releases/download/v$ORAS_VERSION/$archive"
+          echo "$ORAS_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/oras"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/oras" oras
+          echo "$RUNNER_TEMP/oras" >> "$GITHUB_PATH"
+
+      # GHCR wants a lower-case namespace; the owner's name is not guaranteed to be one. The login is
+      # Docker's, which oras reads to push; Trivy never sees it.
+      - name: Sign in to GHCR
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          echo "REGISTRY=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Scan and push the verdict
+        run: tools/scan-images.sh > "$RUNNER_TEMP/verdict.json"
+
+      - name: Summarise the verdict
+        run: |
+          jq -r '
+            "### Verdict: \(if .relevant then "relevant" else "nothing relevant" end)",
+            "",
+            (.reasons[] | "- \(.)"),
+            "",
+            (.images[] | "- `\(.reference)` \(.digest), revision \(.revision[0:12]), \(.vulnerabilities | length) fixable critical or high")
+          ' "$RUNNER_TEMP/verdict.json" >> "$GITHUB_STEP_SUMMARY"

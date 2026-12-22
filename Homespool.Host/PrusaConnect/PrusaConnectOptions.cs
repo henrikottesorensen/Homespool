@@ -288,6 +288,22 @@ public class PrusaConnectOptions
     public TimeSpan CommandResponseTimeout => TimeSpan.FromSeconds(CommandResponseTimeoutSeconds);
 
     /// <summary>
+    /// How long after a print's objects are first seen Homespool waits before asking the printer for
+    /// their names and outlines. Default 10 seconds.
+    /// </summary>
+    /// <remarks>
+    /// The objects are reported the moment the file opens, which is exactly when the queue may be
+    /// asking the printer which job it started. The plate's answer is large and holds the printer's one
+    /// command slot for over a second, so it waits for that to be over rather than have the queue's
+    /// question refused and asked again on its next pass.
+    /// </remarks>
+    [Range(0, 600)]
+    public double PlateReadDelaySeconds { get; set; } = 10;
+
+    /// <summary><see cref="PlateReadDelaySeconds"/> as a <see cref="TimeSpan"/>.</summary>
+    public TimeSpan PlateReadDelay => TimeSpan.FromSeconds(PlateReadDelaySeconds);
+
+    /// <summary>
     /// The longest a file offered to a printer stays fetchable, in minutes, however much the
     /// printer is still using it.
     /// </summary>

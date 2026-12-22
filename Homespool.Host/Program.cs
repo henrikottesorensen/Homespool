@@ -597,6 +597,7 @@ public static class Program
             builder.Services.AddScoped<Printing.PrintStopService>();
             builder.Services.AddScoped<Printing.PrintObjectService>();
             builder.Services.AddSingleton<Printing.PrinterPlateReader>();
+            builder.Services.AddSingleton<Telemetry.ILiveStateObserver, Printing.PlateWatch>();
             builder.Services.AddSingleton<Printing.PrintThumbnails>();
             builder.Services.AddScoped<Queue.QueueSnapshotReader>();
 

@@ -170,7 +170,7 @@
         This is a self-hosted appliance whose whole job is to run on a LAN with printers on it. A
         deployment with no route to the internet is an ordinary deployment here, not a degraded one,
         and the CDN arrangement made every production page load depend on reaching cdnjs.cloudflare.com
-        and cdn.jsdelivr.net before falling back. The files are already vendored - libman.json pins
+        and cdn.jsdelivr.net before falling back. The files are already vendored - package.json pins
         them and the fallback pointed at them - so serving them directly costs nothing and removes
         two third parties from the page.
 

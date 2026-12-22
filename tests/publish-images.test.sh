@@ -57,6 +57,14 @@ assert_status() {
     fi
 }
 
+assert_equals() {
+    if [ "$1" = "$2" ]; then
+        passed=$((passed + 1))
+    else
+        fail "$3" "expected: $2" "actual: $1"
+    fi
+}
+
 # Passes when the first line of the log matching $1 comes before the first matching $2.
 assert_before() {
     local first second
@@ -347,6 +355,40 @@ if test_case "--merge combines the architectures under the commit, then the vers
     assert_contains "$output" "==> $reg/homespool-go2rtc:0.1 (amd64 arm64)  sha256:beadfeed" \
         "the version is read back"
     assert_not_contains "$log" "pull" "nothing is pulled"
+fi
+
+if test_case "--merge lists every tag it read back in PUBLISHED_DIGESTS, as shasum writes them"; then
+    git_in tag v0.1
+    export PUBLISHED_DIGESTS="$scratch/digests"
+    publish --merge amd64 arm64
+    unset PUBLISHED_DIGESTS
+    reg="registry.example.net"
+    assert_status "$status" 0 "a merge publishes"
+    digests="$(cat "$scratch/digests" 2>/dev/null)"
+    for name in homespool homespool-proxy homespool-go2rtc; do
+        assert_equals "$(grep -c -x -F "beadfeed  $reg/$name" "$scratch/digests")" 3 \
+            "$name's commit tag, version and latest each give a line, hex and repository"
+    done
+    assert_equals "$(wc -l < "$scratch/digests" | tr -d ' ')" 9 "and nothing else"
+    assert_not_contains "$digests" "sha256:" "the hex alone, as shasum writes it"
+fi
+
+if test_case "--merge lists nothing that failed its read-back"; then
+    export PUBLISHED_DIGESTS="$scratch/digests"
+    export STUB_INDEX_ARCHS=amd64
+    publish --merge amd64 arm64
+    unset PUBLISHED_DIGESTS
+    assert_status "$status" 1 "a missing architecture fails the publish"
+    assert_equals "$(cat "$scratch/digests" 2>/dev/null)" "" "and no digest is listed for it"
+fi
+
+if test_case "without --merge, each tag read back is listed too"; then
+    export PUBLISHED_DIGESTS="$scratch/digests"
+    publish
+    unset PUBLISHED_DIGESTS
+    assert_status "$status" 0 "an ordinary commit publishes"
+    assert_equals "$(grep -c -x -F "feedface  registry.example.net/homespool-proxy" "$scratch/digests")" 2 \
+        "the commit's tag and latest, from the pulled image's digest"
 fi
 
 if test_case "--merge fails when an index lacks an architecture"; then

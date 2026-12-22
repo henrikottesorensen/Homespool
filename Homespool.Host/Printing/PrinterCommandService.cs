@@ -165,6 +165,47 @@ public class PrinterCommandService
     {
         CommandSendResult result = await SendAndCheckAsync(printerId, commandData, caller, cancellationToken);
 
+        return Answer(printerId, commandData, result);
+    }
+
+    /// <summary>
+    /// Asks a printer a question on Homespool's own account, with no caller to check - the one entry
+    /// point that sends without anybody's permission behind it.
+    /// </summary>
+    /// <typeparam name="TAnswer">Declared by the question itself, via <see cref="IUnattendedQuery{TAnswer}"/>.</typeparam>
+    /// <remarks>
+    /// <para>
+    /// <b>Only an <see cref="IUnattendedQuery{TAnswer}"/> can be asked this way</b>, and the parameter's
+    /// type is the whole restriction: a question that changes nothing, whose answer is shown to a person
+    /// only through a permission check of its own. Everything else about the send is
+    /// <see cref="AskAsync{TAnswer}"/>'s - the same exceptions, the same answer.
+    /// </para>
+    /// <para>
+    /// <b>No printer lookup either.</b> The registry holds only printers that connected and
+    /// authenticated, and nobody is asking whose the printer is.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="PrinterNotConnectedException">No live connection for the printer.</exception>
+    /// <exception cref="CommandAlreadyInFlightException">Another command is still awaiting its reply.</exception>
+    /// <exception cref="CommandResponseTimedOutException">The printer never answered in time.</exception>
+    /// <exception cref="CommandAnswerUnreadableException">The answer will not parse as <typeparamref name="TAnswer"/>.</exception>
+    public async Task<CommandOutcome<TAnswer>?> AskUnattendedAsync<TAnswer>(int printerId,
+                                                                            IUnattendedQuery<TAnswer> query,
+                                                                            CancellationToken cancellationToken)
+    {
+        CommandSendResult result = await SendAndCheckAsync(printerId, RequireLink(printerId), query, cancellationToken);
+
+        return Answer(printerId, query, result);
+    }
+
+    /// <summary>
+    /// The answer to a question already sent, parsed into the shape the question declares - shared by
+    /// the two ways of asking.
+    /// </summary>
+    private static CommandOutcome<TAnswer>? Answer<TAnswer>(int printerId,
+                                                            ISendableCommand<TAnswer> commandData,
+                                                            CommandSendResult result)
+    {
         if (result.Outcome == CommandSendOutcome.Dispatched)
         {
             return null;
@@ -212,6 +253,15 @@ public class PrinterCommandService
     {
         IPrinterLink link = await RequireLinkAsync(printerId, caller, commandData.RequiredCapability, cancellationToken);
 
+        return await SendAndCheckAsync(printerId, link, commandData, cancellationToken);
+    }
+
+    /// <summary>The half of a wire-typed send that comes after whatever decided it may go.</summary>
+    private static async Task<CommandSendResult> SendAndCheckAsync(int printerId,
+                                                                   IPrinterLink link,
+                                                                   ISendableCommand commandData,
+                                                                   CancellationToken cancellationToken)
+    {
         if (link is not IPrinterConnectionActor actor)
         {
             throw new PrinterProtocolUnsupportedException(printerId, commandData.WireName);
@@ -302,13 +352,15 @@ public class PrinterCommandService
     }
 
     /// <summary>
-    /// The registry half of <see cref="RequireLinkAsync"/>, split out for the one caller that has to
-    /// do something between the permission check and the lookup.
+    /// The registry half of <see cref="RequireLinkAsync"/>, split out for the intent overload, which has
+    /// to do something between the permission check and the lookup, and for
+    /// <see cref="AskUnattendedAsync{TAnswer}"/>, which has no permission check to make.
     /// </summary>
     /// <remarks>
     /// Not a permission check and deliberately not named like one: everything reaching this has
-    /// already been through <see cref="PrinterAccessService"/>. Splitting it is what keeps the
-    /// intent overload from restating the registry's failure mode.
+    /// already been through <see cref="PrinterAccessService"/>, or is an
+    /// <see cref="IUnattendedQuery{TAnswer}"/>. Splitting it is what keeps those callers from
+    /// restating the registry's failure mode.
     /// </remarks>
     private IPrinterLink RequireLink(int printerId)
     {

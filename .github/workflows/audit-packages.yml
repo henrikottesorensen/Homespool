@@ -1,5 +1,6 @@
 # Restores the solution once a day and fails when NuGet's audit knows a vulnerability in any package
-# it resolves, so an advisory is red here the day it is published.
+# it resolves, so an advisory is red here the day it is published. The npm job below does the same
+# for Homespool.Host's package-lock.json.
 #
 # build-and-test.yml makes the same check, but only when somebody pushes, and an advisory keeps no
 # such schedule: it is published against a version already in the graph, and nothing in the repository
@@ -43,3 +44,23 @@ jobs:
       # run on a machine that does have a cache.
       - name: Restore
         run: dotnet restore Homespool.slnx --force --no-http-cache
+
+  # The npm half: the client libraries the site serves, and the lint tooling the build runs. Both, for
+  # the reason the restore above covers the test projects - the tooling runs on every build machine
+  # and inside the image's build stage, even though it never ships. npm audit reads the lock file
+  # against the registry's advisories, so nothing is installed.
+  npm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The Node build-and-test.yml names, for the same reason.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Audit
+        working-directory: Homespool.Host
+        run: npm audit

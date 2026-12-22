@@ -203,8 +203,8 @@ public sealed class CameraHost : IAsyncDisposable
 
         if (!Directory.Exists(bootstrap))
         {
-            Assert.Skip("The client libraries are not restored, so no page here has its styles. Run " +
-                        "`dotnet libman restore` in Homespool.Host.");
+            Assert.Skip("The client libraries are not in wwwroot/lib, so no page here has its styles. " +
+                        "Homespool.Host's build copies them there; build the solution.");
         }
     }
 

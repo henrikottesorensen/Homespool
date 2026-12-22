@@ -1,4 +1,4 @@
-// The site's own scripts. wwwroot/lib is LibMan's vendored copies, which are not ours to restyle.
+// The site's own scripts. wwwroot/lib is vendored copies from npm, which are not ours to restyle.
 //
 // Every rule is an error, since the build treats a problem as a failure either way. A global the
 // scripts rely on from a vendored library is declared with a /* global */ comment in the script that

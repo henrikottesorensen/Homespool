@@ -104,8 +104,10 @@ go2rtc sidecar. Three things about it are not obvious, and the patch's message h
   that will not agree P-384 gets no live view and keeps the still picture, which is the fallback
   for every other failure too.
 
-There is no post-quantum option here yet. Chromium offers `X25519MLKEM768` in this handshake and
-pion cannot take it up; when it can, that group belongs in front of P-384, as on the TLS listeners.
+There is no post-quantum option here yet. Chromium offers `X25519MLKEM768` in this handshake, and
+pion/dtls takes it up from version 4, over DTLS 1.3 only. go2rtc 1.11.0 is on version 3, and gets to
+version 4 by moving to pion/webrtc 5, which is still a release candidate. Once it has, that group
+belongs in front of P-384, as on the TLS listeners.
 
 ### What stays on a 256-bit curve, because the other end decides
 

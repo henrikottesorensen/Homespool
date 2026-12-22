@@ -737,9 +737,9 @@ services:
   #
   # Replacing this with a Traefik, Caddy or nginx of your own is supported for the people-facing
   # half - the app only needs XForwarded__KnownProxies to name yours - but the printer half is
-  # fussier than a normal reverse proxy: exactly one certificate presented, no chain, one
-  # ciphersuite, no response buffering, and OpenSSL rather than Go's crypto/tls. Read
-  # nginx/homespool-printer.conf before substituting anything for that half.
+  # fussier than a normal reverse proxy: exactly one certificate presented, no chain, the
+  # two ciphersuites printers use, no response buffering, and OpenSSL rather than Go's crypto/tls.
+  # Read nginx/homespool-printer.conf before substituting anything for that half.
   proxy:
     logging: *logging
     image: ${REGISTRY:+${REGISTRY}/}homespool-proxy:${HOMESPOOL_TAG:-latest}

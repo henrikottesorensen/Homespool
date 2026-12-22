@@ -67,7 +67,7 @@ issue() {
     fi
 
     # RSA 3072, not the ECDSA P-256 the printer certificate must use: nothing on this path has the
-    # firmware's single-ciphersuite constraint, so the key does not have to sit on a 256-bit curve,
+    # firmware's ECDSA-only ciphersuites, so the key does not have to sit on a 256-bit curve,
     # and RSA is accepted by every client there is. 3072 rather than 2048 because these last ten
     # years; the handshake cost is a signature per connection, on a service with a handful of users.
     #

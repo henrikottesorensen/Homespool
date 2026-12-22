@@ -48,7 +48,7 @@ do this at all, which rules out Caddy and Traefik for this port. Read
 | requirement | why |
 |---|---|
 | Exactly one certificate, no chain appended | firmware's `x509_crt_check_ee_locally_trusted` requires it; an appended authority fails as though the protocol were broken |
-| One ciphersuite, TLS 1.2 | `ECDHE-ECDSA-AES128-GCM-SHA256`; the printer refuses TLS 1.3 |
+| Both printer ciphersuites, TLS 1.2 | `ECDHE-ECDSA-AES128-GCM-SHA256` for firmware before 9.0.0, `ECDHE-ECDSA-CHACHA20-POLY1305` from 9.0.0 on; each printer offers only its own, and refuses TLS 1.3 |
 | No response buffering | 256 KiB transfer chunks otherwise sit in the proxy |
 | **Two** record caps, not one | see below — this is the one people miss |
 

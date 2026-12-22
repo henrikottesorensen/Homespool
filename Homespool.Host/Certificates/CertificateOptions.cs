@@ -107,7 +107,7 @@ public class CertificateOptions
     /// </para>
     /// <para>
     /// The usual counterargument, cryptographic agility, does not apply: the firmware compiles exactly
-    /// one ciphersuite and one curve, so if P-256 falls there is nothing to migrate to. And the
+    /// one key exchange and one curve, so if P-256 falls there is nothing to migrate to. And the
     /// failure misleads — an expired anchor surfaces as <c>-9984</c>, naming neither the certificate
     /// nor the clock — on a date when nobody will remember this was set up.
     /// </para>

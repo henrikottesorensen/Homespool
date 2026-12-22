@@ -3,9 +3,9 @@
 # from its own authority.
 #
 # The printer half is fussier than an ordinary reverse proxy and is the reason this image exists
-# rather than any nginx: it has to present exactly one certificate with no chain, offer one
-# ciphersuite, buffer nothing, and bound its TLS records to the kilobyte the firmware can hold. See
-# homespool-printer.conf before substituting anything for it.
+# rather than any nginx: it has to present exactly one certificate with no chain, offer the two
+# ciphersuites printers use, buffer nothing, and bound its TLS records to the kilobyte the firmware
+# can hold. See homespool-printer.conf before substituting anything for it.
 #
 # nginx/nginx-unprivileged rather than the mainline image: it runs as uid 101 with no root in the
 # picture at all, which is worth more here than the one convenience root buys - binding 80/443

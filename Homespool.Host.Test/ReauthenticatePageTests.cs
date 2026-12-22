@@ -250,6 +250,61 @@ public sealed class ReauthenticatePageTests : IDisposable
     }
 
     /// <summary>
+    /// On the way to a new password only a passkey is offered, since the password is what was
+    /// forgotten - and an account with no passkey is still shown what it has.
+    /// </summary>
+    [Theory]
+    [InlineData("/Account/Manage/ChangePassword", true, true)]
+    [InlineData("/account/manage/changepassword?x=1", true, true)]
+    [InlineData("/Account/Manage/ChangePassword", false, false)]
+    [InlineData("/Admin/Settings", true, false)]
+    public async Task OnlyAPasskeyIsOfferedOnTheWayToANewPassword(string returnUrl, bool hasPasskey, bool expected)
+    {
+        await using Rig rig = await Rig.CreateAsync(_databasePath);
+        using FakeAuthenticator key = new();
+        HSUser user = hasPasskey ?
+            await rig.EnrolAsync("owner@example.com", key) :
+            await rig.Schemes.AddUserAsync("owner@example.com");
+        (ReauthenticateModel model, _) = await rig.PageAsync(user, password: null);
+        model.ReturnUrl = returnUrl;
+
+        await model.OnGetAsync();
+
+        model.PasskeyOnly.Should().Be(expected);
+    }
+
+    /// <summary>
+    /// The password page takes no proof but a passkey, so a session proved by its password is asked
+    /// rather than sent back to a page that would send it here again. One proved by the passkey goes on.
+    /// </summary>
+    [Fact]
+    public async Task APasswordProofIsNotSentOnToThePageThatWantsAPasskey()
+    {
+        // Arrange
+        await using Rig rig = await Rig.CreateAsync(_databasePath);
+        using FakeAuthenticator key = new();
+        HSUser user = await rig.EnrolAsync("owner@example.com", key);
+        (ReauthenticateModel byPassword, DefaultHttpContext passwordProof) = await rig.PageAsync(user, LocalSchemeRig.Password);
+        await byPassword.OnPostAsync();
+        (string credential, string ceremony) = await rig.AssertAsync(user, key, user);
+        (ReauthenticateModel byPasskey, DefaultHttpContext passkeyProof) = await rig.PageAsync(user, password: null, ceremony);
+        await byPasskey.OnPostPasskeyAsync(credential);
+
+        (ReauthenticateModel asked, _) = await rig.PageAsync(user, password: null, Rig.ProofCookieOf(passwordProof)!);
+        asked.ReturnUrl = ReauthenticateModel.ChangePasswordPage;
+        (ReauthenticateModel sentOn, _) = await rig.PageAsync(user, password: null, Rig.ProofCookieOf(passkeyProof)!);
+        sentOn.ReturnUrl = ReauthenticateModel.ChangePasswordPage;
+
+        // Act
+        IActionResult afterPassword = await asked.OnGetAsync();
+        IActionResult afterPasskey = await sentOn.OnGetAsync();
+
+        // Assert
+        afterPassword.Should().BeOfType<PageResult>();
+        afterPasskey.Should().BeOfType<RedirectResult>().Which.Url.Should().Be(ReauthenticateModel.ChangePasswordPage);
+    }
+
+    /// <summary>
     /// A return address off this site is not followed - the page would be an open redirect - and the
     /// account pages are where a proof with nowhere to go ends up.
     /// </summary>

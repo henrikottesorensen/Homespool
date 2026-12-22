@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 using Homespool.Data;
 using Homespool.Host.Accounts;
@@ -30,8 +31,8 @@ namespace Homespool.Host.Test;
 /// </summary>
 /// <remarks>
 /// <b>Decided against the sweep the token precedent suggests</b> (Henrik: <i>"Why should a changed
-/// password invalidate my face id passkey?"</i>). A passkey is the person's daily sign-in, and nothing
-/// can add one without the password, so a hijacked session cannot have planted one; what a change
+/// password invalidate my face id passkey?"</i>). A passkey is the person's daily sign-in, and adding
+/// one takes a recent proof, so a hijacked session alone cannot have planted one; what a change
 /// cannot rule out is a passkey added by somebody who knew the password, and for that the person is
 /// told where to look rather than having every device re-enrolled.
 /// </remarks>
@@ -69,6 +70,10 @@ public sealed class PasswordChangeKeepsPasskeysTests : IDisposable
         ChangePasswordModel model = new(users, signIn,
                                         httpContext.RequestServices.GetRequiredService<StepUpGate>(),
                                         new StepUpText(TestLocaliser.Shared()),
+                                        httpContext.RequestServices.GetRequiredService<RecentProof>(),
+                                        new CapturingEmailSender().Notices(),
+                                        CapturingEmailSender.Limit(httpContext.RequestServices),
+                                        httpContext.RequestServices.GetRequiredService<IOptionsMonitor<PasskeyAuthenticationOptions>>(),
                                         TestLocaliser.Shared(),
                                         NullLogger<ChangePasswordModel>.Instance)
         {
@@ -104,6 +109,10 @@ public sealed class PasswordChangeKeepsPasskeysTests : IDisposable
         ChangePasswordModel model = new(users, signIn,
                                         httpContext.RequestServices.GetRequiredService<StepUpGate>(),
                                         new StepUpText(TestLocaliser.Shared()),
+                                        httpContext.RequestServices.GetRequiredService<RecentProof>(),
+                                        new CapturingEmailSender().Notices(),
+                                        CapturingEmailSender.Limit(httpContext.RequestServices),
+                                        httpContext.RequestServices.GetRequiredService<IOptionsMonitor<PasskeyAuthenticationOptions>>(),
                                         TestLocaliser.Shared(),
                                         NullLogger<ChangePasswordModel>.Instance)
         {

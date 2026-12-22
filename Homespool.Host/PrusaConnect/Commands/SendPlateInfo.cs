@@ -21,7 +21,7 @@ namespace Homespool.Host.PrusaConnect.Commands;
 /// large answer, about 90 KB with the thumbnail, once per print.
 /// </para>
 /// </remarks>
-public class SendPlateInfo : ISendableCommand<PlateInfoEventDataDTO>
+public class SendPlateInfo : IUnattendedQuery<PlateInfoEventDataDTO>
 {
     /// <summary>The file's path on the printer, as <c>JOB_INFO</c> reports it for the running job.</summary>
     public required string Path { get; set; }

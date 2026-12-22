@@ -14,11 +14,13 @@ namespace Homespool.Host.Telemetry;
 /// <param name="TimeToFilamentChange">
 /// Seconds until the print next stops for a filament change or a pause, while one is scheduled.
 /// </param>
+/// <param name="CancellableObjectCount">How many objects of the running print can be cancelled one at a time.</param>
 public readonly record struct LiveStateSnapshot(PrinterStatus Status,
                                                 int? AttentionCode,
                                                 string? AttentionText,
                                                 int? JobId,
-                                                int? TimeToFilamentChange = null)
+                                                int? TimeToFilamentChange = null,
+                                                int? CancellableObjectCount = null)
 {
     /// <summary>Copies the observed fields out of <paramref name="state"/>.</summary>
     public static LiveStateSnapshot Of(PrinterLiveState state)
@@ -26,6 +28,6 @@ public readonly record struct LiveStateSnapshot(PrinterStatus Status,
         System.ArgumentNullException.ThrowIfNull(state);
 
         return new LiveStateSnapshot(state.Status, state.AttentionCode, state.AttentionText, state.JobId,
-                                     state.TimeToFilamentChange);
+                                     state.TimeToFilamentChange, state.CancellableObjectCount);
     }
 }

@@ -28,25 +28,29 @@ namespace Homespool.Host.Printing;
 /// path, whose answer carries the slicer's headers.
 /// </para>
 /// <para>
-/// <b>Once per print, whoever is looking.</b> The file-info answer is about 90 KB and holds the
-/// printer's one in-flight command slot for over a second, which the queue's own commands are
-/// refused during. So one fetch serves every viewer - a singleton, keyed on the firmware's job id -
-/// and a failed one is not repeated for <see cref="RetryAfter"/>, rather than on every poll of every
-/// open page.
+/// <b>Asked because the print has a plate, not because somebody looked.</b> <see cref="PlateWatch"/>
+/// requests the fetch from telemetry, and a page only reads what it found - so no <c>GET</c> reaches
+/// the printer, and the questions go out on Homespool's own account
+/// (<see cref="PrinterCommandService.AskUnattendedAsync{TAnswer}"/>): a print started at the panel
+/// belongs to nobody here whose permission could be borrowed.
 /// </para>
 /// <para>
-/// <b>The fetch runs in its own scope and is not cancelled by whoever started it.</b> Other viewers
-/// may be awaiting the same task, and a page that navigates away must not take their answer with it.
-/// It is bounded all the same, by the command response timeout on each of its two questions.
+/// <b>Once per print.</b> The file-info answer is about 90 KB and holds the printer's one in-flight
+/// command slot for over a second, which the queue's own commands are refused during. So the fetch
+/// is keyed on the firmware's job id and asked once, after
+/// <see cref="PrusaConnectOptions.PlateReadDelay"/> so it misses the queue's questions at the start of
+/// a print, and a failed one is not repeated for <see cref="RetryAfter"/> however many telemetry
+/// reports request it meanwhile.
+/// </para>
+/// <para>
+/// <b>Bounded by itself</b>, since nothing waits on it: by the command response timeout on each of
+/// its two questions.
 /// </para>
 /// </remarks>
 public sealed class PrinterPlateReader
 {
-    /// <summary>How long a failed fetch is remembered before a view may start another.</summary>
+    /// <summary>How long a failed fetch is remembered before a request may start another.</summary>
     public static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(30);
-
-    /// <summary>How long one page render waits for a fetch before rendering without it.</summary>
-    public static readonly TimeSpan RenderWait = TimeSpan.FromSeconds(3);
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly TimeProvider _timeProvider;
@@ -68,46 +72,40 @@ public sealed class PrinterPlateReader
     }
 
     /// <summary>
-    /// The plate of firmware job <paramref name="jobId"/> on this printer, waiting at most
-    /// <paramref name="wait"/> for it.
+    /// Whether a printer in this state has a plate to show - the one rule for both the page that draws
+    /// it and the watch that asks for it.
     /// </summary>
-    /// <param name="printerId">The printer.</param>
-    /// <param name="jobId">The job it reports running, from live state. A different id starts a new fetch.</param>
-    /// <param name="caller">Who is looking. A fetch this starts is asked under their permission, which needs <see cref="Capability.ViewPrinter"/> only.</param>
-    /// <param name="wait">
-    /// How long to wait for a fetch still in flight - <see cref="RenderWait"/> for a poll, zero for a
-    /// full page load, which should not stall on the printer when the poll will fill it in.
-    /// </param>
-    /// <param name="cancellationToken">The caller's own; it stops the wait, never the fetch.</param>
-    public async Task<PlateReading> ReadAsync(int printerId,
-                                              int jobId,
-                                              Caller caller,
-                                              TimeSpan wait,
-                                              CancellationToken cancellationToken)
+    /// <remarks>
+    /// <para>
+    /// <b>Only inside a print.</b> The printer sends an empty set when one ends, but a count stored
+    /// before a restart would otherwise outlive a print that ended while nobody was listening.
+    /// </para>
+    /// <para>
+    /// <b>And only with two objects or more.</b> The slicer labels a lone object too, but cancelling it
+    /// does not stop the print: firmware skips that object's moves and still runs everything outside
+    /// it - purge, wipe tower, end gcode - so the job goes on printing nothing and ends as finished.
+    /// Stop is the control for one object, and the card would only offer a worse one beside it.
+    /// </para>
+    /// </remarks>
+    /// <param name="status">What the printer says it is doing.</param>
+    /// <param name="cancellableObjectCount">How many objects it reports that can be cancelled.</param>
+    public static bool HasPlate(PrinterStatus status, int? cancellableObjectCount)
     {
-        ArgumentNullException.ThrowIfNull(caller);
-
-        Task<PlateLayout?> fetch = Start(printerId, jobId, caller);
-
-        try
-        {
-            PlateLayout? layout = await fetch.WaitAsync(wait, _timeProvider, cancellationToken);
-
-            return new PlateReading(layout, Settled: true);
-        }
-        catch (TimeoutException)
-        {
-            return new PlateReading(null, Settled: false);
-        }
-        catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            // The fetch failed, and has already said why. Rendered as not known yet: the next poll
-            // after RetryAfter asks again.
-            return new PlateReading(null, Settled: false);
-        }
+        return cancellableObjectCount > 1 &&
+               status is PrinterStatus.Printing or PrinterStatus.Paused or PrinterStatus.Attention;
     }
 
-    private Task<PlateLayout?> Start(int printerId, int jobId, Caller caller)
+    /// <summary>
+    /// Asks the printer for the plate of firmware job <paramref name="jobId"/>, unless it has been asked
+    /// already - returning at once either way.
+    /// </summary>
+    /// <remarks>
+    /// Called from the telemetry writer's loop on every report while the print has a plate, so all it
+    /// does is look the job up under a lock; a fetch it starts runs elsewhere.
+    /// </remarks>
+    /// <param name="printerId">The printer.</param>
+    /// <param name="jobId">The job it reports running. A different id starts a new fetch.</param>
+    public void Request(int printerId, int jobId)
     {
         lock (_gate)
         {
@@ -117,41 +115,78 @@ public sealed class PrinterPlateReader
                 existing.JobId == jobId &&
                 (!(existing.Task.IsFaulted || existing.Task.IsCanceled) || _timeProvider.GetUtcNow() - existing.StartedAt < RetryAfter))
             {
-                return existing.Task;
+                return;
             }
 
-            Task<PlateLayout?> task = FetchAsync(printerId, jobId, caller);
+            Fetch fetch = new(jobId, _timeProvider.GetUtcNow());
 
-            // Observed here, because the view that started it may have stopped waiting: a fault
-            // nobody reads is reported as unobserved, and this one has already been logged.
-            _ = task.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
-                                  TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            fetch.Task = FetchAsync(printerId, fetch);
 
-            _fetches[printerId] = new Fetch(jobId, task, _timeProvider.GetUtcNow());
+            // Observed here, because nothing awaits it: a fault nobody reads is reported as
+            // unobserved, and this one has already been logged.
+            _ = fetch.Task.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
+                                        TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
 
-            return task;
+            _fetches[printerId] = fetch;
         }
     }
 
-    private async Task<PlateLayout?> FetchAsync(int printerId, int jobId, Caller caller)
+    /// <summary>
+    /// What has been read of firmware job <paramref name="jobId"/>'s plate on this printer. Never asks
+    /// the printer.
+    /// </summary>
+    /// <param name="printerId">The printer.</param>
+    /// <param name="jobId">The job it reports running, from live state.</param>
+    public PlateReading Read(int printerId, int jobId)
+    {
+        lock (_gate)
+        {
+            if (_fetches.TryGetValue(printerId, out Fetch? fetch) &&
+                fetch.JobId == jobId &&
+                fetch.Read)
+            {
+                return new PlateReading(fetch.Layout, Settled: true);
+            }
+        }
+
+        // Not asked yet, still being asked, or failed and to be asked again: the next report after
+        // RetryAfter requests it.
+        return new PlateReading(null, Settled: false);
+    }
+
+    /// <summary>Asks for one job's plate and records what came back on <paramref name="fetch"/>.</summary>
+    private async Task FetchAsync(int printerId, Fetch fetch)
     {
         // Off the caller's stack before anything else, so the lock above is never held across the
-        // first wire question.
+        // wait or the first wire question - Task.Delay of zero would complete synchronously.
         await Task.Yield();
 
-        // Nobody waits on a fetch but the views that started it, and they stop waiting after RenderWait.
-        // So it bounds itself: a printer that accepts a question and is still running it a response
-        // timeout later has the fetch fail, to be asked again after RetryAfter - rather than leave a
-        // fetch that never ends cached for this job for good.
-        using CancellationTokenSource bound = new(_options.CurrentValue.CommandResponseTimeout, _timeProvider);
+        PlateLayout? layout = await AskAsync(printerId, fetch.JobId);
 
+        lock (_gate)
+        {
+            fetch.Layout = layout;
+            fetch.Read = true;
+        }
+    }
+
+    /// <summary>The two questions, after the delay; throws on every way of not getting an answer.</summary>
+    private async Task<PlateLayout?> AskAsync(int printerId, int jobId)
+    {
         try
         {
+            await Task.Delay(_options.CurrentValue.PlateReadDelay, _timeProvider);
+
+            // Nobody waits on a fetch, so it bounds itself: a printer that accepts a question and is
+            // still running it a response timeout later has the fetch fail, to be asked again after
+            // RetryAfter - rather than leave a fetch that never ends cached for this job for good.
+            using CancellationTokenSource bound = new(_options.CurrentValue.CommandResponseTimeout, _timeProvider);
+
             await using AsyncServiceScope scope = _scopeFactory.CreateAsyncScope();
             PrinterCommandService commands = scope.ServiceProvider.GetRequiredService<PrinterCommandService>();
 
             CommandOutcome<JobInfoEventDataDTO>? job =
-                await commands.AskAsync(printerId, new SendJobInfo { JobId = jobId }, caller, bound.Token);
+                await commands.AskUnattendedAsync(printerId, new SendJobInfo { JobId = jobId }, bound.Token);
 
             if (job?.EventType is PrinterEventType.Rejected or PrinterEventType.Failed)
             {
@@ -166,7 +201,7 @@ public sealed class PrinterPlateReader
             }
 
             CommandOutcome<PlateInfoEventDataDTO>? file =
-                await commands.AskAsync(printerId, new SendPlateInfo { Path = path }, caller, bound.Token);
+                await commands.AskUnattendedAsync(printerId, new SendPlateInfo { Path = path }, bound.Token);
 
             if (file?.EventType is PrinterEventType.Rejected or PrinterEventType.Failed)
             {
@@ -183,11 +218,24 @@ public sealed class PrinterPlateReader
         }
     }
 
-    /// <summary>One printer's fetch: which job it is for, and when it started.</summary>
-    private sealed record Fetch(int JobId, Task<PlateLayout?> Task, DateTimeOffset StartedAt);
+    /// <summary>One printer's fetch: which job it is for, when it started, and what it found.</summary>
+    /// <remarks>Its two results are written and read under <see cref="_gate"/>.</remarks>
+    private sealed class Fetch(int jobId, DateTimeOffset startedAt)
+    {
+        public int JobId { get; } = jobId;
+
+        public DateTimeOffset StartedAt { get; } = startedAt;
+
+        public Task Task { get; set; } = Task.CompletedTask;
+
+        /// <summary>Whether the printer answered, so that <see cref="Layout"/> is what the file says.</summary>
+        public bool Read { get; set; }
+
+        public PlateLayout? Layout { get; set; }
+    }
 }
 
-/// <summary>What <see cref="PrinterPlateReader.ReadAsync"/> found.</summary>
+/// <summary>What <see cref="PrinterPlateReader.Read"/> found.</summary>
 /// <param name="Layout">The plate, or null when there is none to draw.</param>
 /// <param name="Settled">
 /// Whether that null is an answer - the file carries no layout - or only means the answer has not

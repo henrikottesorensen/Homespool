@@ -2,6 +2,7 @@ using System.Net.Security;
 using System.Threading;
 using System.Threading.Tasks;
 
+using MailKit;
 using MailKit.Net.Smtp;
 using MailKit.Security;
 

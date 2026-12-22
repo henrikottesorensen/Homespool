@@ -127,8 +127,23 @@
         button.disabled = false;
     }
 
-    form.addEventListener("submit", function (event) {
+    // Listened for on the document, not on the form, so that one press starts one ceremony. The form
+    // has a validated field, and the validation library holds a submit back at the form, validates, and
+    // then sends a second one of its own. A listener on the form is called for both, whatever the name;
+    // only the one that passed validation gets as far as the document. Two ceremonies fail rather than
+    // merely repeat, because the second challenge's cookie replaces the first's. Without the library
+    // the one submit there is arrives here just the same.
+    document.addEventListener("submit", function (event) {
+        if (event.target !== form) {
+            return;
+        }
+
         event.preventDefault();
+
+        // A press while an earlier one is still being validated is not held back, so it gets here too.
+        if (button.disabled) {
+            return;
+        }
 
         error.hidden = true;
         button.disabled = true;

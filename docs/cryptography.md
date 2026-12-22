@@ -109,8 +109,8 @@ pion cannot take it up; when it can, that group belongs in front of P-384, as on
 
 | Where | Algorithm | Kind | Why it cannot move |
 |---|---|---|---|
-| Printer TLS, port 15443 (`nginx/homespool-printer.conf`) | ECDHE on P-256 | Key agreement | Buddy firmware compiles one ciphersuite, `ECDHE-ECDSA-AES128-GCM-SHA256`, and offers one curve. |
-| The printer certificate authority and its leaf (`PrinterCertificateAuthority.cs`) | ECDSA P-256 | Signature | The same single ciphersuite: an RSA or P-384 certificate shares nothing with the firmware. |
+| Printer TLS, port 15443 (`nginx/homespool-printer.conf`) | ECDHE on P-256 | Key agreement | Buddy firmware offers one curve, and one ciphersuite: `ECDHE-ECDSA-AES128-GCM-SHA256` before 9.0.0, `ECDHE-ECDSA-CHACHA20-POLY1305` from 9.0.0 on. |
+| The printer certificate authority and its leaf (`PrinterCertificateAuthority.cs`) | ECDSA P-256 | Signature | Both ciphersuites are ECDSA and P-256 is the only curve: an RSA or P-384 certificate shares nothing with the firmware. |
 | Passkeys, for most people (`IdentityConfiguration.ConfigurePasskeys`) | ECDSA P-256 | Signature | The authenticator chooses from the list it is given, and platform authenticators can do little but P-256. Larger curves are asked for first, as above; refusing P-256 outright would refuse most people's passkeys. |
 | Web push, server identity (`VapidKeyStore.cs`) | ECDSA P-256 | Signature | RFC 8292 fixes the curve. |
 | Web push, payload encryption (`WebPushSubscriptionKeys.cs`) | ECDH on P-256 | Key agreement | RFC 8291 fixes the curve, and the browser makes the other key. |
@@ -163,7 +163,7 @@ post-quantum signature is something browsers and the framework accept.
 
 ## What would change this page
 
-- **Firmware that offers a second ciphersuite or curve.** Then the printer listener and the
+- **Firmware that offers a second curve or key exchange.** Then the printer listener and the
   authority can move, and that is the change that matters most here.
 - **A post-quantum or larger-curve algorithm that platform passkeys actually offer.** Then it
   goes at the front of the list, and once people have moved, P-256 comes off it. Passkeys already

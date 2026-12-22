@@ -261,7 +261,8 @@ works. The table is for a printer you cannot update right now.
 
 | Printer firmware | TLS to Homespool |
 |---|---|
-| 6.5.7 and newer | works |
+| 9.0.0 and newer | works, but needs a Homespool newer than 0.1.0 |
+| 6.5.7 – 8.x | works |
 | 6.5.1 – 6.5.3 | broken, update first |
 | 6.4.2 | works |
 | 6.4.0, 6.4.1 | broken, update first |

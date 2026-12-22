@@ -19,9 +19,10 @@ namespace Homespool.Host.Certificates;
 /// <para>
 /// Everything here is shaped by what Buddy firmware will accept, none of which is negotiable:
 /// <b>ECDSA P-256</b>, because the firmware compiles exactly one ciphersuite
-/// (<c>ECDHE-ECDSA-AES128-GCM-SHA256</c>) and an RSA certificate shares none with it; <b>DER</b>,
-/// because PEM is unsupported and a renamed file fails as <c>Error::Tls</c> with no explanation; and
-/// names carried as <b>dNSName</b> SAN entries even when they are IP addresses.
+/// (<c>ECDHE-ECDSA-AES128-GCM-SHA256</c>, or <c>ECDHE-ECDSA-CHACHA20-POLY1305</c> from 9.0.0 on) and
+/// an RSA certificate shares none with either; <b>DER</b>, because PEM is unsupported and a renamed
+/// file fails as <c>Error::Tls</c> with no explanation; and names carried as <b>dNSName</b> SAN
+/// entries even when they are IP addresses.
 /// </para>
 /// <para>
 /// <b>The IP-as-dNSName encoding is the load-bearing oddity</b>, and it is deliberate rather than

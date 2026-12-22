@@ -118,20 +118,14 @@ COPY ["Homespool.Analysers.CodeFixes/Homespool.Analysers.CodeFixes.csproj", "Hom
 # this layer restores RID-agnostically, publish restores again for the runtime it targets, and the
 # cached layer buys nothing.
 RUN dotnet restore "Homespool.Host/Homespool.Host.csproj" --use-current-runtime
-# Restore the LibMan CLI pinned in .config/dotnet-tools.json (copied first so this layer caches on
-# the manifest, not the whole tree).
-COPY [".config/dotnet-tools.json", ".config/"]
-RUN dotnet tool restore
-# The ESLint tooling, on its own layer for the same reason. .dockerignore keeps node_modules out of the
-# copy below, so this install survives it, and the build's own install step then finds it current.
+# The client libraries the site serves and the ESLint tooling, on their own layer so it caches on the
+# two package files rather than the whole tree. npm ci checks each package against the lock file's
+# sha512. .dockerignore keeps node_modules out of the copy below, so this install survives it, and the
+# build's own install step then finds it current and copies the served files into wwwroot/lib.
 COPY ["Homespool.Host/package.json", "Homespool.Host/package-lock.json", "Homespool.Host/"]
 RUN cd Homespool.Host && npm ci --no-audit --no-fund
 COPY . .
 WORKDIR "/src/Homespool.Host"
-# Fetch the client-side libraries (bootstrap, aspnet-client-validation) into wwwroot/lib per
-# libman.json. They are gitignored rather than committed, so they must be materialised here before
-# publish captures the static web assets.
-RUN dotnet libman restore
 # The commit this image is built from, because the image cannot work it out for itself: .dockerignore
 # excludes **/.git, so SourceLink - which stamps every local build with the commit during compilation -
 # finds no repository in here and omits it. The omission is SILENT, guarded by an MSBuild condition

@@ -22,6 +22,7 @@
 **/compose*.yaml
 **/Dockerfile*
 **/node_modules
+Homespool.Host/wwwroot/lib/
 **/npm-debug.log
 **/obj
 **/secrets.dev.yaml

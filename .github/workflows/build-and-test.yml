@@ -53,21 +53,14 @@ jobs:
           # version itself, pinning CI to a band the repo only ever meant as a minimum.
           dotnet-version: '10.0.x'
 
-      # The Host's build runs ESLint over wwwroot/js and needs Node for it. Stated rather than taken from
-      # the runner image, whose Node version is the image's to change, and ESLint refuses one too old.
-      # 24 to match NODE_MAJOR in Homespool.Host/Dockerfile. This is the one job that lints; the others
-      # build the same scripts and set ESLint off.
+      # The Host's build needs Node: npm installs the client libraries it copies into wwwroot/lib, and
+      # ESLint, which it runs over wwwroot/js. Stated rather than taken from the runner image, whose Node
+      # version is the image's to change, and ESLint refuses one too old. 24 to match NODE_MAJOR in
+      # Homespool.Host/Dockerfile. This is the one job that lints; the others build the same scripts
+      # and set ESLint off, and need Node for the libraries alone.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-
-      # Client-side assets are gitignored rather than committed, and the static-asset pipeline wants
-      # them present at build time. The Docker build does this for itself inside the image; this is
-      # for `dotnet test`, which does not.
-      - name: Fetch client-side assets
-        run: |
-          dotnet tool restore
-          cd Homespool.Host && dotnet libman restore
 
       # Every project, including the ones no test project references, so a compile error anywhere is
       # red here whichever job's tests would have reached it.
@@ -107,7 +100,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      # Read by MSBuild as a property. The unit job lints; here it would only repeat npm ci.
+      # Read by MSBuild as a property. The unit job lints, and here it would only repeat it. The npm
+      # install and the copy into wwwroot/lib still run.
       ESLint: 'false'
 
     steps:
@@ -117,10 +111,10 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Fetch client-side assets
-        run: |
-          dotnet tool restore
-          cd Homespool.Host && dotnet libman restore
+      # For the client libraries, which the Host's build installs with npm; see the unit job.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
 
       - name: Test
         run: dotnet test Homespool.Host.E2ETest/Homespool.Host.E2ETest.csproj --nologo
@@ -146,10 +140,10 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Fetch client-side assets
-        run: |
-          dotnet tool restore
-          cd Homespool.Host && dotnet libman restore
+      # For the client libraries, which the Host's build installs with npm; see the unit job.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
 
       # Brings up Mailpit with STARTTLS and generates the throwaway CA the integration tests verify
       # against. Without it those tests skip themselves, which is right for a laptop and wrong here:
@@ -240,11 +234,10 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      # Without these the tests skip themselves rather than fail, the same as a missing browser.
-      - name: Fetch client-side assets
-        run: |
-          dotnet tool restore
-          cd Homespool.Host && dotnet libman restore
+      # For the client libraries, which the Host's build installs with npm; see the unit job.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
 
       # Builds the tests and asks Playwright for their browsers. In this image they are already
       # present and this downloads nothing; were the image and the package ever to disagree, it

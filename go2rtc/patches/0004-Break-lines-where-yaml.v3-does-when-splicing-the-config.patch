@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Henrik=20O=2E=20S=C3=B8rensen?= <henrik.sorensen@gmail.com>
 Date: Wed, 30 Sep 2026 00:51:19 +0200
-Subject: [PATCH] Break lines where yaml.v3 does when splicing the config
+Subject: [PATCH 4/6] Break lines where yaml.v3 does when splicing the config
 
 Patch finds the text to replace or remove from the line numbers yaml.v3
 puts on a node, and turns them into offsets by counting LF. yaml.v3 also
@@ -18,12 +18,12 @@ by, which otherwise leaves the part after a separator at its old depth.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- pkg/yaml/yaml.go      |  56 ++++++++++++++-----
- pkg/yaml/yaml_test.go | 122 ++++++++++++++++++++++++++++++++++++++++++
- 2 files changed, 166 insertions(+), 12 deletions(-)
+ pkg/yaml/yaml.go      |  56 ++++++++++++----
+ pkg/yaml/yaml_test.go | 149 ++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 193 insertions(+), 12 deletions(-)
 
 diff --git a/pkg/yaml/yaml.go b/pkg/yaml/yaml.go
-index 20c0459..9bf6fa0 100644
+index b9ae9e7..9026a66 100644
 --- a/pkg/yaml/yaml.go
 +++ b/pkg/yaml/yaml.go
 @@ -163,7 +163,7 @@ func nodeBounds(in []byte, node *yaml.Node) (offset0, offset1 int) {
@@ -116,10 +116,18 @@ index 20c0459..9bf6fa0 100644
 +	return 0
 +}
 diff --git a/pkg/yaml/yaml_test.go b/pkg/yaml/yaml_test.go
-index 7abc450..5a9476c 100644
+index bb221fa..d50727f 100644
 --- a/pkg/yaml/yaml_test.go
 +++ b/pkg/yaml/yaml_test.go
-@@ -140,6 +140,69 @@ func TestPatch(t *testing.T) {
+@@ -1,6 +1,7 @@
+ package yaml
+ 
+ import (
++	"reflect"
+ 	"testing"
+ )
+ 
+@@ -138,6 +139,69 @@ func TestPatch(t *testing.T) {
  			value:  []string{"val1"},
  			expect: "homekit:\n  camera1:\n    pairings:\n      - val1\nstreams:\n  camera1: url1\n",
  		},
@@ -189,7 +197,7 @@ index 7abc450..5a9476c 100644
  	}
  	for _, tt := range tests {
  		t.Run(tt.name, func(t *testing.T) {
-@@ -149,3 +212,62 @@ func TestPatch(t *testing.T) {
+@@ -151,3 +215,88 @@ func TestPatch(t *testing.T) {
  		})
  	}
  }
@@ -199,7 +207,9 @@ index 7abc450..5a9476c 100644
 +func TestPatchAfterASeparatorItWrote(t *testing.T) {
 +	for _, sep := range []string{"\u2028", "\u2029"} {
 +		b, err := Patch(nil, []string{"streams", "camera1"}, []string{"url1" + sep + "a"})
-+		require.NoError(t, err)
++		if err != nil {
++			t.Fatal(err)
++		}
 +		for _, step := range []struct {
 +			key   string
 +			value any
@@ -211,16 +221,23 @@ index 7abc450..5a9476c 100644
 +			{"camera4", []string{"url5"}},
 +		} {
 +			b, err = Patch(b, []string{"streams", step.key}, step.value)
-+			require.NoError(t, err)
++			if err != nil {
++				t.Fatal(err)
++			}
 +		}
 +
 +		var got map[string]map[string][]string
-+		require.NoError(t, Unmarshal(b, &got))
-+		require.Equal(t, map[string][]string{
++		if err = Unmarshal(b, &got); err != nil {
++			t.Fatal(err)
++		}
++		want := map[string][]string{
 +			"camera1": {"url1" + sep + "a"},
 +			"camera3": {"url4"},
 +			"camera4": {"url5"},
-+		}, got["streams"])
++		}
++		if !reflect.DeepEqual(got["streams"], want) {
++			t.Fatalf("streams = %q, want %q", got["streams"], want)
++		}
 +	}
 +}
 +
@@ -228,11 +245,18 @@ index 7abc450..5a9476c 100644
 +// an LF, which makes a CR LF there - still one break - so the result is checked by what it holds.
 +func TestPatchRemoveWithCRLineEnds(t *testing.T) {
 +	b, err := Patch([]byte("streams:\r  camera1: url1\r  camera2: url2\r  camera3: url3\r"), []string{"streams", "camera2"}, nil)
-+	require.NoError(t, err)
++	if err != nil {
++		t.Fatal(err)
++	}
 +
 +	var got map[string]map[string]string
-+	require.NoError(t, Unmarshal(b, &got))
-+	require.Equal(t, map[string]string{"camera1": "url1", "camera3": "url3"}, got["streams"])
++	if err = Unmarshal(b, &got); err != nil {
++		t.Fatal(err)
++	}
++	want := map[string]string{"camera1": "url1", "camera3": "url3"}
++	if !reflect.DeepEqual(got["streams"], want) {
++		t.Fatalf("streams = %q, want %q", got["streams"], want)
++	}
 +}
 +
 +// A value holding a line separator, spliced in deeper than Encode wrote it: every line of it has to
@@ -241,14 +265,24 @@ index 7abc450..5a9476c 100644
 +	src := "homekit:\n  camera1:\n    pairings:\n      - val1\n"
 +	for _, sep := range []string{"\u2028", "\u2029"} {
 +		b, err := Patch([]byte(src), []string{"homekit", "camera1", "name"}, "one"+sep+"two")
-+		require.NoError(t, err)
++		if err != nil {
++			t.Fatal(err)
++		}
 +
 +		var got map[string]map[string]map[string]any
-+		require.NoError(t, Unmarshal(b, &got))
-+		require.Equal(t, "one"+sep+"two", got["homekit"]["camera1"]["name"])
++		if err = Unmarshal(b, &got); err != nil {
++			t.Fatal(err)
++		}
++		if name := got["homekit"]["camera1"]["name"]; name != "one"+sep+"two" {
++			t.Fatalf("name = %q, want %q", name, "one"+sep+"two")
++		}
 +
 +		b, err = Patch(b, []string{"homekit", "camera1", "name"}, nil)
-+		require.NoError(t, err)
-+		require.Equal(t, src, string(b))
++		if err != nil {
++			t.Fatal(err)
++		}
++		if string(b) != src {
++			t.Fatalf("config = %q, want %q", b, src)
++		}
 +	}
 +}

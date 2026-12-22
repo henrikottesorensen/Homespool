@@ -367,6 +367,16 @@ public sealed class CameraSourcePolicy
             return CameraSourceCheck.Refused("Cameras_SourceScheme", uri.Scheme);
         }
 
+        // go2rtc reads rtsp:NAME, with no host, as the stream of that name it already holds - which
+        // may be anybody's camera, reached without the loopback address refused below. There is no
+        // host here to resolve, so the checks that follow would see only a name with no answer, which
+        // a stored source is allowed to be. Ahead of the address switch because it is not a question
+        // about where an address points.
+        if (string.IsNullOrEmpty(uri.Host))
+        {
+            return CameraSourceCheck.Refused("Cameras_SourceIncomplete");
+        }
+
         // What follows '#' is not part of the address this check resolves, but the sidecar reads it
         // as options - and one of them, transport=, holds an address it dials instead of the host
         // checked here, carrying the credential with it. So a fragment naming an address defeats

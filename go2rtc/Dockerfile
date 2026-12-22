@@ -13,8 +13,8 @@
 # where it did: a tag can be moved, a commit cannot.
 ARG HOMESPOOL_BASE_IMAGE=alpine:3
 ARG HOMESPOOL_BASE_DIGEST=
-ARG GO2RTC_VERSION=v1.10.0
-ARG GO2RTC_COMMIT=e220416fd477324be6d4e85491b1b2903a8bf4ee
+ARG GO2RTC_VERSION=v1.11.0
+ARG GO2RTC_COMMIT=085d6ab6dbccc86b41f6416ff6dd072ed557ca72
 
 # The toolchain, by floating tag so each build takes the newest Go and so the newest standard
 # library - which, unlike the application's SDK, is compiled into the binary that ships. So it is
@@ -89,7 +89,7 @@ RUN actual="$(git rev-parse HEAD)" && \
 # signs with a P-256 certificate. The patch offers P-384 only and makes the certificate on P-384,
 # and has go2rtc take the server's side of the handshake, which is the only side the curve list
 # decides anything from. docs/cryptography.md has why, and what it was tested against. It needs
-# pion/dtls 3.1.11 or later, which 1.10.0 pins.
+# pion/dtls 3.1.11 or later, which 1.11.0 pins.
 #
 # Every patch by name, so one added to the directory cannot be skipped by accident; git apply fails
 # the build on a patch that no longer fits.
@@ -108,7 +108,7 @@ RUN git apply --verbose /patches/0006-Keep-the-WebRTC-handshake-off-256-bit-curv
 
 # The two modules a scanner found fixes for, at their latest release - and only those two, because
 # they are the Go team's own and keep their API; the rest stay at what the release was tested with.
-# pion/dtls among them: 0006 needs 3.1.11 or later, and 1.10.0 pins 3.1.16, so its test fails the
+# pion/dtls among them: 0006 needs 3.1.11 or later, and 1.11.0 pins 3.1.16, so its test fails the
 # build on a release that ever takes an older one.
 # GOTOOLCHAIN stops go.mod asking for a toolchain download: this one is newer than the release needs.
 #

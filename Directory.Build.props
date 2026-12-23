@@ -9,9 +9,14 @@
         <Nullable>enable</Nullable>
 
         <!--
-            Stated rather than defaulted. Without this every assembly carried 1.0.0 - the SDK's
-            default, which nobody chose and which claims a finished product; this project has no
-            release and no git tag at all. The version argument reads it, so somebody sees it.
+            The version is the git tag's, read by MinVer during the build, so there is no number here
+            to raise. On the tag v0.1.0 it is 0.1.0; 33 commits later it is 0.1.1-dev.33, the patch
+            after the release with the commits since. The footer and the version argument show it.
+
+            MinVer needs the history the tag is in. A shallow clone has none, and it then says
+            0.0.0-dev and NOTHING ELSE - no warning. A container build has no repository at all, so
+            tools/app-version.sh computes the version outside and the Dockerfile passes it in as
+            MinVerVersionOverride.
 
             (Note for anyone editing this comment: a doubled hyphen cannot appear inside an XML
             comment, so the argument is named in prose here. Writing it out makes this file fail to
@@ -24,7 +29,8 @@
             Dockerfile passes the value in as a SourceRevisionId environment variable instead, since
             MSBuild reads environment variables as properties. See Homespool.Host/BuildInformation.cs.
         -->
-        <VersionPrefix>0.0.1</VersionPrefix>
+        <MinVerTagPrefix>v</MinVerTagPrefix>
+        <MinVerDefaultPreReleaseIdentifiers>dev</MinVerDefaultPreReleaseIdentifiers>
 
         <!-- Nothing here is allowed to accumulate warnings, so they are failures. -->
         <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
@@ -124,6 +130,15 @@ done | tail -n +11 | while read -r old; do rm -f &quot;$old&quot;; done"
             more about. Everywhere for the same reason StyleCop is everywhere.
         -->
         <PackageReference Include="UsingLayoutAnalyser">
+            <PrivateAssets>all</PrivateAssets>
+            <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+        </PackageReference>
+
+        <!--
+            The version, from the git tag; the properties at the top of this file configure it.
+            Everywhere, so that every assembly carries the same one.
+        -->
+        <PackageReference Include="MinVer">
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>

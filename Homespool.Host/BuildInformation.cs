@@ -11,7 +11,7 @@ namespace Homespool.Host;
 /// <b>Nothing here writes the stamp - the SDK already did it.</b> SourceLink ships inside the SDK
 /// and resolves <c>SourceRevisionId</c> from the repository during compilation, and
 /// <c>AddSourceRevisionToInformationalVersion</c> appends it to
-/// <see cref="AssemblyInformationalVersionAttribute"/> as <c>0.0.1+&lt;sha&gt;</c>. So this is a
+/// <see cref="AssemblyInformationalVersionAttribute"/> as <c>0.1.1-dev+&lt;sha&gt;</c>. So this is a
 /// reader over something every local build has always produced, and the only work is parsing it.
 /// </para>
 /// <para>
@@ -59,7 +59,7 @@ public static class BuildInformation
     private const int ShortCommitLength = 7;
 
     /// <summary>
-    /// This build, as the footer shows it — <c>0.0.1 (dd029e0)</c>.
+    /// This build, as the footer shows it — <c>0.1.1-dev (dd029e0)</c>.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -139,7 +139,7 @@ public static class BuildInformation
     }
 
     /// <summary>
-    /// Renders a stamp as the one line the footer shows — <c>0.0.1 (dd029e0)</c>.
+    /// Renders a stamp as the one line the footer shows — <c>0.1.1-dev (dd029e0)</c>.
     /// </summary>
     /// <remarks>
     /// <para>

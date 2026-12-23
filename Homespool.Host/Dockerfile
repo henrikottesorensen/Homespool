@@ -139,8 +139,14 @@ WORKDIR "/src/Homespool.Host"
 # Set here rather than at the top of the stage so the restore layers above still cache on the project
 # files. `docker compose build` cannot supply this (compose does no command substitution), which is
 # what ./build.sh is for; see tools/gitref.sh.
+#
+# The version travels the same way and for the same reason: MinVer reads it from the git tag, and there
+# is none in here. Empty is supported again, and the application then calls itself 0.0.0-dev. Not
+# HOMESPOOL_VERSION, the label's, which is blank unless this is a release; see tools/app-version.sh.
 ARG HOMESPOOL_GITREF=
+ARG HOMESPOOL_APP_VERSION=
 ENV SourceRevisionId=$HOMESPOOL_GITREF
+ENV MinVerVersionOverride=$HOMESPOOL_APP_VERSION
 RUN dotnet build "./Homespool.Host.csproj" -c $BUILD_CONFIGURATION -o /app/build
 
 FROM build AS publish

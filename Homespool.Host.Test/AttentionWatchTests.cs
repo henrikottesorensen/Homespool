@@ -71,6 +71,48 @@ public sealed class AttentionWatchTests
     }
 
     /// <summary>
+    /// The firmware can report Attention for seven seconds at the start of a print while asking
+    /// nothing, and gives no code for it.
+    /// </summary>
+    [Fact]
+    public void AnUnexplainedAttentionAtThePrintsStartIsNotAnnounced()
+    {
+        AttentionWatch watch = new();
+
+        watch.Observed(Printer, State(PrinterStatus.Printing), State(PrinterStatus.Attention), Start);
+        DueAt(watch, TimeSpan.FromSeconds(7)).Should().BeEmpty("nobody is being asked anything");
+
+        watch.Observed(Printer, State(PrinterStatus.Attention), State(PrinterStatus.Printing), Start.AddSeconds(7));
+        DueAt(watch, AttentionWatch.SettleUnexplained * 2).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AnUnexplainedAttentionThatLastsIsAnnounced()
+    {
+        AttentionWatch watch = new();
+
+        watch.Observed(Printer, State(PrinterStatus.Printing), State(PrinterStatus.Attention), Start);
+
+        DueAt(watch, AttentionWatch.SettleUnexplained).Should().ContainSingle().Which.Code.Should().BeNull();
+    }
+
+    /// <summary>
+    /// Only an Attention with neither a code nor words waits longer: words are a reason, and an Error
+    /// is a printer that has stopped whether or not it says why.
+    /// </summary>
+    [Theory]
+    [InlineData(PrinterStatus.Attention, "Remove the print.")]
+    [InlineData(PrinterStatus.Error, null)]
+    public void AWaitWithWordsOrAnErrorIsNotHeldBack(PrinterStatus status, string? text)
+    {
+        AttentionWatch watch = new();
+
+        watch.Observed(Printer, State(PrinterStatus.Printing), new LiveStateSnapshot(status, null, text, 42), Start);
+
+        DueAt(watch, AttentionWatch.Settle).Should().ContainSingle();
+    }
+
+    /// <summary>
     /// A filament change is several dialogs in a row; the printer is still waiting, and a second
     /// notification would say nothing the first did not.
     /// </summary>

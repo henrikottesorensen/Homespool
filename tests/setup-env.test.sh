@@ -663,7 +663,7 @@ if test_case "hsts goes when the public name goes, and the browser lock-out is n
 HSTS=1"
     clear_hsts_with_public_names > "$temp_env_dir/out" 2>&1
     assert_contains "$pending" "HSTS=" "planned off"
-    assert_contains "$(cat "$temp_env_dir/out")" "HSTS was on for that name" "and the lock-out is explained"
+    assert_contains "$(cat "$temp_env_dir/out")" "HSTS was enabled for that hostname" "and the lock-out is explained"
 
     pending=""
     use_temp_env "ACME_HOSTS=homespool.example.com"
@@ -1448,7 +1448,7 @@ if test_case "with nothing to ask with, .local is treated as mDNS"; then
     assert_eq "2" "$?" "reports that it could not tell"
     use_temp_env "PRINTER_HOST="
     out="$( (validate_printer_host "printbox.local" <<< "n") 2>&1 )"
-    assert_says "$out" "no dig" "says why it could not check"
+    assert_says "$out" "Neither dig" "says why it could not check"
 fi
 
 if test_case "a hand-typed .local name is challenged too"; then
@@ -1459,7 +1459,7 @@ if test_case "a hand-typed .local name is challenged too"; then
     out="$( (validate_printer_host "printbox.local" <<< "n") 2>&1 )"
     status=$?
     assert_eq "1" "$status" "refused when the answer is no"
-    assert_says "$out" "does not resolve in DNS" "says it checked, and what it found"
+    assert_says "$out" "is an mDNS name" "says it checked, and what it found"
 
     # Still the operator's call, as with every other warning here. Two answers, because a name that
     # does not resolve is asked about as well - which this one does not, being mDNS.
@@ -1792,7 +1792,7 @@ if test_case "a sidecar credential that cannot reach the sidecar is warned about
         use_temp_env $'GO2RTC_USERNAME=\nGO2RTC_PASSWORD=' \
             "GO2RTC_USERNAME=${pair%%$'\n'*}"$'\n'"GO2RTC_PASSWORD=${pair#*$'\n'}"
         out="$(ensure_go2rtc_credential 2>&1)"
-        assert_says "$out" "GO2RTC_PASSWORD cannot reach the camera sidecar" "warned for [$pair]"
+        assert_says "$out" "GO2RTC_PASSWORD contains characters the camera sidecar" "warned for [$pair]"
         assert_eq "" "$pending" "and not replaced"
     done
 fi

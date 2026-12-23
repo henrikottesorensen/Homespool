@@ -804,7 +804,7 @@ ask_printer_host() {
     say
     say $"The address printers use to reach this server."
     say
-    say $"  This is the one setting with no sensible default, and the one that is expensive to get wrong: it is written into every USB provisioning bundle, and the printer certificate is issued once - on the first start - covering this address and every address the machine can see. Set it now and it is covered by construction."
+    say $"  This setting has no default and is written into every USB provisioning bundle. The printer certificate is issued once on first startup for this address and any detected host addresses, so setting it now ensures the certificate covers it."
     say
 
     local current candidates choice n line addr iface name_line
@@ -837,7 +837,7 @@ $name_line"
         say "    $((n + 1))) something else - a name, or an address not listed"
         if [ -n "$name_line" ]; then
             say
-            say $"  A name keeps working when this machine's address changes - an address does not - but only while your router keeps publishing it, which is not checked here. Test it from another machine before relying on it."
+            say $"  A hostname keeps working if this machine's IP address changes, provided your router resolves it over DNS. Test it from another machine before relying on it."
         fi
         say
 
@@ -885,7 +885,7 @@ validate_printer_host() {
 
     case "$host" in
         localhost|127.*|0.0.0.0)
-            warn $"$host is this machine talking to itself - no printer can reach it."
+            warn $"$host is a loopback address - no printer on your network can reach it."
             ask_yes_no $"  Use it anyway" n || return 1
             ;;
     esac
@@ -908,11 +908,11 @@ validate_printer_host() {
                     say $"  $host is served by ordinary DNS, not mDNS - a printer can resolve it."
                     ;;
                 2)
-                    warn $"$host is probably an mDNS name, and Prusa firmware announces itself over mDNS but cannot resolve it - so a printer would never find this server, however well the name works from your own machine. There is no dig, nslookup or host here to check whether your network serves .local from real DNS instead, which some older ones do."
+                    warn $"$host looks like an mDNS name, which Prusa firmware cannot resolve. Neither dig, nslookup, nor host is installed here to check whether your network resolves .local via standard DNS."
                     ask_yes_no $"  Use it anyway" n || return 1
                     ;;
                 *)
-                    warn $"$host is an mDNS name - it does not resolve in DNS, only by multicast. Prusa firmware announces itself over mDNS but cannot resolve it, so a printer given this name will never find this server, even though it resolves perfectly from your own machine. Use the address, or a name your router publishes in DNS."
+                    warn $"$host is an mDNS name, which Prusa firmware cannot resolve even if it works on your computer. Use an IP address or a hostname published in DNS instead."
                     ask_yes_no $"  Use it anyway" n || return 1
                     ;;
             esac
@@ -938,7 +938,7 @@ validate_printer_host() {
     # rule a picked one already passed.
     hit="$(overlaps_any "${resolved:-$host}/32" <<< "$(unreachable_ranges)" | head -1)"
     if [ -n "$hit" ]; then
-        warn $"$host is inside $hit, which printers on your network cannot route to. It would be minted into the certificate and frozen there."
+        warn $"$host is inside $hit, which printers on your network cannot reach, and it would be baked into the certificate."
         ask_yes_no $"  Use it anyway" n || return 1
     fi
 
@@ -1031,7 +1031,7 @@ ask_user_host() {
     say
     local suggestion answer unusable fmt
     suggestion="$(suggested_user_host)"
-    say $"The name people type in a browser. Anything reaching this deployment under a name that is not here is refused, so give every name that should work - separated by semicolons, as in name1.tld;name2.tld. Each one gets its own certificate, self-signed unless you ask for a public one later, and a browser warns about a self-signed certificate whatever it carries."
+    say $"The hostname(s) used in a browser, separated by semicolons (e.g. name1.tld;name2.tld). Requests for unlisted hostnames are refused. Each hostname gets a certificate (self-signed unless you configure automatic public certificates below)."
 
     # Asked again rather than accepted and warned about, because this one is required and there is
     # no useful half-answer: a name the proxy refuses is a name the deployment does not answer to,
@@ -1434,9 +1434,9 @@ ask_legacy_printer_port() {
     current="$(env_get LEGACY_PRINTER_PORT)"
 
     say
-    say $"Some older firmware cannot verify this server's certificate at all - the printer reports a TLS error and sends no traffic whatsoever. Every model's newest release fixes it, and updating the printer is the right answer: the firmware file goes on the same USB stick as the provisioning bundle."
+    say $"Older firmware (before 6.4.2, or 6.5.x before 6.5.7) cannot load a custom TLS certificate and fails with a TLS error. Updating to the latest firmware fixes this (the firmware file can go on the same USB stick as the provisioning bundle)."
     say
-    say $"If you deliberately keep a printer on an older release, Homespool can open a SECOND printer port that carries the protocol with no encryption. Every other printer keeps TLS."
+    say $"If you need to keep a printer on older firmware, Homespool can open a second, unencrypted printer port. All other printers continue using TLS."
 
     if ! ask_yes_no $"Open the plaintext printer port" n; then
         # Answering no to a listener that is already open is a request to close it, not a no-op.
@@ -1446,7 +1446,7 @@ ask_legacy_printer_port() {
     fi
 
     warn $"A printer on that port sends its token in both directions, every file you send it, its WiFi SSID, and the PrusaLink password it reports about itself, all in clear text on your network."
-    warn $"Plain HTTP has no integrity either, so anyone on the path can ALTER gcode and commands in flight, not merely read them. Treat the port as LAN-only: publish it to the internet knowingly or not at all."
+    warn $"Plain HTTP also has no integrity protection, so anyone on the network path could modify gcode or commands in transit. Keep this port LAN-only and NEVER expose it to the internet."
 
     if ! ask_yes_no $"  I understand, open it" n; then
         return 0
@@ -1463,9 +1463,9 @@ ask_public_tls() {
     [ -n "$current" ] && suggestion="$current"
 
     say
-    say $"A certificate browsers already trust, obtained automatically. This is OPTIONAL: without it the site is still served over TLS, with a certificate this deployment signs itself, and browsers warn that nobody vouches for it."
+    say $"Automatically obtain a browser-trusted TLS certificate (optional). Without it, the site still uses HTTPS with a self-signed certificate, which triggers a browser warning."
     say
-    say $"It needs a name on the public internet that you control - a certificate authority has to verify you own it. Nobody can vouch for a .lan name or a bare address, so those keep the self-signed certificate for ever, which is the correct answer for them."
+    say $"This requires a public domain name you control so a certificate authority can verify ownership. Local names (like .lan) and IP addresses cannot get public certificates and will stay self-signed."
 
     if ! ask_yes_no $"  Do you have a public domain name pointing at this machine" "$([ -n "$current" ] && echo y || echo n)"; then
         # Turning it off is a real answer, and leaving the old list behind would mean a renewal
@@ -1647,7 +1647,7 @@ ensure_go2rtc_credential() {
         # the same thing at runtime, for the .env this script never sees.
         if ! go2rtc_credential_survives "$(compose_reads "$(env_get GO2RTC_USERNAME)")" \
                                         "$(compose_reads "$password")"; then
-            warn $"GO2RTC_USERNAME or GO2RTC_PASSWORD cannot reach the camera sidecar as written: neither may hold a line break or another control character, the username may not hold a colon or \${ or start with a space, and the password may not start or end with one. Cameras will not work while the setting looks correct. Set GO2RTC_USERNAME to homespool and GO2RTC_PASSWORD to the output of: openssl rand -base64 24"
+            warn $"GO2RTC_USERNAME or GO2RTC_PASSWORD contains characters the camera sidecar cannot read: neither may contain line breaks or control characters, the username may not contain ':' or '\${' or start with a space, and the password may not start or end with a space. Set GO2RTC_USERNAME to homespool and GO2RTC_PASSWORD to the output of: openssl rand -base64 24"
         fi
 
         return 0
@@ -1999,7 +1999,7 @@ ask_hsts() {
     current="$(env_get HSTS)"
 
     say
-    say $"Once the certificate is in place, the site can tell browsers to insist on HTTPS for the public name and to refuse any certificate warning for it - for two years at a time. That is HSTS. It is sent only on a name that actually holds an issued certificate; a .lan name or an address never gets it."
+    say $"Once the public certificate is active, Homespool can enable HSTS so browsers require HTTPS and block certificate-warning bypasses for two years. HSTS is only sent for hostnames with a public certificate, never for .lan names or IP addresses."
 
     if ask_yes_no $"  Turn on HSTS for the public name" y; then
         plan_set HSTS 1
@@ -2017,7 +2017,7 @@ clear_hsts_with_public_names() {
 
     plan_set HSTS ""
     say
-    warn $"HSTS was on for that name. Browsers that saw it will refuse the self-signed certificate it now falls back to until the two years they were told about run down - keep the public name and its certificate for that long if you can, or expect to clear the name from each browser by hand."
+    warn $"HSTS was enabled for that hostname. Browsers that previously visited it will reject the self-signed fallback certificate until the two-year HSTS period expires — keep the public certificate active if possible, or clear the HSTS entry manually in each browser."
 }
 
 # The subnet is not a question - it is right until it collides with something, and the operator has
@@ -2040,7 +2040,7 @@ check_subnet_collision() {
         say
         warn $"The compose network $label ($subnet) collides with:$colliding"
         say
-        warn $"A collision with another Docker network fails loudly at startup. A collision with a route this machine already has does not: the stack comes up, and that network stops being reachable from here."
+        warn $"A conflict with another Docker network will prevent startup; a conflict with an existing host route will allow startup but make that network unreachable from this machine."
 
         candidate="$(free_subnet "$(other_stack_ranges "$var")" "$chosen")"
         if [ -z "$candidate" ]; then

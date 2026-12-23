@@ -28,7 +28,7 @@ public class ProvisioningReadmeTests
     {
         string readme = ProvisioningReadme.Build(PrinterEndpoint.Default(Options()), "printers.example.com", "Bench printer", TestLocaliser.Shared());
 
-        readme.Should().Contain("top level").And.Contain("not into a folder");
+        readme.Should().Contain("root").And.Contain("not inside a folder");
         readme.Should().Contain("cannot use Prusa Connect").And.Contain("custom_cert = 0");
     }
 
@@ -81,7 +81,7 @@ public class ProvisioningReadmeTests
     {
         string readme = ProvisioningReadme.Build(PrinterEndpoint.Default(Options(tls: false)), "192.168.13.238", "Bench printer", TestLocaliser.Shared());
 
-        readme.Should().Contain("no certificate").And.Contain("clear text");
+        readme.Should().Contain("No certificate").And.Contain("clear text");
 
         // It still names connect.der - to say why there isn't one. What it must not do is list it as a
         // file to look for in a zip that has none.

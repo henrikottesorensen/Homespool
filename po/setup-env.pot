@@ -1,252 +1,252 @@
-#: setup-env.sh:545
+#: setup-env.sh:547
 msgid "  Running inside a container, so Docker's own ranges cannot be listed from here. Excluding 172.16.0.0/12 instead, which covers them. If your LAN genuinely lives there, type the address rather than picking from the list."
 msgstr ""
-#: setup-env.sh:547
+#: setup-env.sh:549
 msgid "Could not ask Docker which ranges it has allocated - is it installed and running? Falling back to excluding 172.16.0.0/12 entirely. If your LAN genuinely lives there, type the address rather than picking from the list."
 msgstr ""
-#: setup-env.sh:800
+#: setup-env.sh:805
 msgid "The address printers use to reach this server."
 msgstr ""
-#: setup-env.sh:802
-msgid "  This is the one setting with no sensible default, and the one that is expensive to get wrong: it is written into every USB provisioning bundle, and the printer certificate is issued once - on the first start - covering this address and every address the machine can see. Set it now and it is covered by construction."
+#: setup-env.sh:807
+msgid "  This setting has no default and is written into every USB provisioning bundle. The printer certificate is issued once on first startup for this address and any detected host addresses, so setting it now ensures the certificate covers it."
 msgstr ""
-#: setup-env.sh:816
+#: setup-env.sh:821
 msgid "  Addresses on this machine that a printer could reach:"
 msgstr ""
-#: setup-env.sh:827
+#: setup-env.sh:832
 msgid "    $n) $addr"
 msgstr ""
-#: setup-env.sh:835
-msgid "  A name keeps working when this machine's address changes - an address does not - but only while your router keeps publishing it, which is not checked here. Test it from another machine before relying on it."
+#: setup-env.sh:840
+msgid "  A hostname keeps working if this machine's IP address changes, provided your router resolves it over DNS. Test it from another machine before relying on it."
 msgstr ""
-#: setup-env.sh:856
+#: setup-env.sh:861
 msgid "No usable address detected on this machine. Loopback, link-local and Docker's own ranges are excluded - a printer cannot reach any of them, and one baked into the certificate cannot be corrected without a reissue."
 msgstr ""
-#: setup-env.sh:868
+#: setup-env.sh:873
 msgid "Left unset. USB-key provisioning will refuse to produce a snippet until it is."
 msgstr ""
-#: setup-env.sh:877
+#: setup-env.sh:882
 msgid "$host is ${#host} characters, and Prusa firmware stores the Connect hostname in a 20-character field - silently truncated, so a printer given this name would try to connect to ${host:0:20} and never reach anything. Use a shorter name, or the address."
 msgstr ""
-#: setup-env.sh:883
-msgid "$host is this machine talking to itself - no printer can reach it."
+#: setup-env.sh:888
+msgid "$host is a loopback address - no printer on your network can reach it."
 msgstr ""
-#: setup-env.sh:884
+#: setup-env.sh:889
 msgid "  Use it anyway"
 msgstr ""
-#: setup-env.sh:903
+#: setup-env.sh:908
 msgid "  $host is served by ordinary DNS, not mDNS - a printer can resolve it."
 msgstr ""
-#: setup-env.sh:906
-msgid "$host is probably an mDNS name, and Prusa firmware announces itself over mDNS but cannot resolve it - so a printer would never find this server, however well the name works from your own machine. There is no dig, nslookup or host here to check whether your network serves .local from real DNS instead, which some older ones do."
-msgstr ""
-#: setup-env.sh:907
-msgid "  Use it anyway"
-msgstr ""
-#: setup-env.sh:910
-msgid "$host is an mDNS name - it does not resolve in DNS, only by multicast. Prusa firmware announces itself over mDNS but cannot resolve it, so a printer given this name will never find this server, even though it resolves perfectly from your own machine. Use the address, or a name your router publishes in DNS."
-msgstr ""
 #: setup-env.sh:911
+msgid "$host looks like an mDNS name, which Prusa firmware cannot resolve. Neither dig, nslookup, nor host is installed here to check whether your network resolves .local via standard DNS."
+msgstr ""
+#: setup-env.sh:912
 msgid "  Use it anyway"
 msgstr ""
-#: setup-env.sh:924
+#: setup-env.sh:915
+msgid "$host is an mDNS name, which Prusa firmware cannot resolve even if it works on your computer. Use an IP address or a hostname published in DNS instead."
+msgstr ""
+#: setup-env.sh:916
+msgid "  Use it anyway"
+msgstr ""
+#: setup-env.sh:929
 msgid "$host does not resolve from here. The certificate will cover the name, but a printer that cannot resolve it either will have nothing to connect to."
 msgstr ""
-#: setup-env.sh:925
+#: setup-env.sh:930
 msgid "  Use it anyway"
 msgstr ""
-#: setup-env.sh:927
+#: setup-env.sh:932
 msgid "  $host resolves to $resolved - the certificate will cover both."
 msgstr ""
-#: setup-env.sh:936
-msgid "$host is inside $hit, which printers on your network cannot route to. It would be minted into the certificate and frozen there."
+#: setup-env.sh:941
+msgid "$host is inside $hit, which printers on your network cannot reach, and it would be baked into the certificate."
 msgstr ""
-#: setup-env.sh:937
+#: setup-env.sh:942
 msgid "  Use it anyway"
 msgstr ""
-#: setup-env.sh:1029
-msgid "The name people type in a browser. Anything reaching this deployment under a name that is not here is refused, so give every name that should work - separated by semicolons, as in name1.tld;name2.tld. Each one gets its own certificate, self-signed unless you ask for a public one later, and a browser warns about a self-signed certificate whatever it carries."
+#: setup-env.sh:1034
+msgid "The hostname(s) used in a browser, separated by semicolons (e.g. name1.tld;name2.tld). Requests for unlisted hostnames are refused. Each hostname gets a certificate (self-signed unless you configure automatic public certificates below)."
 msgstr ""
-#: setup-env.sh:1046
+#: setup-env.sh:1051
 msgid "Not a usable hostname: %s"
 msgstr ""
-#: setup-env.sh:1049
+#: setup-env.sh:1054
 msgid "  Names may contain letters, digits, dots and hyphens. Semicolons separate them."
 msgstr ""
-#: setup-env.sh:1061
+#: setup-env.sh:1066
 msgid "The zone timestamps are shown in. The conversion happens on the server, so this decides what print history reads and what an invitation email says its expiry is."
 msgstr ""
-#: setup-env.sh:1094
+#: setup-env.sh:1099
 msgid "%s cannot be a hostname here, so it is not offered; suggesting localhost instead."
 msgstr ""
-#: setup-env.sh:1344
+#: setup-env.sh:1349
 msgid "  Redirects and emailed links have to name the port a BROWSER should ask for - \\\":8443\\\" form, or empty for 443."
 msgstr ""
-#: setup-env.sh:1432
-msgid "Some older firmware cannot verify this server's certificate at all - the printer reports a TLS error and sends no traffic whatsoever. Every model's newest release fixes it, and updating the printer is the right answer: the firmware file goes on the same USB stick as the provisioning bundle."
+#: setup-env.sh:1437
+msgid "Older firmware (before 6.4.2, or 6.5.x before 6.5.7) cannot load a custom TLS certificate and fails with a TLS error. Updating to the latest firmware fixes this (the firmware file can go on the same USB stick as the provisioning bundle)."
 msgstr ""
-#: setup-env.sh:1434
-msgid "If you deliberately keep a printer on an older release, Homespool can open a SECOND printer port that carries the protocol with no encryption. Every other printer keeps TLS."
+#: setup-env.sh:1439
+msgid "If you need to keep a printer on older firmware, Homespool can open a second, unencrypted printer port. All other printers continue using TLS."
 msgstr ""
-#: setup-env.sh:1436
+#: setup-env.sh:1441
 msgid "Open the plaintext printer port"
 msgstr ""
-#: setup-env.sh:1443
+#: setup-env.sh:1448
 msgid "A printer on that port sends its token in both directions, every file you send it, its WiFi SSID, and the PrusaLink password it reports about itself, all in clear text on your network."
 msgstr ""
-#: setup-env.sh:1444
-msgid "Plain HTTP has no integrity either, so anyone on the path can ALTER gcode and commands in flight, not merely read them. Treat the port as LAN-only: publish it to the internet knowingly or not at all."
+#: setup-env.sh:1449
+msgid "Plain HTTP also has no integrity protection, so anyone on the network path could modify gcode or commands in transit. Keep this port LAN-only and NEVER expose it to the internet."
 msgstr ""
-#: setup-env.sh:1446
+#: setup-env.sh:1451
 msgid "  I understand, open it"
 msgstr ""
-#: setup-env.sh:1450
+#: setup-env.sh:1455
 msgid "  Port"
 msgstr ""
-#: setup-env.sh:1461
-msgid "A certificate browsers already trust, obtained automatically. This is OPTIONAL: without it the site is still served over TLS, with a certificate this deployment signs itself, and browsers warn that nobody vouches for it."
+#: setup-env.sh:1466
+msgid "Automatically obtain a browser-trusted TLS certificate (optional). Without it, the site still uses HTTPS with a self-signed certificate, which triggers a browser warning."
 msgstr ""
-#: setup-env.sh:1463
-msgid "It needs a name on the public internet that you control - a certificate authority has to verify you own it. Nobody can vouch for a .lan name or a bare address, so those keep the self-signed certificate for ever, which is the correct answer for them."
-msgstr ""
-#: setup-env.sh:1465
-msgid "  Do you have a public domain name pointing at this machine"
+#: setup-env.sh:1468
+msgid "This requires a public domain name you control so a certificate authority can verify ownership. Local names (like .lan) and IP addresses cannot get public certificates and will stay self-signed."
 msgstr ""
 #: setup-env.sh:1470
+msgid "  Do you have a public domain name pointing at this machine"
+msgstr ""
+#: setup-env.sh:1475
 msgid "  Stop obtaining certificates for %s"
 msgstr ""
-#: setup-env.sh:1480
+#: setup-env.sh:1485
 msgid "Which names - semicolons between them. Every one must also be in USER_HOSTS, or nothing serves the certificate obtained for it."
 msgstr ""
-#: setup-env.sh:1485
+#: setup-env.sh:1490
 msgid "No name given; leaving automatic certificates switched off."
 msgstr ""
-#: setup-env.sh:1502
+#: setup-env.sh:1507
 msgid "Not a usable hostname: %s"
 msgstr ""
-#: setup-env.sh:1505
+#: setup-env.sh:1510
 msgid "  Names may contain letters, digits, dots and hyphens. Nothing was changed; run this again with the name corrected."
 msgstr ""
-#: setup-env.sh:1538
+#: setup-env.sh:1543
 msgid "Not in USER_HOSTS: %s"
 msgstr ""
-#: setup-env.sh:1541
+#: setup-env.sh:1546
 msgid "  A certificate would be obtained for it and never served. Add it to USER_HOSTS, or correct the name."
 msgstr ""
-#: setup-env.sh:1542
+#: setup-env.sh:1547
 msgid "  Use it anyway"
 msgstr ""
-#: setup-env.sh:1550
+#: setup-env.sh:1555
 msgid "Where the authority sends expiry warnings if renewal ever stops working."
 msgstr ""
-#: setup-env.sh:1555
+#: setup-env.sh:1560
 msgid "Which DNS provider hosts the name. The challenge is answered by writing a DNS record, so nothing here has to be reachable from the internet - no port forwarding, no public address."
 msgstr ""
-#: setup-env.sh:1562
+#: setup-env.sh:1567
 msgid "Two more steps, which this wizard cannot do for you:"
 msgstr ""
-#: setup-env.sh:1566
+#: setup-env.sh:1571
 msgid "  then put your %s credentials in /etc/lego/dns.env"
 msgstr ""
-#: setup-env.sh:1568
+#: setup-env.sh:1573
 msgid "  (ask what it wants: sudo docker compose --profile certs run --rm certs dnshelp -c %s)"
 msgstr ""
-#: setup-env.sh:1596
-msgid "GO2RTC_PASSWORD contains a double quote or a backslash. Neither can reach the camera sidecar intact, so every camera will answer 401 while the setting looks correct. Replace it with the output of: openssl rand -base64 24"
+#: setup-env.sh:1650
+msgid "GO2RTC_USERNAME or GO2RTC_PASSWORD contains characters the camera sidecar cannot read: neither may contain line breaks or control characters, the username may not contain ':' or '\\${' or start with a space, and the password may not start or end with a space. Set GO2RTC_USERNAME to homespool and GO2RTC_PASSWORD to the output of: openssl rand -base64 24"
 msgstr ""
-#: setup-env.sh:1605
+#: setup-env.sh:1658
 msgid "No source of randomness found - leaving the camera sidecar unauthenticated, which is what this deployment already had. Its API is not started without a credential."
 msgstr ""
-#: setup-env.sh:1613
+#: setup-env.sh:1666
 msgid "Generated a credential for the camera sidecar."
 msgstr ""
-#: setup-env.sh:1685
+#: setup-env.sh:1738
 msgid "--dry-run: %s would be created for the camera sidecar."
 msgstr ""
-#: setup-env.sh:1691
+#: setup-env.sh:1744
 msgid "Could not create %s, which the camera sidecar needs before it starts. Create it yourself - otherwise Docker makes a directory of that name and the sidecar fails on it."
 msgstr ""
-#: setup-env.sh:1707
+#: setup-env.sh:1760
 msgid "Created %s for the camera sidecar, writable by group %s."
 msgstr ""
-#: setup-env.sh:1716
+#: setup-env.sh:1769
 msgid "Created %s for the camera sidecar."
 msgstr ""
-#: setup-env.sh:1721
+#: setup-env.sh:1774
 msgid "Created %s but could not give it group %s, so the camera sidecar cannot write it and adding a camera will fail. Fix it with: sudo chgrp %s %s && sudo chmod 660 %s"
 msgstr ""
-#: setup-env.sh:1744
+#: setup-env.sh:1797
 msgid "CA_PASSPHRASE is empty or only whitespace once compose has read it, and the server refuses to start with that. If the server has never started with this value, replace it with the output of: openssl rand -base64 24. If it has, both keys in data/certificates are encrypted under it - re-encrypt them under the new value first, or every printer needs re-provisioning from a USB stick and every session ends."
 msgstr ""
-#: setup-env.sh:1751
+#: setup-env.sh:1804
 msgid "No source of randomness found, and the server refuses to start without CA_PASSPHRASE. Set it by hand to the output of: openssl rand -base64 24 (run anywhere)."
 msgstr ""
-#: setup-env.sh:1756
+#: setup-env.sh:1809
 msgid "Generated a passphrase for the printer CA key; the server encrypts the key with it on its next start. Do not lose it - without it the key cannot be read and every printer would need re-provisioning from a USB stick. Back .env up separately from data/."
 msgstr ""
-#: setup-env.sh:1818
+#: setup-env.sh:1871
 msgid "This machine's Docker gives every client the same address, so the sign-in pages and printer registration will not be limited per address."
 msgstr ""
-#: setup-env.sh:1849
+#: setup-env.sh:1902
 msgid "Detected $address as the address printers reach this server on."
 msgstr ""
-#: setup-env.sh:1880
+#: setup-env.sh:1933
 msgid "/16 from 172.16 to 172.31 is taken. Set the network's range in .env by hand."
 msgstr ""
-#: setup-env.sh:1885
+#: setup-env.sh:1938
 msgid "$candidate instead."
 msgstr ""
-#: setup-env.sh:1949
-msgid "Once the certificate is in place, the site can tell browsers to insist on HTTPS for the public name and to refuse any certificate warning for it - for two years at a time. That is HSTS. It is sent only on a name that actually holds an issued certificate; a .lan name or an address never gets it."
+#: setup-env.sh:2002
+msgid "Once the public certificate is active, Homespool can enable HSTS so browsers require HTTPS and block certificate-warning bypasses for two years. HSTS is only sent for hostnames with a public certificate, never for .lan names or IP addresses."
 msgstr ""
-#: setup-env.sh:1951
+#: setup-env.sh:2004
 msgid "  Turn on HSTS for the public name"
 msgstr ""
-#: setup-env.sh:1967
-msgid "HSTS was on for that name. Browsers that saw it will refuse the self-signed certificate it now falls back to until the two years they were told about run down - keep the public name and its certificate for that long if you can, or expect to clear the name from each browser by hand."
+#: setup-env.sh:2020
+msgid "HSTS was enabled for that hostname. Browsers that previously visited it will reject the self-signed fallback certificate until the two-year HSTS period expires — keep the public certificate active if possible, or clear the HSTS entry manually in each browser."
 msgstr ""
-#: setup-env.sh:1988
+#: setup-env.sh:2041
 msgid "The compose network $label ($subnet) collides with:$colliding"
 msgstr ""
-#: setup-env.sh:1990
-msgid "A collision with another Docker network fails loudly at startup. A collision with a route this machine already has does not: the stack comes up, and that network stops being reachable from here."
+#: setup-env.sh:2043
+msgid "A conflict with another Docker network will prevent startup; a conflict with an existing host route will allow startup but make that network unreachable from this machine."
 msgstr ""
-#: setup-env.sh:1994
+#: setup-env.sh:2047
 msgid "Every /16 from 172.16 to 172.31 is in use here - pick a range by hand."
 msgstr ""
-#: setup-env.sh:2040
+#: setup-env.sh:2093
 msgid "This stack has run before, so the printer certificate has already been issued - and it is issued once. Changing PRINTER_HOST in .env does not change what that certificate covers. Reissue it afterwards from Admin -> Printer certificate, or printers will fail to verify."
 msgstr ""
-#: setup-env.sh:2078
+#: setup-env.sh:2131
 msgid "This will change:"
 msgstr ""
-#: setup-env.sh:2111
+#: setup-env.sh:2164
 msgid "Every other line - comments, blank lines, and any key not listed - is left as it is."
 msgstr ""
-#: setup-env.sh:2125
+#: setup-env.sh:2201
 msgid "Created $env_file from .env.example."
 msgstr ""
-#: setup-env.sh:2302
+#: setup-env.sh:2378
 msgid "Homespool - .env setup"
 msgstr ""
-#: setup-env.sh:2305
+#: setup-env.sh:2381
 msgid "Editing the existing file, and only the settings below are touched:"
 msgstr ""
-#: setup-env.sh:2308
+#: setup-env.sh:2384
 msgid "No .env yet. One will be created from .env.example, with these settings filled in."
 msgstr ""
-#: setup-env.sh:2329
+#: setup-env.sh:2405
 msgid "Nothing to change."
 msgstr ""
-#: setup-env.sh:2338
+#: setup-env.sh:2414
 msgid "--dry-run: nothing written."
 msgstr ""
-#: setup-env.sh:2344
+#: setup-env.sh:2420
 msgid "Write these"
 msgstr ""
-#: setup-env.sh:2353
+#: setup-env.sh:2429
 msgid "Written. Bring the stack up with:"
 msgstr ""
-#: setup-env.sh:2355
+#: setup-env.sh:2431
 msgid "    docker compose up -d"
 msgstr ""

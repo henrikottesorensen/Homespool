@@ -391,7 +391,7 @@
     <value>An RTSP or HTTP address, for example {0}. Homespool registers it with the go2rtc service for you.</value>
   </data>
   <data name="Cameras_AttachedHelp" xml:space="preserve">
-    <value>Only cameras nobody has claimed are listed. A camera attached to the server belongs to the machine rather than to a team, so only an administrator can set one up.</value>
+    <value>Only unassigned cameras are listed. Cameras attached directly to this server can only be set up by an administrator.</value>
   </data>
   <data name="Cameras_Seen" xml:space="preserve">
     <value>seen {0}</value>
@@ -436,7 +436,7 @@
     <value>{0} ({1} warm-up)</value>
   </data>
   <data name="Printers_WarmUpExplained" xml:space="preserve">
-    <value>Homing, bed probing and heating, before the first plastic</value>
+    <value>Homing, bed probing, and heating before printing starts</value>
   </data>
   <data name="Printers_FilamentMetres" xml:space="preserve">
     <value>{0:N2} m</value>
@@ -601,7 +601,7 @@
     <comment>The braces are PrusaSlicer's own menu labels and a link, kept English: they have to match what a person sees in the slicer, which this application does not author.</comment>
   </data>
   <data name="Printers_PreheatWarning" xml:space="preserve">
-    <value>Both are refused while the printer is busy, {0}: changing a heater&apos;s target mid-print ruins the print without ending it, and the printer will not refuse it on your behalf.</value>
+    <value>Both are blocked while the printer is busy ({0}).</value>
   </data>
   <data name="Printers_CoolingIncluded" xml:space="preserve">
     <value>cooling included</value>
@@ -616,7 +616,7 @@
     <comment>One sentence and one key on purpose: the three conditions must be free to reorder in a language that wants them in another order.</comment>
   </data>
   <data name="Printers_ReadyConsequence" xml:space="preserve">
-    <value>Confirming lets the next queued print start. The printer will print onto whatever is on the sheet, including a finished part, and it will not refuse on your behalf.</value>
+    <value>Confirming lets the next queued print start. The printer cannot check whether the print sheet is clear, and will print onto anything left on it.</value>
   </data>
   <data name="Printers_ReadyNoCamera" xml:space="preserve">
     <value>No camera is attached to {0}, so you are answering without being able to see the printer from Homespool.</value>
@@ -666,7 +666,7 @@
     <value>Allow setting ready from Homespool</value>
   </data>
   <data name="Printers_RemoteReadyHelp" xml:space="preserve">
-    <value>Turn this on only if anyone using Homespool can tell whether the print sheet is empty. A camera that does not show the sheet is a reason to leave it off. With it off, marking ready means going to the printer and doing it at its own panel.</value>
+    <value>Only enable this if users can verify that the print sheet is empty (for example, via a camera aimed at the bed). When off, the printer must be marked ready at its own panel.</value>
   </data>
   <data name="Printers_RemoteReadySaved" xml:space="preserve">
     <value>Setting ready from Homespool is now allowed.</value>
@@ -732,7 +732,7 @@
     <value>Adding the passkey was cancelled or timed out. Try again.</value>
   </data>
   <data name="Passkeys_AlreadyThere" xml:space="preserve">
-    <value>That device or password manager already holds a passkey for this account. Choose another one to add a second.</value>
+    <value>That device or password manager already has a passkey for this account. Choose another one to add a second.</value>
   </data>
   <data name="Passkeys_RegistrationFailed" xml:space="preserve">
     <value>The passkey could not be added. Try again.</value>
@@ -1144,7 +1144,7 @@
     <comment>The password is not a figure of speech: firmware sends the printer&apos;s PrusaLink password in its INFO event (InfoEventDataDTO), the credential its own HTTP server accepts as X-Api-Key, and TelemetryWriter masks it in logs for that reason. Do not weaken this back to "token" - it was written from the wire.</comment>
   </data>
   <data name="Cert_Explanation" xml:space="preserve">
-    <value>Printers verify this server against a certificate it mints for itself. The certificate is issued {0} and then left alone - reissuing it automatically would drop every live printer connection each time an interface appeared, and quietly change what this server claims to be. So when this machine&apos;s addresses move, the fix is here rather than automatic.</value>
+    <value>Printers verify this server using a certificate issued by Homespool. It is issued {0} and not updated automatically, since doing so would drop active printer connections whenever a network address changes. If this machine’s addresses change, reissue it here.</value>
   </data>
   <data name="Cert_Once" xml:space="preserve">
     <value>once</value>
@@ -1280,10 +1280,10 @@
     <value>Expiry must be between 1 and 8760 hours.</value>
   </data>
   <data name="Validation_TextNotPrintable" xml:space="preserve">
-    <value>That text holds a control or invisible character, or a space other than the ordinary one.</value>
+    <value>Text cannot contain control characters, invisible characters, or non-standard spaces.</value>
   </data>
   <data name="Validation_EmailNotStorable" xml:space="preserve">
-    <value>That address holds a control or invisible character, or is longer than 254 characters.</value>
+    <value>Email addresses cannot contain control or invisible characters, and must be at most 254 characters.</value>
   </data>
   <data name="Invites_Revoked" xml:space="preserve">
     <value>Invitation revoked.</value>
@@ -1356,13 +1356,13 @@
     <value>This printer&apos;s firmware does not support using TLS with Homespool.</value>
   </data>
   <data name="Bundle_LegacyWhen" xml:space="preserve">
-    <value>Older firmware has a bug and cannot load a custom TLS certificate at all: the printer shows a TLS error and never sends any traffic. Updating it is the right fix - the firmware file can go on the same USB stick - and every model&apos;s newest release works. Only use HTTP without TLS if you are deliberately keeping the printer on an older firmware release.</value>
+    <value>Older firmware cannot load a custom TLS certificate and will fail with a TLS error. Updating to the latest firmware fixes this (the firmware file can go on the same USB stick). Only use plain HTTP if you need to keep the printer on an older firmware version.</value>
   </data>
   <data name="Bundle_LegacyCost" xml:space="preserve">
     <value>The printer sends its own token, every file you send it, its WiFi SSID, and the PrusaLink password it reports about itself, in clear text on your network - and anyone on the path can in theory alter its gcode and commands in flight, not just read them. Your other printers keep using TLS.</value>
   </data>
   <data name="Bundle_LegacyNotNeeded" xml:space="preserve">
-    <value>This printer last reported that it was running firmware {0}, which CAN load a TLS certificate - so there is no need for this, and choosing it here makes the printer less safe for no reason.</value>
+    <value>This printer last reported firmware {0}, which already supports custom TLS certificates. Using plain HTTP here is unnecessary and less secure.</value>
     <comment>{0} is the firmware version the printer stated, rendered as code.</comment>
   </data>
   <data name="Bundle_LegacyChoose" xml:space="preserve">
@@ -1373,7 +1373,7 @@
     <value>I understand this printer&apos;s communication will not be protected by TLS</value>
   </data>
   <data name="Bundle_TrustStore" xml:space="preserve">
-    <value>The zip carries {0} as well, and the ini sets {1}. That {2} the printer&apos;s trust store rather than adding to it, so while it is set the printer cannot talk to Prusa Connect. The same warning is written inside the ini, where it is read at the moment it matters.</value>
+    <value>The zip also includes {0}, and the ini sets {1}. This {2} the printer’s trust store instead of adding to it, so the printer cannot connect to Prusa Connect while it is set.</value>
   </data>
   <data name="Bundle_FirmwareFloor" xml:space="preserve">
     <value>Requires newer printer firmware that can load a custom TLS certificate. Update the printer to its newest firmware version first. Older firmware shows {0} without ever connecting to Homespool.</value>
@@ -1386,7 +1386,7 @@
     <value>What the file will contain, for {0}. Choosing a different address above changes the {1} line to match.</value>
   </data>
   <data name="Bundle_CertIssuedTooEarly" xml:space="preserve">
-    <value>In a container that usually means the certificate was issued before {0} was set, so it covers only addresses inside the container - which work from in there and nowhere else. Set the address printers should use, then reissue under {1}.</value>
+    <value>In a container, this usually means the certificate was issued before {0} was set and only covers internal container addresses. Set the address printers should use, then reissue the certificate under {1}.</value>
   </data>
   <data name="Printers_ClaimWrongServer" xml:space="preserve">
     <value>This also assumes the printer is already pointed at this server (its {0} sets the hostname). If it still talks to Prusa Connect, the code on its screen came from {1} and will never work here.</value>
@@ -1488,7 +1488,7 @@
     <value>Live</value>
   </data>
   <data name="Cameras_LiveStalled" xml:space="preserve">
-    <value>The live picture stopped arriving. Showing the still picture instead.</value>
+    <value>Live view stalled. Showing the still picture instead.</value>
   </data>
   <data name="LiveView_Title" xml:space="preserve">
     <value>Camera streaming</value>
@@ -1498,10 +1498,10 @@
     <comment>The Admin menu entry for the /Admin/LiveView page. The key follows the page name, as its sibling nav keys do; the label does not have to.</comment>
   </data>
   <data name="Nav_LiveViewTitle" xml:space="preserve">
-    <value>Whether cameras can be watched live, and from where</value>
+    <value>Live camera streaming status and external access</value>
   </data>
   <data name="LiveView_Intro" xml:space="preserve">
-    <value>A camera whose video is H.264 can be watched live from its printer's page. The video travels straight from the camera stream server to the browser, so the browser has to be told an address it can reach.</value>
+    <value>Cameras using WebRTC connect directly from the camera stream server to the browser, so browsers need a reachable address.</value>
   </data>
   <data name="LiveView_Working" xml:space="preserve">
     <value>Working</value>
@@ -1510,7 +1510,7 @@
     <value>Browsers are told to use {0}.</value>
   </data>
   <data name="LiveView_NoAddress" xml:space="preserve">
-    <value>No address could be worked out, so nothing can be watched live and the button does not appear. It is taken from PRINTER_HOST; set that to a name this machine answers to, or set WEBRTC_CANDIDATE to the address and port a browser should use. Still pictures are unaffected.</value>
+    <value>No reachable address could be determined, so live view is disabled. Set PRINTER_HOST to a hostname this machine answers to, or set WEBRTC_CANDIDATE to the address and port browsers should use. Still pictures are unaffected.</value>
   </data>
   <data name="LiveView_StunHeading" xml:space="preserve">
     <value>Watching from outside your network</value>
@@ -1522,7 +1522,7 @@
     <value>STUN off</value>
   </data>
   <data name="LiveView_StunExplained" xml:space="preserve">
-    <value>Watching from your own network needs nothing here. To watch from outside it, the stream server can ask a public STUN server what this deployment's public address is — which is off unless you turn it on, because it means contacting somebody else's server.</value>
+    <value>Viewing on your local network needs no configuration here. For external access, the stream server can query a public STUN server to discover your public IP address. This is off by default since it contacts a third-party server.</value>
   </data>
   <data name="Account_AccessDeniedTitle" xml:space="preserve">
     <value>Access denied</value>
@@ -1585,10 +1585,10 @@
     <value>({0} is false), so the bundle carries no certificate and this printer&apos;s token will cross the network in clear.</value>
   </data>
   <data name="Bundle_NoReachableAddress" xml:space="preserve">
-    <value>This printer is provisioned, but no bundle can be built: the certificate carries no address a printer could actually reach.</value>
+    <value>This printer is provisioned, but no bundle can be generated because the certificate contains no address reachable by a printer.</value>
   </data>
   <data name="Cert_AuthorityReplaceCost" xml:space="preserve">
-    <value>Replacing this one means a USB visit to every printer - it is their entire trust store and cannot be sent over the network. Plan it well ahead.</value>
+    <value>Replacing the certificate authority requires updating every printer via USB stick, since it cannot be updated over the network. Plan ahead.</value>
   </data>
   <data name="Cert_AddressNotCovered" xml:space="preserve">
     <value>The address printers are told to use is not in the certificate, so no provisioning bundle can be produced for it and any printer connecting to it cannot verify this server.</value>
@@ -1597,16 +1597,16 @@
     <value>This machine has addresses the certificate does not cover. That is only a problem for printers told to use one of them - the ones using a covered address are unaffected.</value>
   </data>
   <data name="Cert_DroppingExplanation" xml:space="preserve">
-    <value>These names are covered today and detection from inside this container did not find them, so they would not be carried over. That is usually right - a certificate should only vouch for what a printer can reach. But</value>
+    <value>These addresses are currently in the certificate but were not detected from inside the container, so they will be dropped unless kept below. However,</value>
   </data>
   <data name="Cert_DroppingConsequence" xml:space="preserve">
-    <value>once the new certificate is served, reporting a bare TLS error that names nothing, and putting it back means a USB visit to repoint it.</value>
+    <value>once the new certificate is active, showing only a generic TLS error, and fixing it requires updating the printer via USB stick.</value>
   </data>
   <data name="Cert_Keep" xml:space="preserve">
     <value>keep {0}</value>
   </data>
   <data name="Cert_ReloadExplanation" xml:space="preserve">
-    <value>because the proxy is what presents this certificate to printers, and it read the current one when it started. The application itself keeps running. A printer that is already connected keeps meeting the old certificate until it next reconnects, since the reload is graceful and does not interrupt live connections. Nothing is needed at the printers either: both certificates are signed by the authority, which this does not touch.</value>
+    <value>because the proxy serves this certificate to printers and only loads it at startup or reload. Homespool itself stays running, and connected printers keep using the old certificate until they reconnect. No changes are needed on the printers since the certificate authority stays the same.</value>
   </data>
   <data name="Nav_CertificateTitle" xml:space="preserve">
     <value>Printer certificate</value>
@@ -1798,7 +1798,7 @@
     <value>Queued {0}.</value>
   </data>
   <data name="Files_PrinterReadOnly" xml:space="preserve">
-    <value>You may read that printer but not use it.</value>
+    <value>You can view this printer, but you do not have permission to use it.</value>
   </data>
   <data name="Files_NoSuchFile" xml:space="preserve">
     <value>There is no file named {0}.</value>
@@ -2004,7 +2004,7 @@
     <comment>Appended after Account_EmailChangeThanks, as a whole sentence rather than a fragment - the two are joined with a space by the page.</comment>
   </data>
   <data name="Cert_Reissued" xml:space="preserve">
-    <value>Reissued for {0}, valid until {1}. RELOAD THE PROXY to serve it - run &quot;docker compose exec proxy nginx -s reload&quot;. New connections get it immediately; a printer that is already connected keeps meeting the previous certificate until it next reconnects, which is harmless because both are signed by the same authority. Nothing is needed at the printers themselves: that authority has not changed.</value>
+    <value>Certificate reissued for {0}, valid until {1}. Reload the proxy to activate it: run &quot;docker compose exec proxy nginx -s reload&quot;. New connections will use it immediately, and connected printers will switch over when they next reconnect. No changes are needed on the printers.</value>
     <comment>{0} is the list of names, {1} the expiry date. The command stays as it is - it is typed into a shell. Plain text with no markup: this renders as-is, and literal asterisks around the important sentence would undermine it.</comment>
   </data>
   <data name="Error_FileNameConflict" xml:space="preserve">
@@ -2017,7 +2017,7 @@
     <value>A file of that name already exists.</value>
   </data>
   <data name="Error_IncompatiblePrinterModel" xml:space="preserve">
-    <value>‘{0}’ is sliced for {1} and this printer is a {2}, so it has not been queued: the speeds and accelerations it asks for are not ones this machine should be run at. Send it to a {1}, or re-slice it for this printer.</value>
+    <value>‘{0}’ was sliced for {1} and cannot be printed on {2}.</value>
     <comment>{0} is the file, {1} the model it was sliced for, {2} this printer's model. Directional - a file sliced for an older model is queued without comment. Refused rather than held, because no change to this printer would make it printable.</comment>
   </data>
   <data name="Error_NoSuchFile" xml:space="preserve">
@@ -2036,7 +2036,7 @@
     <value>‘{0}’ is not a file a printer would accept.</value>
   </data>
   <data name="Error_FileNameCharacters" xml:space="preserve">
-    <value>‘{0}’ has characters a file name may not carry: quotes, angle brackets, backslashes, * : | ?, or control or invisible characters. Rename it and upload it again.</value>
+    <value>‘{0}’ contains disallowed characters (quotes, angle brackets, backslashes, * : | ?, or control/invisible characters). Rename it and upload it again.</value>
   </data>
   <data name="Error_FileNameTooLong" xml:space="preserve">
     <value>‘{0}’ is longer than a printer can hold: at most {1} characters. Shorten the name and upload it again.</value>
@@ -2045,7 +2045,7 @@
     <value>‘{0}’ is longer than the server can store: at most {1} bytes, and letters outside A–Z take more than one. Shorten the name and upload it again.</value>
   </data>
   <data name="Error_FileNameUnusable" xml:space="preserve">
-    <value>File name is empty, or is a directory reference, once its directory part is removed.</value>
+    <value>That is not a valid file name.</value>
   </data>
   <data name="Error_PrinterInstallingFirmware" xml:space="preserve">
     <value>Firmware is being installed on {0}. Send files to it once it is back.</value>
@@ -2209,11 +2209,11 @@
     <comment>{0} is the file name, {1} the size on the printer, {2} the size here.</comment>
   </data>
   <data name="Queue_HoldAbrasiveFilament" xml:space="preserve">
-    <value>{0} is sliced for abrasive filament and this printer reports no hardened nozzle, which such filament would wear open. Fit a hardened nozzle and tell the printer, or queue this on a printer that has one.</value>
+    <value>{0} is sliced for abrasive filament, which requires a hardened nozzle. Fit a hardened nozzle and update the printer settings, or queue this on a printer that has one.</value>
     <comment>Held rather than warned about, unlike the nozzle-size check: this one costs hardware, and a worn nozzle goes on reporting its original diameter afterwards. Lifts by itself once the printer reports a hardened nozzle.</comment>
   </data>
   <data name="Queue_HoldIncompatibleModel" xml:space="preserve">
-    <value>{0} is sliced for a different printer model, and the speeds and accelerations it asks for are not ones this machine should be run at. Slice it for this printer instead.</value>
+    <value>{0} was sliced for a different printer model and cannot be printed on this machine. Re-slice it for this printer.</value>
     <comment>Directional: a file sliced for an older model prints here without comment. Only a file meant for a faster machine is held.</comment>
   </data>
   <data name="Queue_HoldFileExistsUnknownSize" xml:space="preserve">
@@ -2221,7 +2221,7 @@
     <comment>Deliberately not merged with Queue_HoldFileExists: one says the file is demonstrably not ours, this one says it cannot be confirmed either way, and a reader acts differently on each.</comment>
   </data>
   <data name="Queue_HoldPrintStartUnresolved" xml:space="preserve">
-    <value>The printer was asked to print {0} and never said whether it did. It is printing something it will not name, so this is holding rather than risk printing the same thing twice. Check the printer: cancel this print if it already ran, or queue it again if it did not.</value>
+    <value>The printer did not confirm whether {0} started, and is currently printing an unnamed file. The queue is held to avoid printing it twice. Check the printer, then cancel this print if it already started or queue it again if not.</value>
     <comment>{0} is the file name. The only hold about something we do not know rather than something we do, so it says what was not established and hands the decision over. Both actions are named because either can be right and nothing here can tell which.</comment>
   </data>
   <data name="Queue_HoldTransferRefused" xml:space="preserve">
@@ -2229,7 +2229,7 @@
     <comment>{0} is the file name, {1} how many refusals (always more than one), {2} the printer's own words, untranslated and quoted as sent. Queueing it again is what lifts this hold and starts a fresh set of attempts.</comment>
   </data>
   <data name="Queue_HoldFileUnreadable" xml:space="preserve">
-    <value>{0} is still stored here but could not be read to send it to the printer. This is a problem with this server, not the printer - the file's permissions or the disk it is on - and the queue carries on by itself once the file can be read.</value>
+    <value>{0} could not be read from server storage (check file permissions or disk health). The queue will resume automatically once the file is readable.</value>
     <comment>{0} is the file name. Names no action on the printer page because none there helps: the fix is on the server, and the hold lifts itself within a minute of it.</comment>
   </data>
   <data name="Queue_HoldFileTooLarge" xml:space="preserve">
@@ -2241,7 +2241,7 @@
     <comment>{0} is the file name. Somebody stopped the download on the printer itself, so the queue does not argue with them. Queueing it again is what lifts this hold.</comment>
   </data>
   <data name="Queue_HoldTransferAborted" xml:space="preserve">
-    <value>The printer took {0} and gave up the transfer {1} times in a row. Trying again has not helped, so the queue has stopped. Check the printer page, then cancel this print, or queue it again to retry.</value>
+    <value>The printer aborted the transfer of {0} {1} times in a row, so the queue has stopped. Check the printer page, then cancel this print or queue it again to retry.</value>
     <comment>{0} is the file name, {1} how many times (always more than one). Unlike a refusal, the printer accepted each attempt and then abandoned the download, and it gives no reason. Queueing it again lifts this hold and starts a fresh set of attempts.</comment>
   </data>
   <data name="Queue_HoldPrintRefused" xml:space="preserve">
@@ -2249,7 +2249,7 @@
     <comment>{0} is the file name, {1} how many refusals (always more than one), {2} the printer's own words, untranslated and quoted as sent. The printer reported itself ready each time, so the thing to check is at the machine rather than on the page. Queueing it again lifts this hold and starts a fresh set of attempts.</comment>
   </data>
   <data name="Queue_HoldPrinterPathUnknown" xml:space="preserve">
-    <value>{0} arrived on the printer, but the printer has not said what it calls the file, and printing it under a guessed name could print a different one. The queue has stopped. Check the printer&apos;s drive, then cancel this print, or queue it again to ask again.</value>
+    <value>{0} was transferred, but the printer has not reported its filename on the drive, so the queue has stopped. Check the printer’s drive, then cancel this print or queue it again to retry.</value>
     <comment>{0} is the file name. The printer gives every file a short name of its own on the drive, and a print has to be started by that name; asking for a quarter of an hour has not brought it. Queueing it again lifts this hold and the printer is asked afresh.</comment>
   </data>
   <data name="Queue_WarnAbrasiveNeedsHardened" xml:space="preserve">
@@ -2340,7 +2340,7 @@
     <value>tls = False: this printer&apos;s token crosses the network in clear, and so does everything it says afterwards. That is a setting for reading the wire on a network you control.</value>
   </data>
   <data name="Ini_SectionScope" xml:space="preserve">
-    <value>Only [service::connect] is written here. Your [network] section and wifi credentials are yours - this server has never had them.</value>
+    <value>Only [service::connect] is included here. Your [network] settings and Wi-Fi credentials are untouched.</value>
   </data>
   <data name="Readme_Title" xml:space="preserve">
     <value>Provisioning bundle for {0}</value>
@@ -2377,9 +2377,9 @@
     <value>1. Unzip onto a USB stick</value>
   </data>
   <data name="Readme_Step1Body" xml:space="preserve">
-    <value>Copy the files to the **top level** of the stick - not into a folder. If you end up with a folder on the stick, the printer will not find anything and will not tell you why.
+    <value>Copy the files to the **root** of the USB stick, not inside a folder (otherwise the printer will silently ignore them).
 
-A stick that already works with your printer is the right stick. If you are formatting a new one, use FAT32.</value>
+Use a USB stick that already works with your printer, or format a new one as FAT32.</value>
   </data>
   <data name="Readme_Step2Heading" xml:space="preserve">
     <value>2. Put the stick in the printer</value>
@@ -2394,10 +2394,10 @@ A stick that already works with your printer is the right stick. If you are form
     <value>`connect.der` is the certificate authority your printer will validate this server&apos;s certificate against, and the ini tells it to use that file and nothing else. One without the other does not work: the ini alone leaves the printer with no way to verify the server, and the certificate alone is never read.</value>
   </data>
   <data name="Readme_Step3PlainHeading" xml:space="preserve">
-    <value>3. This bundle has no certificate, deliberately</value>
+    <value>3. No certificate included (plain HTTP)</value>
   </data>
   <data name="Readme_Step3PlainBody" xml:space="preserve">
-    <value>This server is configured to talk to printers over plain HTTP, so there is nothing for the printer to verify and no `connect.der` in the zip. The token below crosses your network in clear text. That is a setting for testing, not for a printer you rely on.</value>
+    <value>This server is configured for plain HTTP, so no `connect.der` is included. The token is sent over your network in clear text; this mode is intended for testing only.</value>
   </data>
   <data name="Readme_Step4Heading" xml:space="preserve">
     <value>4. Load the settings</value>
@@ -2417,7 +2417,7 @@ A stick that already works with your printer is the right stick. If you are form
     <value>When it has worked, delete the file</value>
   </data>
   <data name="Readme_DeleteBody" xml:space="preserve">
-    <value>`prusa_printer_settings.ini` contains a token that is this printer&apos;s password to your server. Once the printer has connected, delete it from the stick. Nothing needs it again - the printer has kept what it needs.</value>
+    <value>`prusa_printer_settings.ini` contains this printer’s authentication token. Delete it from the USB stick once the printer has connected — the printer saves the settings internally.</value>
   </data>
   <data name="Readme_NoConnectHeading" xml:space="preserve">
     <value>While this bundle is loaded, the printer cannot use Prusa Connect</value>
@@ -2429,16 +2429,16 @@ A stick that already works with your printer is the right stick. If you are form
     <value>If it does not work</value>
   </data>
   <data name="Readme_TroubleConfigFailed" xml:space="preserve">
-    <value>**The printer says the config failed to load.** Something edited the file. It is sensitive about comment characters (`#` only, never `;`) and about being complete - every key has to be there. Re-download the bundle rather than repairing it by hand; that is the entire reason it is generated.</value>
+    <value>**The printer says the config failed to load.** The file was likely modified. Prusa firmware only allows `#` comments (not `;`) and requires all keys to be present. Re-download a fresh bundle instead of editing it by hand.</value>
   </data>
   <data name="Readme_TroubleTls" xml:space="preserve">
     <value>**The printer says there is a TLS or certificate error.** Four usual causes, in order of likelihood: the firmware is too old to load a custom certificate at all, which the printer shows as `Bug: TLS error` — update it to the newest firmware for its model, then load the settings again; `connect.der` was not copied alongside the ini; the server&apos;s certificate has been reissued since this bundle was downloaded, so download a fresh one; or the printer&apos;s clock is far enough out to reject the certificate, which fixes itself once it has been on a network with internet access for a minute.</value>
   </data>
   <data name="Readme_TroubleNothing" xml:space="preserve">
-    <value>**Nothing happens at all.** Check the printer can reach `{0}` on port `{1}` from where it sits - a different wifi network or a firewall between the two is the usual answer.</value>
+    <value>**Nothing happens.** Check that the printer can reach `{0}` on port `{1}` — a separate Wi-Fi network or firewall is the most common cause.</value>
   </data>
   <data name="Readme_TroubleStopped" xml:space="preserve">
-    <value>**It worked for weeks and then stopped.** Most likely this server&apos;s address changed. Your router hands it out on a lease, and a reboot or a busy network can move it. Give this server a **static lease** - sometimes called a DHCP reservation, or address binding - in your router&apos;s settings. It takes a minute and it is the one change that stops this recurring; without it, every move means walking a stick to every printer again.</value>
+    <value>**It worked for a while and then stopped.** The server’s IP address has probably changed. Assign this server a **DHCP reservation** (also called a static lease or address binding) in your router settings so you do not have to reprovision your printers via USB again.</value>
     <comment>Correctly says a static lease is also called a DHCP reservation. Bundle_AddressUntilLeaseMoves used to offer the two as alternatives, which they are not.</comment>
   </data>
   <data name="Readme_TroubleLostDownload" xml:space="preserve">
@@ -2695,7 +2695,7 @@ A stick that already works with your printer is the right stick. If you are form
     <value>This removes the printer and everything recorded about it: its telemetry, its events, its print history, anything waiting in its queue, its enrolment, and any camera watching it. Files you have uploaded are kept. None of the rest can be recovered.</value>
   </data>
   <data name="Printers_RemoveKnocking" xml:space="preserve">
-    <value>The printer itself is not told. It keeps its credential until somebody registers it again at its own panel, so until then it goes on connecting here and being turned away.</value>
+    <value>The printer itself is not notified and will keep trying to connect with its old token until it is re-registered at its panel.</value>
   </data>
   <data name="Printers_RemoveConfirmLabel" xml:space="preserve">
     <value>Type {0} to confirm</value>
@@ -2725,7 +2725,7 @@ A stick that already works with your printer is the right stick. If you are form
     <value>Settings</value>
   </data>
   <data name="Settings_Intro" xml:space="preserve">
-    <value>Settings for this whole deployment, stored on the data volume. Ports, directories and the address printers connect to are deliberately not here: they live in .env and compose.yaml, because they have to match what Docker actually publishes and mounts. Changing them here could not make Docker agree.</value>
+    <value>Deployment-wide settings stored on the data volume. Ports, directories, and the printer server address are configured in .env and compose.yaml instead, since they must match the Docker configuration.</value>
   </data>
   <data name="Settings_Save" xml:space="preserve">
     <value>Save settings</value>
@@ -2740,13 +2740,13 @@ A stick that already works with your printer is the right stick. If you are form
     <value>Restart</value>
   </data>
   <data name="Nav_RestartTitle" xml:space="preserve">
-    <value>Restart the service, so settings that wait for a restart take effect</value>
+    <value>Restart Homespool to apply pending settings</value>
   </data>
   <data name="Restart_Title" xml:space="preserve">
     <value>Restart Homespool</value>
   </data>
   <data name="Restart_Intro" xml:space="preserve">
-    <value>Homespool restarts. The service is unavailable for up to a minute.</value>
+    <value>Homespool will restart and be unavailable for up to a minute.</value>
   </data>
   <data name="Restart_Transfers" xml:space="preserve">
     <value>A restart breaks these file transfers:</value>
@@ -2761,7 +2761,7 @@ A stick that already works with your printer is the right stick. If you are form
     <value>Telemetry is held in memory, so a restart discards the recorded samples and events. Each printer’s last-known state is kept.</value>
   </data>
   <data name="Restart_Printing" xml:space="preserve">
-    <value>These printers have a print on them. The prints will carry on, but no data is recorded about them until Homespool has finished restarting:</value>
+    <value>These printers are currently printing. Prints will continue, but telemetry will not be recorded until Homespool finishes restarting:</value>
   </data>
   <data name="Restart_NothingInterrupted" xml:space="preserve">
     <value>Nothing is in progress that a restart would interrupt.</value>
@@ -2770,7 +2770,7 @@ A stick that already works with your printer is the right stick. If you are form
     <value>Restart now</value>
   </data>
   <data name="Restart_InProgress" xml:space="preserve">
-    <value>Restarting. This page moves on to the settings when Homespool answers again; if it has not after a few minutes, reload it.</value>
+    <value>Restarting. You will be redirected to Settings once Homespool is back online; if that does not happen after a few minutes, reload the page.</value>
   </data>
   <data name="Settings_NotSaved" xml:space="preserve">
     <value>Nothing was saved. Correct the values marked below.</value>
@@ -2791,7 +2791,7 @@ A stick that already works with your printer is the right stick. If you are form
     <value>Applies when each printer next connects</value>
   </data>
   <data name="Nav_SettingsTitle" xml:space="preserve">
-    <value>Change what this deployment does</value>
+    <value>Configure server settings</value>
   </data>
   <data name="Settings_Section_Security" xml:space="preserve">
     <value>Account security</value>
@@ -2818,40 +2818,40 @@ A stick that already works with your printer is the right stick. If you are form
     <value>Hostname passkeys are bound to (empty turns passkeys off)</value>
   </data>
   <data name="Settings_Label_Security_RememberedSessionDays" xml:space="preserve">
-    <value>How many days a remembered sign-in lasts unused</value>
+    <value>Remembered sign-in expiry (days of inactivity)</value>
   </data>
   <data name="Settings_Label_AttemptLimits_MaxFailedAttempts" xml:space="preserve">
     <value>Failed sign-ins before the account is locked</value>
   </data>
   <data name="Settings_Label_Invitations_LifetimeHours" xml:space="preserve">
-    <value>How long an invitation stays valid, in hours</value>
+    <value>Invitation lifetime (hours)</value>
   </data>
   <data name="Settings_Label_PrintFiles_MaxUploadBytes" xml:space="preserve">
-    <value>Largest upload, in bytes</value>
+    <value>Maximum upload size (bytes)</value>
   </data>
   <data name="Settings_Label_PrusaConnect_RegistrationCodeLifetimeMinutes" xml:space="preserve">
-    <value>How long a claim code lasts, in minutes</value>
+    <value>Claim code lifetime (minutes)</value>
   </data>
   <data name="Settings_Label_PrusaConnect_CommandResponseTimeoutSeconds" xml:space="preserve">
-    <value>Wait for a printer to answer a command, in seconds</value>
+    <value>Printer command timeout (seconds)</value>
   </data>
   <data name="Settings_Label_PrusaConnect_TransferOfferMaxLifetimeMinutes" xml:space="preserve">
-    <value>Longest a file transfer to a printer may take, in minutes</value>
+    <value>Maximum file transfer time (minutes)</value>
   </data>
   <data name="Settings_Label_Storage_MinimumSampleIntervalSeconds" xml:space="preserve">
-    <value>Shortest gap between stored samples, in seconds</value>
+    <value>Minimum interval between stored samples (seconds)</value>
   </data>
   <data name="Settings_Label_Storage_TelemetryRetentionDays" xml:space="preserve">
-    <value>Keep telemetry for, in days</value>
+    <value>Telemetry retention (days)</value>
   </data>
   <data name="Settings_Label_Storage_EventRetentionDays" xml:space="preserve">
-    <value>Keep events for, in days</value>
+    <value>Event retention (days)</value>
   </data>
   <data name="Settings_Label_Storage_MaxEventsPerPrinter" xml:space="preserve">
-    <value>Most events kept per printer</value>
+    <value>Maximum events kept per printer</value>
   </data>
   <data name="Settings_Label_Storage_MaxSamplesPerPrinter" xml:space="preserve">
-    <value>Most samples kept per printer</value>
+    <value>Maximum samples kept per printer</value>
   </data>
   <data name="Settings_Label_Storage_TelemetryInMemory" xml:space="preserve">
     <value>Keep telemetry in memory only, losing it on restart</value>
@@ -2860,22 +2860,22 @@ A stick that already works with your printer is the right stick. If you are form
     <value>Rows buffered before writing</value>
   </data>
   <data name="Settings_Label_Storage_WriteFlushIntervalSeconds" xml:space="preserve">
-    <value>Longest a buffered row waits, in seconds</value>
+    <value>Maximum buffer flush interval (seconds)</value>
   </data>
   <data name="Settings_Label_Cameras_RefreshFloorSeconds" xml:space="preserve">
-    <value>Shortest gap between camera fetches, in seconds</value>
+    <value>Minimum interval between camera snapshot fetches (seconds)</value>
   </data>
   <data name="Settings_Label_Cameras_MaxAgeSeconds" xml:space="preserve">
-    <value>Oldest picture still shown, in seconds</value>
+    <value>Maximum cached picture age (seconds)</value>
   </data>
   <data name="Settings_Label_Cameras_TimeoutSeconds" xml:space="preserve">
-    <value>Wait for a camera to answer, in seconds</value>
+    <value>Camera response timeout (seconds)</value>
   </data>
   <data name="Settings_Label_Cameras_MaxFrameBytes" xml:space="preserve">
-    <value>Largest picture accepted, in bytes</value>
+    <value>Maximum picture size (bytes)</value>
   </data>
   <data name="Settings_Label_Cameras_MaxMjpegStreamsPerUser" xml:space="preserve">
-    <value>Live MJPEG streams one account may have open at once</value>
+    <value>Maximum simultaneous MJPEG streams per account</value>
   </data>
   <data name="Settings_Label_Cameras_WebRtcStunServer" xml:space="preserve">
     <value>STUN server, contacted only when allowed</value>
@@ -2887,10 +2887,10 @@ A stick that already works with your printer is the right stick. If you are form
     <value>SMTP port</value>
   </data>
   <data name="Settings_Label_Smtp_UseImplicitTls" xml:space="preserve">
-    <value>Encrypted from the first byte (port 465)</value>
+    <value>Use implicit TLS (port 465)</value>
   </data>
   <data name="Settings_Label_Smtp_DisableTls" xml:space="preserve">
-    <value>No encryption at all</value>
+    <value>Disable TLS (unencrypted)</value>
   </data>
   <data name="Settings_Label_Smtp_UserName" xml:space="preserve">
     <value>SMTP username</value>
@@ -2905,7 +2905,7 @@ A stick that already works with your printer is the right stick. If you are form
     <value>From name</value>
   </data>
   <data name="Settings_Label_Smtp_TimeoutSeconds" xml:space="preserve">
-    <value>Give up after, in seconds</value>
+    <value>SMTP timeout (seconds)</value>
   </data>
   <data name="Settings_Label_Smtp_ProbeOnStartup" xml:space="preserve">
     <value>Check the SMTP server at startup</value>
@@ -2917,7 +2917,7 @@ A stick that already works with your printer is the right stick. If you are form
     <value>Telemetry</value>
   </data>
   <data name="Settings_ConfirmHeading" xml:space="preserve">
-    <value>Read this before it takes effect</value>
+    <value>Confirm this change</value>
   </data>
   <data name="Settings_ConfirmButton" xml:space="preserve">
     <value>I understand, apply it</value>
@@ -2926,10 +2926,10 @@ A stick that already works with your printer is the right stick. If you are form
     <value>Leave it as it is</value>
   </data>
   <data name="Settings_Confirm_Security_RequireTwoFactor" xml:space="preserve">
-    <value>Every account without an authenticator is sent to enrol before it can do anything else. Any personal access token belonging to such an account stops working immediately, and fails as a 401 that explains nothing - so integrations break before their owners know why. Signing in with a passkey never asks for the code: a passkey is a complete sign-in on its own, and this setting only requires that the account holds an authenticator.</value>
+    <value>Accounts without an authenticator app will be prompted to set one up before using Homespool, and their API tokens will stop working immediately (returning HTTP 401) until they do. Passkey sign-ins still will not prompt for a code, though the account must still have an authenticator app configured.</value>
   </data>
   <data name="Settings_Refuse_Security_RequireTwoFactor" xml:space="preserve">
-    <value>Set up an authenticator on your own account first. The requirement applies to accounts rather than sessions, so turning it on without one would send you to enrol and leave you unable to reach this page - or to undo it.</value>
+    <value>Set up an authenticator app on your own account first so you do not lock yourself out of this page.</value>
   </data>
   <data name="Settings_TestMail" xml:space="preserve">
     <value>Test the mail server</value>
@@ -2947,7 +2947,7 @@ A stick that already works with your printer is the right stick. If you are form
     <value>Type the password again. The server, its connection settings or the username have changed, and a saved password can only be used with the server and username it was saved with.</value>
   </data>
   <data name="Settings_Refuse_SealedSecretExpired" xml:space="preserve">
-    <value>Type the password again. The question went unanswered too long to reuse the password typed earlier.</value>
+    <value>The confirmation expired before your changes were saved. Please enter the password again.</value>
   </data>
   <data name="Settings_Refuse_NotAWholeNumber" xml:space="preserve">
     <value>Enter a whole number from {0} to {1}.</value>
@@ -2956,10 +2956,10 @@ A stick that already works with your printer is the right stick. If you are form
     <value>Enter a number from {0} to {1}.</value>
   </data>
   <data name="Settings_Refuse_UnreadableValue" xml:space="preserve">
-    <value>This setting cannot hold that value.</value>
+    <value>Invalid value for this setting.</value>
   </data>
   <data name="Settings_Confirm_Smtp_Host" xml:space="preserve">
-    <value>Nothing changes until this deployment restarts. After it does, a new account must confirm its address before it can sign in, where today one is created already confirmed - so a mail server that does not actually work leaves new people unable to get in. Test it with the button below first. Password reset starts working, and administrators begin receiving health alerts by mail. Accounts that already exist are not affected.</value>
+    <value>This takes effect after a restart. Once active, new accounts must confirm their email address before signing in — test the mail server below first so new users are not locked out. Password resets will also be enabled, and administrators will receive service health alerts by email. Existing accounts are unaffected.</value>
   </data>
   <data name="LiveView_StunElsewhere" xml:space="preserve">
     <value>This is changed on the settings page, under camera settings.</value>
@@ -2971,10 +2971,10 @@ A stick that already works with your printer is the right stick. If you are form
     <value>Saving a change restarts the camera stream server, which briefly disconnects anyone watching live</value>
   </data>
   <data name="LiveView_StunNotYetApplied" xml:space="preserve">
-    <value>The stream server has not taken this choice yet. It is asked again until it does.</value>
+    <value>The stream server has not applied this setting yet; Homespool will keep retrying.</value>
   </data>
   <data name="Settings_Confirm_Cameras_WebRtcStunEnabled" xml:space="preserve">
-    <value>This deployment stops being self-contained. Your public address is discovered by asking the STUN server named above - a third party - and is then placed in every offer the stream server makes, to anyone permitted to watch. Nothing about what you print is sent anywhere either way, and watching from your own network needs none of this.</value>
+    <value>The camera stream server will contact the external STUN server above to discover your public IP address and include it in WebRTC connections for authorised viewers. No print data is sent, and this is not needed for viewing on your local network.</value>
   </data>
   <data name="Settings_AppliesNote" xml:space="preserve">
     <value>Changes apply immediately unless a field says otherwise.</value>
@@ -3016,7 +3016,7 @@ A stick that already works with your printer is the right stick. If you are form
     <value>Confirm it is you first</value>
   </data>
   <data name="StepUp_ConfirmFirstWhy" xml:space="preserve">
-    <value>This outlives your sign-in, so it asks for a recent confirmation that it is you. Any of the ways you sign in will do, and one confirmation is good for ten minutes.</value>
+    <value>This action requires a recent confirmation of your identity. Confirm with any of your sign-in methods; this lasts for 10 minutes.</value>
   </data>
   <data name="StepUp_YourProvider" xml:space="preserve">
     <value>your provider</value>
@@ -3037,7 +3037,7 @@ A stick that already works with your printer is the right stick. If you are form
     <value>Users</value>
   </data>
   <data name="AdminUsers_Explanation" xml:space="preserve">
-    <value>Every account on this deployment, what it signs in with, and whether it may.</value>
+    <value>All accounts, how they sign in, and their current status.</value>
   </data>
   <data name="AdminUsers_Authenticator" xml:space="preserve">
     <value>Authenticator</value>
@@ -3082,10 +3082,10 @@ A stick that already works with your printer is the right stick. If you are form
     <value>Clear lockout</value>
   </data>
   <data name="AdminUsers_DeactivateWhy" xml:space="preserve">
-    <value>Deactivating closes an account: no password, passkey, authenticator code or API token is accepted afterwards, and its tokens are deleted rather than suspended. The account keeps its name, its teams and its history, and can be reopened here — accounts are never deleted, so that the record of who printed and who stopped a print stays true. A browser already signed in is signed out on its next page.</value>
+    <value>Deactivating blocks all sign-ins, permanently revokes any API tokens, and signs out active sessions on their next request. The account keeps its teams and print history and can be reactivated later.</value>
   </data>
   <data name="AdminUsers_PasskeysExplanation" xml:space="preserve">
-    <value>Revoke a passkey if its owner has lost the device it lives on: a browser signed in with it is signed out on its next page, and they can still sign in with their password and enrol another.</value>
+    <value>Revoke a passkey if the device it is stored on is lost. Active sessions using it are signed out on the next page load, and the user can still sign in with a password and add a new passkey.</value>
   </data>
   <data name="AdminUsers_PasskeySynced" xml:space="preserve">
     <value>Synced across the owner's devices</value>
@@ -3115,10 +3115,10 @@ A stick that already works with your printer is the right stick. If you are form
     <value>Account deactivated, and its {0} API tokens revoked.</value>
   </data>
   <data name="AdminUsers_Reactivated" xml:space="preserve">
-    <value>Account reactivated. Its API tokens are not restored; the owner creates new ones.</value>
+    <value>Account reactivated. Previous API tokens are not restored; the user will need to create new ones.</value>
   </data>
   <data name="AdminUsers_NoTokensToRevoke" xml:space="preserve">
-    <value>That account holds no API tokens.</value>
+    <value>This account has no API tokens.</value>
   </data>
   <data name="AdminUsers_RevokedOneToken" xml:space="preserve">
     <value>One API token revoked.</value>
@@ -3127,10 +3127,10 @@ A stick that already works with your printer is the right stick. If you are form
     <value>{0} API tokens revoked.</value>
   </data>
   <data name="AdminUsers_LockoutCleared" xml:space="preserve">
-    <value>Lockout cleared. The account can sign in and ask for mail again.</value>
+    <value>Lockout cleared. The user can sign in and request account emails again.</value>
   </data>
   <data name="AdminUsers_RefusedSelf" xml:space="preserve">
-    <value>You cannot deactivate your own account: an administrator who closes their own account is the one person who cannot reopen it.</value>
+    <value>You cannot deactivate your own account.</value>
   </data>
   <data name="AdminUsers_Gone" xml:space="preserve">
     <value>That account no longer exists.</value>
@@ -3139,7 +3139,7 @@ A stick that already works with your printer is the right stick. If you are form
     <value>Confirm it is you</value>
   </data>
   <data name="Reauthenticate_Explanation" xml:space="preserve">
-    <value>What you were about to do outlives this sign-in — a change to how your account is protected, or an administration screen — so it asks you to prove it is you first. Any of the ways you sign in will do, and once is enough for ten minutes.</value>
+    <value>Confirm your identity before changing account security settings or opening an admin page. Any of your sign-in methods works, and confirmation lasts for 10 minutes.</value>
   </data>
   <data name="Reauthenticate_Confirm" xml:space="preserve">
     <value>Confirm</value>
@@ -3160,10 +3160,10 @@ A stick that already works with your printer is the right stick. If you are form
     <value>Recovery</value>
   </data>
   <data name="AdminUsers_RecoveryWhy" xml:space="preserve">
-    <value>If this person has lost their password, send them a single-use link that lets them set a new one. It goes to the address above, and it is shown here once so you can pass it on another way.</value>
+    <value>Send a single-use link to set a new password. It is emailed to the address above and shown here once in case you need to share it directly.</value>
   </data>
   <data name="AdminUsers_ClearAuthenticator" xml:space="preserve">
-    <value>They have lost their authenticator too — clear it and their recovery codes as well</value>
+    <value>Also remove their authenticator app and recovery codes</value>
   </data>
   <data name="AdminUsers_SendRecovery" xml:space="preserve">
     <value>Send a recovery link</value>
@@ -3175,7 +3175,7 @@ A stick that already works with your printer is the right stick. If you are form
     <value>The link, shown here once:</value>
   </data>
   <data name="AdminUsers_RefusedSelfRecovery" xml:space="preserve">
-    <value>You cannot send yourself a recovery link: it would clear your own second factor on your password alone. Use your recovery codes, or ask another administrator.</value>
+    <value>You cannot send yourself a recovery link. Use your recovery codes, or ask another administrator.</value>
   </data>
   <data name="AdminUsers_RefusedRecoverDeactivated" xml:space="preserve">
     <value>That account is deactivated, so a recovery link could not be used. Reactivate it first.</value>
@@ -3187,7 +3187,7 @@ A stick that already works with your printer is the right stick. If you are form
     <value>Set a new password</value>
   </data>
   <data name="Account_RecoverExplanation" xml:space="preserve">
-    <value>An administrator sent you this link to get back into your account. Choose a new password; the API tokens the account held are revoked.</value>
+    <value>An administrator sent you this link to recover your account. Choose a new password; any existing API tokens will be revoked.</value>
   </data>
   <data name="Account_RecoverClearsTwoFactor" xml:space="preserve">
     <value>Your authenticator and your recovery codes are cleared as well, so you can set them up again afterwards.</value>
@@ -3394,7 +3394,7 @@ A stick that already works with your printer is the right stick. If you are form
     <value>Notifications are enabled on this browser.</value>
   </data>
   <data name="Notifications_EndpointRefused" xml:space="preserve">
-    <value>This browser’s push service isn’t one Homespool sends to, so notifications could not be enabled.</value>
+    <value>This browser’s push service is not supported by Homespool, so notifications could not be enabled.</value>
   </data>
   <data name="Notifications_SubscriptionInvalid" xml:space="preserve">
     <value>The browser’s subscription could not be used. Try enabling notifications again.</value>
@@ -3445,7 +3445,7 @@ A stick that already works with your printer is the right stick. If you are form
     <value>When a print of yours is stopped or fails</value>
   </data>
   <data name="Notifications_KindQueueHeld" xml:space="preserve">
-    <value>When a printer’s queue is held until someone sorts something out</value>
+    <value>When a printer’s queue is held and needs attention</value>
   </data>
   <data name="Notifications_AttentionTitle" xml:space="preserve">
     <value>{0} needs you</value>
@@ -3505,7 +3505,7 @@ A stick that already works with your printer is the right stick. If you are form
     <value>Receive notifications from the following printers</value>
   </data>
   <data name="Notifications_PrintersHint" xml:space="preserve">
-    <value>A printer switched off sends you nothing at all.</value>
+    <value>Disabled printers will not send any notifications.</value>
   </data>
   <data name="Notifications_PrintersSave" xml:space="preserve">
     <value>Save printers</value>
@@ -3594,7 +3594,7 @@ A stick that already works with your printer is the right stick. If you are form
     <value>‘{0}’ is not a firmware image Homespool can read.</value>
   </data>
   <data name="Error_FirmwareTruncated" xml:space="preserve">
-    <value>‘{0}’ ends before its firmware does. Download it again.</value>
+    <value>‘{0}’ is incomplete. Download it again.</value>
   </data>
   <data name="Error_FirmwareDamaged" xml:space="preserve">
     <value>‘{0}’ is damaged: its contents do not match its own checksum. Download it again from Prusa.</value>
@@ -3609,10 +3609,10 @@ A stick that already works with your printer is the right stick. If you are form
     <value>‘{0}’ is being installed on a printer, or is still on a printer’s drive after an install, so it is kept until it is gone from there.</value>
   </data>
   <data name="Error_FirmwareResourcesUnreadable" xml:space="preserve">
-    <value>‘{0}’ is Prusa’s firmware, but Homespool cannot check the resources packed after it. They are not packed the way Prusa packs them.</value>
+    <value>‘{0}’ contains valid Prusa firmware, but its bundled resources are in an unrecognised format.</value>
   </data>
   <data name="Error_FirmwareResourcesChanged" xml:space="preserve">
-    <value>‘{0}’ is Prusa’s firmware, but the resources packed after it are not the ones it names: the file was changed or damaged after Prusa built it. Download it again from Prusa.</value>
+    <value>‘{0}’ contains Prusa firmware, but its bundled resources do not match the expected checksum — the file may be modified or corrupted. Download it again from Prusa.</value>
   </data>
   <data name="Error_FirmwareWrongPrinter" xml:space="preserve">
     <value>‘{0}’ is firmware {1} for another kind of printer than {2}.</value>
@@ -3651,7 +3651,7 @@ A stick that already works with your printer is the right stick. If you are form
     <value>Sending firmware {0} to {1}…</value>
   </data>
   <data name="Firmware_StageArriving" xml:space="preserve">
-    <value>Waiting for firmware {0} to finish arriving on {1}…</value>
+    <value>Waiting for firmware {0} to finish transferring to {1}…</value>
   </data>
   <data name="Firmware_StageRestarting" xml:space="preserve">
     <value>{1} is restarting to install firmware {0}. This takes a few minutes; do not switch it off.</value>
@@ -3675,7 +3675,7 @@ A stick that already works with your printer is the right stick. If you are form
     <value>The transfer to {0} ended before the image arrived. Nothing was installed.</value>
   </data>
   <data name="Firmware_FailedArrivalTimeout" xml:space="preserve">
-    <value>The image did not finish arriving on {0} within {1} minutes. Nothing was installed.</value>
+    <value>The firmware transfer to {0} did not complete within {1} minutes. Nothing was installed.</value>
   </data>
   <data name="Firmware_FailedWrongPath" xml:space="preserve">
     <value>{0} stored the image as {1}, not where the installation looks for it, so nothing was installed.</value>

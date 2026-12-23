@@ -496,7 +496,7 @@ public sealed class FilesPageTests : IAsyncLifetime
             await (await client.GetAsync($"/Files?printerUuid={printerUuid}", TestContext.Current.CancellationToken))
                 .Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
 
-        after.Should().Contain("has not been queued", "a refusal has to say that nothing happened");
+        after.Should().Contain("cannot be printed on", "a refusal has to say that nothing happened");
         after.Should().Contain("MK3.5", "the machine is named, not the triple it reported");
         after.Should().NotContain("1.3.5");
         after.Should().Contain("corexy.gcode", "the file itself is untouched - only the queueing was refused");

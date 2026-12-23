@@ -83,13 +83,13 @@
     <value>Kamerastrømserveren blev bedt om at genstarte, men bekræftede det ikke. Genindlæs om et øjeblik for at se de tilsluttede kameraer.</value>
   </data>
   <data name="Cameras_Rescanned" xml:space="preserve">
-    <value>Kamerastrømserveren genstartede og genindlæste de tilsluttede kameraer igen.</value>
+    <value>Kamerastrømserveren genstartede og genindlæste de tilsluttede kameraer.</value>
   </data>
   <data name="Cameras_Resolution" xml:space="preserve">
     <value>Opløsning</value>
   </data>
   <data name="Cameras_ResolutionDefault" xml:space="preserve">
-    <value>Standard indstillingen for kameraet</value>
+    <value>Kameraets standardopløsning</value>
   </data>
   <data name="Cameras_Restore" xml:space="preserve">
     <value>Tilbage til siden</value>
@@ -211,7 +211,7 @@
     <value>Bekræftelsesmailen kunne ikke sendes - kontakt din administrator.</value>
   </data>
   <data name="Manage_EmailSendCooldown" xml:space="preserve">
-    <value>Der blev sendt en e-mail herfra for under en minut siden. Vent et øjeblik, og prøv igen.</value>
+    <value>Der blev sendt en e-mail herfra for under et minut siden. Vent et øjeblik, og prøv igen.</value>
   </data>
   <data name="Account_InvalidUserName" xml:space="preserve">
     <value>&apos;{0}&apos; kan ikke bruges som brugernavn. Brug kun bogstaver, tal og - . _ ; en e-mailadresse kan ikke være et brugernavn.</value>
@@ -341,10 +341,10 @@
     <value>Handlinger</value>
   </data>
   <data name="Cameras_Edit" xml:space="preserve">
-    <value>Rediger</value>
+    <value>Redigér</value>
   </data>
   <data name="Cameras_EditHeading" xml:space="preserve">
-    <value>Rediger kamera</value>
+    <value>Redigér kamera</value>
   </data>
   <data name="Cameras_Remove" xml:space="preserve">
     <value>Fjern</value>
@@ -419,7 +419,7 @@
     <value>{0} ({1} opvarmning)</value>
   </data>
   <data name="Printers_WarmUpExplained" xml:space="preserve">
-    <value>Nulstilling af akserne, måling af pladen og opvarmning, før den første plast</value>
+    <value>Nulstilling af akser, måling af byggepladen og opvarmning, før printet starter</value>
   </data>
   <data name="Printers_FilamentMetres" xml:space="preserve">
     <value>{0:N2} m</value>
@@ -570,7 +570,7 @@
     <comment>The braces are PrusaSlicer's own menu labels and a link, kept English: they have to match what a person sees in the slicer, which this application does not author.</comment>
   </data>
   <data name="Printers_PreheatWarning" xml:space="preserve">
-    <value>Begge afvises, mens printeren er optaget, {0}: at ændre en varmelegemetemperatur midt i et print ødelægger printet uden at afslutte det, og printeren afviser det ikke for dig.</value>
+    <value>Begge blokeres, mens printeren er optaget ({0}).</value>
   </data>
   <data name="Printers_CoolingIncluded" xml:space="preserve">
     <value>nedkøling inkluderet</value>
@@ -582,7 +582,7 @@
     <value>Er byggepladen tom, på plads og rengjort?</value>
   </data>
   <data name="Printers_ReadyConsequence" xml:space="preserve">
-    <value>Bekræfter du, kan næste print i køen starte. Printeren printer på hvad der end ligger på byggepladen, også et færdigt emne, og den afviser det ikke for dig.</value>
+    <value>Bekræfter du, kan næste print i køen starte. Printeren kan ikke tjekke, om byggepladen er tom, og printer oven på alt, der ligger på den.</value>
   </data>
   <data name="Printers_ReadyNoCamera" xml:space="preserve">
     <value>Der er ikke tilsluttet et kamera til {0}, så du svarer uden at kunne se printeren fra Homespool.</value>
@@ -630,7 +630,7 @@
     <value>Tillad at markere klargjort fra Homespool</value>
   </data>
   <data name="Printers_RemoteReadyHelp" xml:space="preserve">
-    <value>Slå kun dette til, hvis man kan se, om byggepladen er tom. Et kamera, der ikke viser byggepladen, er en grund til at lade være. Er det slået fra, kræver det, at man går hen til printeren og markerer den klargjort på panelet.</value>
+    <value>Slå kun dette til, hvis brugere kan se, at byggepladen er tom (f.eks. via et kamera rettet mod pladen). Når det er slået fra, skal printeren markeres klargjort på selve printerens panel.</value>
   </data>
   <data name="Printers_RemoteReadySaved" xml:space="preserve">
     <value>Det er nu tilladt at markere klargjort fra Homespool.</value>
@@ -1104,7 +1104,7 @@
     <value>Denne indstilling er kun ment som en hjælp for udviklere til at læse kommunikationen mellem Homespool og printer. Hver eneste printertoken, fil og PrusaLink-kodeord sendes i klartekst over netværket, så længe den er slået fra.</value>
   </data>
   <data name="Cert_Explanation" xml:space="preserve">
-    <value>Printere verificerer denne server mod et certifikat, den udsteder til sig selv. Certifikatet udstedes {0} og lades derefter i fred - at genudstede det automatisk ville afbryde hver eneste aktive printerforbindelse, hver gang et netværkskort dukkede op, og i det stille ændre, hvad serveren udgiver sig for at være. Så når maskinens adresser flytter sig, sker rettelsen her frem for automatisk.</value>
+    <value>Printere verificerer denne server med et certifikat udstedt af Homespool. Det udstedes {0} og opdateres ikke automatisk, da det ville afbryde aktive printerforbindelser, hver gang en netværksadresse ændrer sig. Hvis maskinens adresser ændrer sig, kan du genudstede det her.</value>
   </data>
   <data name="Cert_Once" xml:space="preserve">
     <value>én gang</value>
@@ -1240,7 +1240,7 @@
     <value>Udløb skal være mellem 1 og 8760 timer.</value>
   </data>
   <data name="Validation_TextNotPrintable" xml:space="preserve">
-    <value>Teksten indeholder kontroltegn eller usynlige tegn, eller et andet mellemrum end det almindelige.</value>
+    <value>Teksten må ikke indeholde kontroltegn, usynlige tegn eller specialmellemrum.</value>
   </data>
   <data name="Validation_EmailNotStorable" xml:space="preserve">
     <value>Adressen indeholder kontroltegn eller usynlige tegn, eller er længere end 254 tegn.</value>
@@ -1315,22 +1315,22 @@
     <value>Denne printers firmware understøtter ikke brug af TLS med Homespool.</value>
   </data>
   <data name="Bundle_LegacyWhen" xml:space="preserve">
-    <value>Ældre firmware har et bug og kan slet ikke indlæse et brugerdefineret TLS-certifikat: printeren viser en TLS-fejl og sender aldrig nogen trafik. Den rigtige løsning er at opdatere den - firmwarefilen kan ligge på den samme USB-nøgle - og alle modellers nyeste udgave virker. Brug kun HTTP uden TLS, hvis du bevidst holder printeren på en ældre udgave af firmwaren.</value>
+    <value>Ældre firmware kan ikke indlæse et brugerdefineret TLS-certifikat og fejler med en TLS-fejl. En opdatering til nyeste firmware løser dette (firmwarefilen kan ligge på den samme USB-nøgle). Brug kun ukrypteret HTTP, hvis du skal beholde printeren på en ældre firmwareversion.</value>
   </data>
   <data name="Bundle_LegacyCost" xml:space="preserve">
     <value>Printeren sender sit eget token, alle de filer du sender til den, sit WiFi SSID, og den PrusaLink-adgangskode den selv oplyser, i klartekst på dit netværk - og enhver på vejen kan i teorien ændre dens gcode og kommandoer undervejs, ikke bare læse dem. Dine andre printere bliver ved med at bruge TLS.</value>
   </data>
   <data name="Bundle_LegacyNotNeeded" xml:space="preserve">
-    <value>Denne printer meldte sidst at den kørte på firmware {0}, som GODT kan indlæse et TLS-certifikat - så der er ikke brug for dette, og vælger du det her, gør du printeren mindre sikker uden grund.</value>
+    <value>Denne printer rapporterede sidst firmware {0}, som allerede understøtter brugerdefinerede TLS-certifikater. Det er unødvendigt og mindre sikkert at bruge ukrypteret HTTP her.</value>
   </data>
   <data name="Bundle_LegacyChoose" xml:space="preserve">
     <value>Peg denne printer mod den ukrypterede port ({0}) i stedet for</value>
   </data>
   <data name="Bundle_LegacyConfirm" xml:space="preserve">
-    <value>Jeg forstår, at denne printers kommunikation vil ikke blive beskyttet af TLS</value>
+    <value>Jeg forstår, at denne printers kommunikation ikke bliver beskyttet af TLS</value>
   </data>
   <data name="Bundle_TrustStore" xml:space="preserve">
-    <value>Zip-filen indeholder også {0}, og ini-filen sætter {1}. Det {2} printerens trust store frem for at føje til den, så mens den er sat, kan printeren ikke tale med Prusa Connect. Den samme advarsel står inde i ini-filen, hvor den læses i det øjeblik, den betyder noget.</value>
+    <value>Zip-filen indeholder også {0}, og ini-filen sætter {1}. Det {2} printerens trust store i stedet for at tilføje til den, så printeren ikke kan forbinde til Prusa Connect, så længe det er sat.</value>
   </data>
   <data name="Bundle_FirmwareFloor" xml:space="preserve">
     <value>Kræver nyere printerfirmware, der kan indlæse et brugerdefineret TLS-certifikat. Opdater først printeren til den nyeste firmwareversion for printeren. Ældre firmware viser {0} uden nogensinde at forbinde til Homespool.</value>
@@ -1342,7 +1342,7 @@
     <value>Hvad filen kommer til at indeholde, for {0}. Vælger du en anden adresse ovenfor, ændres {1}-linjen tilsvarende.</value>
   </data>
   <data name="Bundle_CertIssuedTooEarly" xml:space="preserve">
-    <value>I en container betyder det som regel, at certifikatet blev udstedt, før {0} var sat, så det dækker kun adresser inde i containeren - som virker derindefra og ingen andre steder. Sæt den adresse, printere skal bruge, og genudsted derefter under {1}.</value>
+    <value>I en container betyder det som regel, at certifikatet blev udstedt, før {0} blev sat, og kun dækker interne containeradresser. Angiv den adresse, printere skal bruge, og genudsted certifikatet under {1}.</value>
   </data>
   <data name="Printers_ClaimWrongServer" xml:space="preserve">
     <value>Dette forudsætter også, at printeren allerede peger på denne server (dens {0} sætter værtsnavnet). Taler den stadig med Prusa Connect, kom koden på skærmen fra {1} og vil aldrig virke her.</value>
@@ -1444,7 +1444,7 @@
     <value>Live</value>
   </data>
   <data name="Cameras_LiveStalled" xml:space="preserve">
-    <value>Live-billedet holdt op med at komme. Viser stillbilledet i stedet for.</value>
+    <value>Live-visningen gik i stå. Viser stillbilledet i stedet.</value>
   </data>
   <data name="LiveView_Title" xml:space="preserve">
     <value>Kamerastreaming</value>
@@ -1453,10 +1453,10 @@
     <value>Kamerastreaming</value>
   </data>
   <data name="Nav_LiveViewTitle" xml:space="preserve">
-    <value>Om kameraer kan ses live, og hvorfra</value>
+    <value>Status for live-kamerastreaming og adgang udefra</value>
   </data>
   <data name="LiveView_Intro" xml:space="preserve">
-    <value>Et kamera, hvis video er H.264, kan ses live fra printerens side. Videoen går direkte fra kamerastrømserveren til browseren, så browseren skal have oplyst en adresse, den kan nå.</value>
+    <value>Kameraer, der bruger WebRTC, forbinder direkte fra kamerastrømserveren til browseren, som derfor skal have en adresse, den kan nå.</value>
   </data>
   <data name="LiveView_Working" xml:space="preserve">
     <value>Virker</value>
@@ -1465,10 +1465,10 @@
     <value>Browsere får besked på at bruge {0}.</value>
   </data>
   <data name="LiveView_NoAddress" xml:space="preserve">
-    <value>Der kunne ikke findes en adresse, så intet kan ses live, og knappen vises ikke. Adressen tages fra PRINTER_HOST; sæt den til et navn, denne maskine svarer på, eller sæt WEBRTC_CANDIDATE til den adresse og port, en browser skal bruge. Stillbilleder er upåvirkede.</value>
+    <value>Der kunne ikke findes en tilgængelig adresse, så live-visning er slået fra. Sæt PRINTER_HOST til et værtsnavn, denne maskine svarer på, eller sæt WEBRTC_CANDIDATE til den adresse og port, browsere skal bruge. Stillbilleder er upåvirkede.</value>
   </data>
   <data name="LiveView_StunHeading" xml:space="preserve">
-    <value>At se med udefra dit netværk</value>
+    <value>Adgang uden for dit netværk</value>
   </data>
   <data name="LiveView_StunOn" xml:space="preserve">
     <value>STUN tilladt</value>
@@ -1477,7 +1477,7 @@
     <value>STUN slået fra</value>
   </data>
   <data name="LiveView_StunExplained" xml:space="preserve">
-    <value>At se med fra dit eget netværk kræver intet her. For at se med udefra kan kamerastrømserveren spørge en offentlig STUN-server om denne installations offentlige adresse — det er slået fra, indtil du slår det til, fordi det betyder at kontakte en andens server.</value>
+    <value>Visning på dit lokale netværk kræver ingen opsætning her. For adgang udefra kan kamerastrømserveren spørge en offentlig STUN-server om din offentlige IP-adresse. Dette er slået fra som standard, da det kontakter en tredjepartsserver.</value>
   </data>
   <data name="Account_AccessDeniedTitle" xml:space="preserve">
     <value>Adgang nægtet</value>
@@ -1540,10 +1540,10 @@
     <value>({0} er false), så pakken indeholder intet certifikat, og denne printers token sendes i klartekst over netværket.</value>
   </data>
   <data name="Bundle_NoReachableAddress" xml:space="preserve">
-    <value>Denne printer er klargjort, men der kan ikke bygges nogen pakke: certifikatet indeholder ingen adresse, som en printer rent faktisk kan nå.</value>
+    <value>Denne printer er klargjort, men der kan ikke oprettes en pakke, fordi certifikatet ikke indeholder nogen adresse, som en printer kan nå.</value>
   </data>
   <data name="Cert_AuthorityReplaceCost" xml:space="preserve">
-    <value>At udskifte det betyder et USB-besøg hos hver eneste printer - det er hele deres trust store og kan ikke sendes over netværket. Planlæg det i god tid.</value>
+    <value>Udskiftning af certifikatudstederen kræver, at hver printer opdateres via USB-nøgle, da den ikke kan opdateres over netværket. Planlæg det i god tid.</value>
   </data>
   <data name="Cert_AddressNotCovered" xml:space="preserve">
     <value>Den adresse, printere får besked på at bruge, står ikke i certifikatet, så der kan ikke laves nogen klargøringspakke til den, og en printer, der forbinder til den, kan ikke verificere denne server.</value>
@@ -1552,16 +1552,16 @@
     <value>Denne maskine har adresser, som certifikatet ikke dækker. Det er kun et problem for printere, der får besked på at bruge en af dem - de printere, der bruger en dækket adresse, er upåvirkede.</value>
   </data>
   <data name="Cert_DroppingExplanation" xml:space="preserve">
-    <value>Disse navne er dækket i dag, og detektionen inde fra denne container fandt dem ikke, så de ville ikke blive ført med over. Det er som regel rigtigt - et certifikat bør kun indestå for det, en printer kan nå. Men</value>
+    <value>Disse adresser er i certifikatet i dag, men blev ikke fundet inde fra containeren, så de fjernes, medmindre de bevares nedenfor. Men</value>
   </data>
   <data name="Cert_DroppingConsequence" xml:space="preserve">
-    <value>så snart det nye certifikat serveres, med en nøgen TLS-fejl der ikke nævner noget, og at få det tilbage kræver et USB-besøg for at pege printeren om.</value>
+    <value>så snart det nye certifikat tages i brug, med en generel TLS-fejl, og det kræver en ny USB-klargøring at rette.</value>
   </data>
   <data name="Cert_Keep" xml:space="preserve">
     <value>behold {0}</value>
   </data>
   <data name="Cert_ReloadExplanation" xml:space="preserve">
-    <value>fordi det er proxyen, der viser dette certifikat til printere, og den læste det nuværende, da den startede. Selve programmet kører videre. En printer, der allerede er forbundet, møder fortsat det gamle certifikat, indtil den forbinder igen, da genindlæsningen er nænsom og ikke afbryder aktive forbindelser. Der skal heller ikke gøres noget ved printerne: begge certifikater er signeret af udstederen, som dette ikke rører.</value>
+    <value>fordi proxyen præsenterer certifikatet for printerne og kun indlæser det ved opstart eller genindlæsning. Selve Homespool kører videre, og forbundne printere fortsætter med det gamle certifikat, indtil de forbinder igen. Der skal ikke ændres noget på printerne, da certifikatudstederen er uændret.</value>
   </data>
   <data name="Nav_CertificateTitle" xml:space="preserve">
     <value>Printercertifikat</value>
@@ -1939,7 +1939,7 @@
     <value>Advarsler om driften bliver ved med at gå til din tidligere adresse, indtil tjenesten genstartes.</value>
   </data>
   <data name="Cert_Reissued" xml:space="preserve">
-    <value>Genudstedt til {0}, gyldigt til {1}. GENINDLÆS PROXYEN for at tage det i brug - kør &quot;docker compose exec proxy nginx -s reload&quot;. Nye forbindelser får det med det samme; en printer, der allerede er forbundet, møder fortsat det gamle certifikat, indtil den forbinder igen, hvilket er harmløst, da begge er signeret af den samme udsteder. Der skal ikke gøres noget ved printerne selv: udstederen er uændret.</value>
+    <value>Certifikatet er genudstedt til {0}, gyldigt til {1}. Genindlæs proxyen for at tage det i brug: kør &quot;docker compose exec proxy nginx -s reload&quot;. Nye forbindelser bruger det med det samme, og forbundne printere skifter til det, næste gang de forbinder. Der skal ikke ændres noget på printerne.</value>
   </data>
   <data name="Error_FileNameConflict" xml:space="preserve">
     <value>Der findes allerede en fil, der hedder ‘{0}’. Bed om at overskrive den, hvis det var din intention.</value>
@@ -1978,7 +1978,7 @@
     <value>‘{0}’ er længere, end serveren kan gemme: højst {1} bytes, og bogstaver uden for A–Z fylder mere end én. Forkort navnet, og upload filen igen.</value>
   </data>
   <data name="Error_FileNameUnusable" xml:space="preserve">
-    <value>Filnavnet er tomt eller peger på en mappe, når mappedelen er fjernet.</value>
+    <value>Det er ikke et gyldigt filnavn.</value>
   </data>
   <data name="Error_PrinterInstallingFirmware" xml:space="preserve">
     <value>Der bliver installeret firmware på {0}. Send filer til den, når den er tilbage.</value>
@@ -2008,7 +2008,7 @@
     <value>Printeren er {0} - dette kan kun gøres, når printeren ikke er optaget.</value>
   </data>
   <data name="Error_RemoteReadyNotAllowed" xml:space="preserve">
-    <value>Fjern klargøring er ikke tilladt på denne printer. En printer administrator kan tillade det på printerens egen side.</value>
+    <value>Det er ikke tilladt at markere denne printer klargjort herfra. En printeradministrator kan tillade det på printerens egen side.</value>
   </data>
   <data name="Error_PrinterStateUnknown" xml:space="preserve">
     <value>Printerens tilstand kendes ikke endnu - den melder ind kort efter, den forbinder.</value>
@@ -2116,22 +2116,22 @@
     <value>Der eksisterer allerede en fil, der hedder {0} ({1} bytes), på printeren. Vores er {2} bytes. Slet den på printeren, eller omdøb filen.</value>
   </data>
   <data name="Queue_HoldAbrasiveFilament" xml:space="preserve">
-    <value>{0} er slicet til abrasivt filament, og printeren melder ingen hærdet dyse, som filamentet ville slide op. Monter en hærdet dyse og fortæl printeren det, eller sæt filen i kø på en printer, der har en.</value>
+    <value>{0} er slicet til abrasivt filament, som kræver en hærdet dyse. Montér en hærdet dyse og opdatér printerens indstillinger, eller sæt filen i kø på en printer, der har en.</value>
   </data>
   <data name="Queue_HoldIncompatibleModel" xml:space="preserve">
-    <value>{0} er slicet til en anden printermodel, og de hastigheder og accelerationer, den beder om, er ikke nogen, denne maskine bør køre med. Slice den til denne printer i stedet.</value>
+    <value>{0} er slicet til en anden printermodel og kan ikke printes på denne maskine. Slice den til denne printer i stedet.</value>
   </data>
   <data name="Queue_HoldFileExistsUnknownSize" xml:space="preserve">
     <value>Printeren har allerede en fil, der hedder {0}, og ville ikke oplyse dens størrelse, så det kan ikke bekræftes, at det er den samme. Slet den på printeren, eller omdøb denne.</value>
   </data>
   <data name="Queue_HoldPrintStartUnresolved" xml:space="preserve">
-    <value>Printeren blev bedt om at printe {0} og sagde aldrig, om den gjorde det. Den printer noget, den ikke vil oplyse navnet på, så køen holder her frem for at risikere at printe det samme to gange. Se efter på printeren: annuller dette print, hvis det allerede er kørt, eller sæt det i kø igen, hvis det ikke er.</value>
+    <value>Printeren bekræftede ikke, om {0} gik i gang, og printer lige nu en unavngiven fil. Køen er sat i bero for ikke at printe den to gange. Tjek printeren, og annullér dette print, hvis det allerede er startet, eller sæt det i kø igen, hvis ikke.</value>
   </data>
   <data name="Queue_HoldTransferRefused" xml:space="preserve">
     <value>Printeren afviste {0} {1} gange i træk, hver gang med beskeden &quot;{2}&quot;. Nye forsøg har ikke ændret svaret, så køen er gået i stå. Se efter på printersiden, og annuller så dette print, eller sæt det i kø igen for at prøve igen.</value>
   </data>
   <data name="Queue_HoldFileUnreadable" xml:space="preserve">
-    <value>{0} ligger stadig her, men kunne ikke læses, så den kan ikke sendes til printeren. Det er et problem med denne server, ikke med printeren - filens rettigheder eller disken, den ligger på - og køen fortsætter af sig selv, så snart filen kan læses.</value>
+    <value>{0} kunne ikke læses fra serverens lager (tjek filrettigheder eller disken). Køen fortsætter automatisk, så snart filen kan læses igen.</value>
   </data>
   <data name="Queue_HoldFileTooLarge" xml:space="preserve">
     <value>{0} fylder 4 GiB eller mere, og det er mere, end en printer kan modtage, så køen er gået i stå. Annuller dette print, eller erstat filen med en mindre under samme navn, og sæt den i kø igen.</value>
@@ -2140,13 +2140,13 @@
     <value>Overførslen af {0} blev stoppet på printeren, så køen er også stoppet i stedet for at sende den igen. Annuller dette print, eller sæt det i kø igen for at sende det.</value>
   </data>
   <data name="Queue_HoldTransferAborted" xml:space="preserve">
-    <value>Printeren tog imod {0} og opgav overførslen {1} gange i træk. Nye forsøg har ikke hjulpet, så køen er gået i stå. Se efter på printersiden, og annuller så dette print, eller sæt det i kø igen for at prøve igen.</value>
+    <value>Printeren afbrød overførslen af {0} {1} gange i træk, så køen er stoppet. Tjek printersiden, og annullér derefter dette print eller sæt det i kø igen for at prøve igen.</value>
   </data>
   <data name="Queue_HoldPrintRefused" xml:space="preserve">
     <value>Printeren afviste at begynde at printe {0} {1} gange i træk, hver gang med beskeden &quot;{2}&quot;. Nye forsøg har ikke ændret svaret, så køen er gået i stå. Se efter på printeren, og annuller så dette print, eller sæt det i kø igen for at prøve igen.</value>
   </data>
   <data name="Queue_HoldPrinterPathUnknown" xml:space="preserve">
-    <value>{0} er nået frem til printeren, men printeren har ikke oplyst, hvad den kalder filen, og at printe den under et gættet navn kunne printe en anden fil. Køen er gået i stå. Se efter på printerens drev, og annuller så dette print, eller sæt det i kø igen for at spørge igen.</value>
+    <value>{0} er overført, men printeren har ikke oplyst filnavnet på drevet, så køen er stoppet. Tjek printerens drev, og annullér derefter dette print eller sæt det i kø igen for at prøve igen.</value>
   </data>
   <data name="Queue_WarnAbrasiveNeedsHardened" xml:space="preserve">
     <value>{0} er slicet til abrasivt filament, og printeren melder ingen hærdet dyse. Den er sat i kø, men den vil ikke starte, før printeren melder, at en hærdet dyse er monteret.</value>
@@ -2218,7 +2218,7 @@
     <value>tls = False: denne printers token sendes i klartekst over netværket, og det samme gør alt, hvad den siger bagefter. Det er en indstilling til at aflytte trafikken på et netværk, du selv styrer.</value>
   </data>
   <data name="Ini_SectionScope" xml:space="preserve">
-    <value>Kun [service::connect] skrives her. Din [network]-sektion og dine wifi-oplysninger er dine egne - denne server har aldrig haft dem.</value>
+    <value>Kun [service::connect] er inkluderet her. Dine [network]-indstillinger og Wi-Fi-oplysninger røres ikke.</value>
   </data>
   <data name="Readme_Title" xml:space="preserve">
     <value>Klargøringspakke til {0}</value>
@@ -2254,9 +2254,9 @@
     <value>1. Pak ud på en USB-nøgle</value>
   </data>
   <data name="Readme_Step1Body" xml:space="preserve">
-    <value>Kopiér filerne til **øverste niveau** på nøglen - ikke ned i en mappe. Ender du med en mappe på nøglen, finder printeren ingenting og fortæller dig ikke hvorfor.
+    <value>Kopiér filerne til **roden** af USB-nøglen, ikke i en mappe (ellers ignorerer printeren dem uden advarsel).
 
-En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer du en ny, så brug FAT32.</value>
+Brug en USB-nøgle, der allerede virker med din printer, eller formatér en ny som FAT32.</value>
   </data>
   <data name="Readme_Step2Heading" xml:space="preserve">
     <value>2. Sæt nøglen i printeren</value>
@@ -2271,10 +2271,10 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>`connect.der` er den certifikatudsteder, din printer vil validere denne servers certifikat imod, og ini-filen fortæller den, at den skal bruge netop den fil og ikke andre. Den ene uden den anden virker ikke: ini-filen alene efterlader printeren uden nogen måde at verificere serveren på, og certifikatet alene bliver aldrig læst.</value>
   </data>
   <data name="Readme_Step3PlainHeading" xml:space="preserve">
-    <value>3. Denne pakke indeholder med vilje intet certifikat</value>
+    <value>3. Intet certifikat inkluderet (almindelig HTTP)</value>
   </data>
   <data name="Readme_Step3PlainBody" xml:space="preserve">
-    <value>Denne server er sat op til at tale med printere over almindelig HTTP, så der er intet for printeren at verificere og ingen `connect.der` i zip-filen. Tokenet nedenfor sendes i klartekst over dit netværk. Det er en indstilling til test, ikke til en printer, du er afhængig af.</value>
+    <value>Denne server er sat op til almindelig HTTP, så `connect.der` er ikke inkluderet. Tokenet sendes i klartekst over dit netværk; denne tilstand er kun beregnet til test.</value>
   </data>
   <data name="Readme_Step4Heading" xml:space="preserve">
     <value>4. Indlæs indstillingerne</value>
@@ -2292,7 +2292,7 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Slet filen, når det har virket</value>
   </data>
   <data name="Readme_DeleteBody" xml:space="preserve">
-    <value>`prusa_printer_settings.ini` indeholder et token, der er denne printers adgangskode til din server. Når printeren har forbundet, så slet filen fra nøglen. Intet får brug for den igen - printeren har gemt det, den skal bruge.</value>
+    <value>`prusa_printer_settings.ini` indeholder denne printers godkendelsestoken. Slet filen fra USB-nøglen, når printeren har forbundet — printeren gemmer indstillingerne internt.</value>
   </data>
   <data name="Readme_NoConnectHeading" xml:space="preserve">
     <value>Så længe denne pakke er indlæst, kan printeren ikke bruge Prusa Connect</value>
@@ -2304,16 +2304,16 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Hvis det ikke virker</value>
   </data>
   <data name="Readme_TroubleConfigFailed" xml:space="preserve">
-    <value>**Printeren siger, at konfigurationen ikke kunne indlæses.** Noget har redigeret filen. Den er nærtagende med kommentartegn (kun `#`, aldrig `;`) og med at være komplet - hver eneste nøgle skal være der. Hent pakken igen frem for at reparere den i hånden; det er hele grunden til, at den bliver genereret.</value>
+    <value>**Printeren siger, at konfigurationen ikke kunne indlæses.** Filen er sandsynligvis blevet ændret. Prusas firmware tillader kun `#`-kommentarer (ikke `;`) og kræver, at alle nøgler er med. Hent en ny pakke i stedet for at redigere den i hånden.</value>
   </data>
   <data name="Readme_TroubleTls" xml:space="preserve">
     <value>**Printeren melder om en TLS- eller certifikatfejl.** Fire sædvanlige årsager, efter sandsynlighed: firmwaren er for gammel til overhovedet at kunne indlæse et brugerdefineret TLS-certifikat, hvilket printeren viser som `Bug: TLS error` - opdater den til den nyeste firmwareversion for printeren, og indlæs så indstillingerne igen; `connect.der` blev ikke kopieret med ved siden af ini-filen; serverens certifikat er blevet genudstedt, siden denne pakke blev hentet, så hent en ny; eller printerens ur går så meget forkert, at den afviser certifikatet, hvilket retter sig selv, når den har været på et netværk med internetadgang et minuts tid.</value>
   </data>
   <data name="Readme_TroubleNothing" xml:space="preserve">
-    <value>**Der sker ingenting overhovedet.** Tjek, at printeren kan nå `{0}` på port `{1}` derfra, hvor den står - et andet wifi-netværk eller en firewall imellem de to er det sædvanlige svar.</value>
+    <value>**Der sker ingenting.** Tjek, at printeren kan nå `{0}` på port `{1}` — et andet Wi-Fi-netværk eller en firewall er den mest almindelige årsag.</value>
   </data>
   <data name="Readme_TroubleStopped" xml:space="preserve">
-    <value>**Det virkede i ugevis og holdt så op.** Sandsynligvis har denne servers adresse ændret sig. Din router uddeler den på en lease, og en genstart eller et travlt netværk kan flytte den. Giv denne server en **statisk lease** - også kaldet en DHCP-reservation eller adressebinding - i din routers indstillinger. Det tager et minut, og det er den ene ændring, der stopper gentagelserne; uden den betyder hvert eneste skift, at du skal gå rundt med en nøgle til hver eneste printer igen.</value>
+    <value>**Det virkede et stykke tid og holdt så op.** Serverens IP-adresse har sandsynligvis ændret sig. Giv denne server en **DHCP-reservation** (også kaldet statisk lease eller adressebinding) i din routers indstillinger, så du ikke skal klargøre printerne via USB igen.</value>
   </data>
   <data name="Readme_TroubleLostDownload" xml:space="preserve">
     <value>**Du mistede filen, før printeren nåede at forbinde.** Intet er i stykker. I Homespool bruger du **{0}** på printerens række og henter en ny pakke; det gamle token holder op med at virke i samme øjeblik.</value>
@@ -2409,16 +2409,16 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>, </value>
   </data>
   <data name="Tokens_ScopeLegend" xml:space="preserve">
-    <value>Hvad denne token må</value>
+    <value>Hvad dette token må</value>
   </data>
   <data name="Tokens_ScopeHint" xml:space="preserve">
-    <value>En token kan aldrig mere end dig selv. Sæt kun flueben ved det, scriptet har brug for.</value>
+    <value>Et token kan aldrig mere end dig selv. Sæt kun flueben ved det, scriptet har brug for.</value>
   </data>
   <data name="Tokens_ScopeColumn" xml:space="preserve">
     <value>Rettigheder</value>
   </data>
   <data name="Tokens_ScopeRequired" xml:space="preserve">
-    <value>Vælg mindst én ting, denne token må.</value>
+    <value>Vælg mindst én ting, dette token må.</value>
   </data>
   <data name="Tokens_UntickAll" xml:space="preserve">
     <value>Fjern alle flueben</value>
@@ -2565,7 +2565,7 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Dette fjerner printeren og alt, der er registreret om den: dens telemetri, dens hændelser, dens printhistorik, alt hvad der venter i dens kø, dens tilmelding og ethvert kamera, der holder øje med den. Filer, du har lagt op, bliver bevaret. Resten kan ikke hentes tilbage.</value>
   </data>
   <data name="Printers_RemoveKnocking" xml:space="preserve">
-    <value>Printeren får det ikke at vide. Den beholder sin adgangsnøgle, indtil nogen tilmelder den igen på dens eget panel, så indtil da bliver den ved med at forbinde hertil og blive afvist.</value>
+    <value>Printeren får ikke besked og bliver ved med at forsøge at forbinde med sit gamle token, indtil den registreres igen på sit eget panel.</value>
   </data>
   <data name="Printers_RemoveConfirmLabel" xml:space="preserve">
     <value>Skriv {0} for at bekræfte</value>
@@ -2593,7 +2593,7 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Indstillinger</value>
   </data>
   <data name="Settings_Intro" xml:space="preserve">
-    <value>Indstillinger for hele denne installation, gemt i datavolumenet. Porte, mapper og den adresse, printere forbinder til, står bevidst ikke her: de hører hjemme i .env og compose.yaml, fordi de skal stemme overens med det, Docker rent faktisk åbner og monterer. At ændre dem her ville ikke få Docker til at følge med.</value>
+    <value>Indstillinger for hele installationen, gemt på datavolumenet. Porte, mapper og serveradressen til printere konfigureres i .env og compose.yaml i stedet, da de skal stemme overens med Docker-opsætningen.</value>
   </data>
   <data name="Settings_Save" xml:space="preserve">
     <value>Gem indstillinger</value>
@@ -2608,7 +2608,7 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Genstart</value>
   </data>
   <data name="Nav_RestartTitle" xml:space="preserve">
-    <value>Genstart tjenesten, så indstillinger der venter på en genstart, træder i kraft</value>
+    <value>Genstart Homespool for at tage afventende ændringer i brug</value>
   </data>
   <data name="Restart_Title" xml:space="preserve">
     <value>Genstart Homespool</value>
@@ -2629,7 +2629,7 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Printertelemetri holdes i hukommelsen, så en genstart vil kassere de gemte målinger og hændelser. Hver printers senest kendte tilstand bevares.</value>
   </data>
   <data name="Restart_Printing" xml:space="preserve">
-    <value>Disse printere har et print i gang. Printene vil fortsætte, men ingen data bliver registreret om dem, før Homespool er færdig genstartet:</value>
+    <value>Disse printere printer i øjeblikket. Printene fortsætter, men der registreres ingen telemetri, før Homespool er genstartet:</value>
   </data>
   <data name="Restart_NothingInterrupted" xml:space="preserve">
     <value>Intet er i gang, som en genstart vil afbryde.</value>
@@ -2638,7 +2638,7 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Genstart nu</value>
   </data>
   <data name="Restart_InProgress" xml:space="preserve">
-    <value>Genstarter. Siden går videre til indstillingerne, når Homespool svarer igen; er det ikke sket efter et par minutter, så genindlæs den.</value>
+    <value>Genstarter. Du bliver sendt videre til indstillingerne, når Homespool er oppe igen; sker det ikke efter et par minutter, så genindlæs siden.</value>
   </data>
   <data name="Settings_NotSaved" xml:space="preserve">
     <value>Intet blev gemt. Ret de markerede værdier nedenfor.</value>
@@ -2659,7 +2659,7 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Træder i kraft når hver printer forbinder næste gang</value>
   </data>
   <data name="Nav_SettingsTitle" xml:space="preserve">
-    <value>Ændr hvad denne installation gør</value>
+    <value>Konfigurér serverindstillinger</value>
   </data>
   <data name="Settings_Section_Security" xml:space="preserve">
     <value>Kontosikkerhed</value>
@@ -2680,70 +2680,70 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Udgående e-mail</value>
   </data>
   <data name="Settings_Label_Security_RequireTwoFactor" xml:space="preserve">
-    <value>Påkræv at alle kontoer logger ind med en tofaktorapp</value>
+    <value>Kræv en tofaktorapp på alle konti</value>
   </data>
   <data name="Settings_Label_Security_PasskeyServerDomain" xml:space="preserve">
     <value>Værtsnavn som adgangsnøgler er bundet til (tomt slår adgangsnøgler fra)</value>
   </data>
   <data name="Settings_Label_Security_RememberedSessionDays" xml:space="preserve">
-    <value>Hvor mange dage et husket login varer uden brug</value>
+    <value>Udløb for husket login (dage uden brug)</value>
   </data>
   <data name="Settings_Label_AttemptLimits_MaxFailedAttempts" xml:space="preserve">
     <value>Antal tilladte mislykkede loginforsøg før kontoen låses</value>
   </data>
   <data name="Settings_Label_Invitations_LifetimeHours" xml:space="preserve">
-    <value>Hvor længe en invitation gælder, i timer</value>
+    <value>Gyldighed for invitationer (timer)</value>
   </data>
   <data name="Settings_Label_PrintFiles_MaxUploadBytes" xml:space="preserve">
-    <value>Største upload, i bytes</value>
+    <value>Maksimal uploadstørrelse (bytes)</value>
   </data>
   <data name="Settings_Label_PrusaConnect_RegistrationCodeLifetimeMinutes" xml:space="preserve">
-    <value>Hvor længe en tilknytningskode varer, i minutter</value>
+    <value>Gyldighed for tilknytningskode (minutter)</value>
   </data>
   <data name="Settings_Label_PrusaConnect_CommandResponseTimeoutSeconds" xml:space="preserve">
-    <value>Ventetid på svar fra en printer, i sekunder</value>
+    <value>Timeout for printerkommando (sekunder)</value>
   </data>
   <data name="Settings_Label_PrusaConnect_TransferOfferMaxLifetimeMinutes" xml:space="preserve">
-    <value>Længste tid en filoverførsel til en printer må tage, i minutter</value>
+    <value>Maksimal filoverførselstid (minutter)</value>
   </data>
   <data name="Settings_Label_Storage_MinimumSampleIntervalSeconds" xml:space="preserve">
-    <value>Korteste interval mellem gemte målinger, i sekunder</value>
+    <value>Minimumsinterval mellem gemte målinger (sekunder)</value>
   </data>
   <data name="Settings_Label_Storage_TelemetryRetentionDays" xml:space="preserve">
-    <value>Gem telemetri i, dage</value>
+    <value>Opbevaring af telemetri (dage)</value>
   </data>
   <data name="Settings_Label_Storage_EventRetentionDays" xml:space="preserve">
-    <value>Gem hændelser i, dage</value>
+    <value>Opbevaring af hændelser (dage)</value>
   </data>
   <data name="Settings_Label_Storage_MaxEventsPerPrinter" xml:space="preserve">
-    <value>Antal hændelser gemt pr. printer</value>
+    <value>Maksimalt antal hændelser pr. printer</value>
   </data>
   <data name="Settings_Label_Storage_MaxSamplesPerPrinter" xml:space="preserve">
-    <value>Antal målinger gemt pr. printer</value>
+    <value>Maksimalt antal målinger pr. printer</value>
   </data>
   <data name="Settings_Label_Storage_TelemetryInMemory" xml:space="preserve">
-    <value>Behold kun telemetri i hukommelsen. Bemærk telemetri data går tabt ved genstart af Homespool.</value>
+    <value>Behold kun telemetri i hukommelsen (går tabt ved genstart)</value>
   </data>
   <data name="Settings_Label_Storage_WriteBatchSize" xml:space="preserve">
     <value>Rækker der samles før skrivning</value>
   </data>
   <data name="Settings_Label_Storage_WriteFlushIntervalSeconds" xml:space="preserve">
-    <value>Længste ventetid før en række skrives, i sekunder</value>
+    <value>Maksimalt skriveinterval for buffer (sekunder)</value>
   </data>
   <data name="Settings_Label_Cameras_RefreshFloorSeconds" xml:space="preserve">
-    <value>Korteste interval mellem kamerahentninger, i sekunder</value>
+    <value>Minimumsinterval mellem hentning af kamerabilleder (sekunder)</value>
   </data>
   <data name="Settings_Label_Cameras_MaxAgeSeconds" xml:space="preserve">
-    <value>Ældste billede der stadig vises, i sekunder</value>
+    <value>Maksimal alder på gemt billede (sekunder)</value>
   </data>
   <data name="Settings_Label_Cameras_TimeoutSeconds" xml:space="preserve">
-    <value>Ventetid på svar fra et kamera, i sekunder</value>
+    <value>Timeout for kamerasvar (sekunder)</value>
   </data>
   <data name="Settings_Label_Cameras_MaxFrameBytes" xml:space="preserve">
-    <value>Største billede der accepteres, i bytes</value>
+    <value>Maksimal billedstørrelse (bytes)</value>
   </data>
   <data name="Settings_Label_Cameras_MaxMjpegStreamsPerUser" xml:space="preserve">
-    <value>Direkte MJPEG-streams én konto må have åbne på samme tid</value>
+    <value>Maksimalt antal samtidige MJPEG-streams pr. konto</value>
   </data>
   <data name="Settings_Label_Cameras_WebRtcStunServer" xml:space="preserve">
     <value>STUN-server, kontaktes kun når det er tilladt</value>
@@ -2755,10 +2755,10 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>SMTP-port</value>
   </data>
   <data name="Settings_Label_Smtp_UseImplicitTls" xml:space="preserve">
-    <value>Krypteret fra første byte (port 465)</value>
+    <value>Brug implicit TLS (port 465)</value>
   </data>
   <data name="Settings_Label_Smtp_DisableTls" xml:space="preserve">
-    <value>Ingen kryptering overhovedet</value>
+    <value>Slå TLS fra (ukrypteret)</value>
   </data>
   <data name="Settings_Label_Smtp_UserName" xml:space="preserve">
     <value>Brugernavn til SMTP-server</value>
@@ -2773,7 +2773,7 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Afsendernavn</value>
   </data>
   <data name="Settings_Label_Smtp_TimeoutSeconds" xml:space="preserve">
-    <value>Giv op efter, i sekunder</value>
+    <value>SMTP-timeout (sekunder)</value>
   </data>
   <data name="Settings_Label_Smtp_ProbeOnStartup" xml:space="preserve">
     <value>Kontrollér SMTP-serveren ved opstart</value>
@@ -2785,7 +2785,7 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Telemetri</value>
   </data>
   <data name="Settings_ConfirmHeading" xml:space="preserve">
-    <value>Læs dette, før det træder i kraft</value>
+    <value>Bekræft denne ændring</value>
   </data>
   <data name="Settings_ConfirmButton" xml:space="preserve">
     <value>Jeg forstår, anvend det</value>
@@ -2794,10 +2794,10 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Lad det være</value>
   </data>
   <data name="Settings_Confirm_Security_RequireTwoFactor" xml:space="preserve">
-    <value>Alle konti uden en tofaktorapp bliver sendt til opsætning, før de kan foretage sig noget. Personlige adgangstokens, der tilhører sådan en konto, holder op med at virke med det samme og fejler med en 401, der intet forklarer, så integrationer går i stykker, før deres ejere ved hvorfor. Login med adgangsnøgle spørger aldrig om koden: en adgangsnøgle er et fuldstændigt login i sig selv, og denne indstilling kræver kun, at kontoen har en tofaktorapp.</value>
+    <value>Konti uden en tofaktorapp bliver bedt om at sætte en op, før de kan bruge Homespool, og deres API-tokens holder op med at virke med det samme (returnerer HTTP 401), indtil det er gjort. Login med adgangsnøgle spørger stadig ikke om en kode, men kontoen skal stadig have en tofaktorapp opsat.</value>
   </data>
   <data name="Settings_Refuse_Security_RequireTwoFactor" xml:space="preserve">
-    <value>Opsæt først en tofaktorapp på din egen konto. Kravet gælder konti og ikke sessioner, så hvis du slår det til uden en, bliver du sendt til opsætning og kan hverken nå denne side eller fortryde det.</value>
+    <value>Opsæt først en tofaktorapp på din egen konto, så du ikke låser dig selv ude af denne side.</value>
   </data>
   <data name="Settings_TestMail" xml:space="preserve">
     <value>Test mailserveren</value>
@@ -2815,7 +2815,7 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Skriv adgangskoden igen. Serveren, forbindelsesindstillingerne eller brugernavnet er ændret, og en gemt adgangskode kan kun bruges med den server og bruger, den blev gemt sammen med.</value>
   </data>
   <data name="Settings_Refuse_SealedSecretExpired" xml:space="preserve">
-    <value>Skriv adgangskoden igen. Spørgsmålet stod ubesvaret for længe til, at den tidligere indtastede kode kan genbruges.</value>
+    <value>Bekræftelsen udløb, før ændringerne blev gemt. Indtast adgangskoden igen.</value>
   </data>
   <data name="Settings_Refuse_NotAWholeNumber" xml:space="preserve">
     <value>Angiv et helt tal fra {0} til {1}.</value>
@@ -2824,10 +2824,10 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Angiv et tal fra {0} til {1}.</value>
   </data>
   <data name="Settings_Refuse_UnreadableValue" xml:space="preserve">
-    <value>Indstillingen kan ikke have den værdi.</value>
+    <value>Ugyldig værdi for denne indstilling.</value>
   </data>
   <data name="Settings_Confirm_Smtp_Host" xml:space="preserve">
-    <value>Intet ændrer sig, før denne installation genstartes. Derefter skal en ny konto bekræfte sin adresse, før den kan logge ind, hvor den i dag oprettes som allerede bekræftet - så en mailserver, der ikke virker, efterlader nye brugere uden adgang. Test den med knappen nedenfor først. Nulstilling af adgangskode begynder at virke, og administratorer begynder at modtage helbredsvarsler pr. mail. Konti, der allerede findes, påvirkes ikke.</value>
+    <value>Dette træder i kraft efter en genstart. Herefter skal nye konti bekræfte deres e-mailadresse, før de kan logge ind — test mailserveren nedenfor først, så nye brugere ikke bliver låst ude. Nulstilling af adgangskode aktiveres også, og administratorer modtager driftsadvarsler på e-mail. Eksisterende konti påvirkes ikke.</value>
   </data>
   <data name="LiveView_StunElsewhere" xml:space="preserve">
     <value>Dette ændres på indstillingssiden under kameraindstillinger.</value>
@@ -2839,10 +2839,10 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Når en ændring gemmes, genstartes kamerastrømserveren, og alle der ser med live, bliver afbrudt et øjeblik</value>
   </data>
   <data name="LiveView_StunNotYetApplied" xml:space="preserve">
-    <value>Kamerastrømserveren har ikke taget dette valg i brug endnu. Den bliver spurgt igen, indtil den gør det.</value>
+    <value>Kamerastrømserveren har ikke anvendt denne indstilling endnu; Homespool bliver ved med at prøve.</value>
   </data>
   <data name="Settings_Confirm_Cameras_WebRtcStunEnabled" xml:space="preserve">
-    <value>Denne installation holder op med at være selvstændig. Din offentlige adresse findes ved at spørge den STUN-server, der er nævnt ovenfor - en tredjepart - og placeres derefter i hvert eneste tilbud, kamerastrømserveren laver, til alle der har lov til at se med. Intet om hvad du printer sendes nogen steder hen i nogen af tilfældene, og for at se med fra dit eget netværk kræves intet af dette.</value>
+    <value>Kamerastrømserveren kontakter den eksterne STUN-server ovenfor for at finde din offentlige IP-adresse og inkludere den i WebRTC-forbindelser til godkendte brugere. Der sendes ingen printdata, og dette er ikke nødvendigt for at se med på dit lokale netværk.</value>
   </data>
   <data name="Settings_AppliesNote" xml:space="preserve">
     <value>Ændringer træder i kraft med det samme, medmindre et felt siger noget andet.</value>
@@ -2872,7 +2872,7 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>sandsynligvis god, ubekræftet</value>
   </data>
   <data name="Cert_ResolvesToNothing" xml:space="preserve">
-    <value>Slåes ikke op til noget en printer kunne bruge</value>
+    <value>slås ikke op til noget, en printer kan bruge</value>
   </data>
   <data name="StepUp_PasswordWrong" xml:space="preserve">
     <value>Det er ikke din adgangskode.</value>
@@ -2884,7 +2884,7 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Bekræft først, at det er dig</value>
   </data>
   <data name="StepUp_ConfirmFirstWhy" xml:space="preserve">
-    <value>Dette rækker ud over dit login, så det kræver en nylig bekræftelse af, at det er dig. Enhver af de måder, du logger ind på, kan bruges, og én bekræftelse gælder i ti minutter.</value>
+    <value>Denne handling kræver en nylig bekræftelse af din identitet. Bekræft med en af dine loginmetoder; bekræftelsen gælder i 10 minutter.</value>
   </data>
   <data name="StepUp_YourProvider" xml:space="preserve">
     <value>din udbyder</value>
@@ -2905,10 +2905,10 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Brugere</value>
   </data>
   <data name="AdminUsers_Explanation" xml:space="preserve">
-    <value>Alle konti på denne installation, hvad de logger ind med, og om de må.</value>
+    <value>Alle konti, hvordan de logger ind, og deres nuværende status.</value>
   </data>
   <data name="AdminUsers_Authenticator" xml:space="preserve">
-    <value>Godkendelsesapp</value>
+    <value>Tofaktorapp</value>
   </data>
   <data name="AdminUsers_Administrator" xml:space="preserve">
     <value>Administrator</value>
@@ -2926,7 +2926,7 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Låst ude</value>
   </data>
   <data name="AdminUsers_Manage" xml:space="preserve">
-    <value>Administrer</value>
+    <value>Administrér</value>
   </data>
   <data name="AdminUsers_BackToList" xml:space="preserve">
     <value>Alle brugere</value>
@@ -2938,22 +2938,22 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>siden {0}</value>
   </data>
   <data name="AdminUsers_Deactivate" xml:space="preserve">
-    <value>Deaktiver konto</value>
+    <value>Deaktivér konto</value>
   </data>
   <data name="AdminUsers_Reactivate" xml:space="preserve">
-    <value>Genaktiver konto</value>
+    <value>Genaktivér konto</value>
   </data>
   <data name="AdminUsers_RevokeTokens" xml:space="preserve">
     <value>Tilbagekald alle API-tokens</value>
   </data>
   <data name="AdminUsers_ClearLockout" xml:space="preserve">
-    <value>Ophæv udelukkelse</value>
+    <value>Lås konto op</value>
   </data>
   <data name="AdminUsers_DeactivateWhy" xml:space="preserve">
-    <value>At deaktivere lukker en konto: hverken adgangskode, adgangsnøgle, engangskode eller API-token accepteres bagefter, og kontoens tokens slettes i stedet for at blive sat i bero. Kontoen beholder sit navn, sine hold og sin historik og kan genåbnes her — konti slettes aldrig, så det står fast, hvem der har printet, og hvem der har stoppet et print. En browser, der allerede er logget ind, bliver logget ud ved næste sidevisning.</value>
+    <value>Deaktivering blokerer alle logins, tilbagekalder alle API-tokens permanent og logger aktive sessioner ud ved næste sidevisning. Kontoen beholder sine teams og sin printhistorik og kan genaktiveres senere.</value>
   </data>
   <data name="AdminUsers_PasskeysExplanation" xml:space="preserve">
-    <value>Tilbagekald en adgangsnøgle, hvis ejeren har mistet den enhed, den ligger på: en browser, der er logget ind med den, bliver logget ud ved næste sidevisning, og de kan stadig logge ind med deres adgangskode og tilmelde en ny.</value>
+    <value>Tilbagekald en adgangsnøgle, hvis enheden, den er gemt på, er mistet. Aktive sessioner, der bruger den, bliver logget ud ved næste sidevisning, og brugeren kan stadig logge ind med adgangskode og tilføje en ny.</value>
   </data>
   <data name="AdminUsers_PasskeySynced" xml:space="preserve">
     <value>Synkroniseret på tværs af ejerens enheder</value>
@@ -2965,13 +2965,13 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Ingen API-tokens.</value>
   </data>
   <data name="AdminUsers_Teams" xml:space="preserve">
-    <value>Hold</value>
+    <value>Teams</value>
   </data>
   <data name="AdminUsers_NoTeams" xml:space="preserve">
-    <value>Ingen hold.</value>
+    <value>Ingen teams.</value>
   </data>
   <data name="AdminUsers_DefaultTeam" xml:space="preserve">
-    <value>Standardhold</value>
+    <value>Standardteam</value>
   </data>
   <data name="AdminUsers_Deactivated" xml:space="preserve">
     <value>Kontoen er deaktiveret.</value>
@@ -2983,22 +2983,22 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Kontoen er deaktiveret, og dens {0} API-tokens er tilbagekaldt.</value>
   </data>
   <data name="AdminUsers_Reactivated" xml:space="preserve">
-    <value>Kontoen er genaktiveret. Dens API-tokens gendannes ikke; ejeren opretter nye.</value>
+    <value>Kontoen er genaktiveret. Tidligere API-tokens gendannes ikke; brugeren skal oprette nye.</value>
   </data>
   <data name="AdminUsers_NoTokensToRevoke" xml:space="preserve">
-    <value>Den konto har ingen API-tokens.</value>
+    <value>Denne konto har ingen API-tokens.</value>
   </data>
   <data name="AdminUsers_RevokedOneToken" xml:space="preserve">
-    <value>Én API-token er tilbagekaldt.</value>
+    <value>Ét API-token er tilbagekaldt.</value>
   </data>
   <data name="AdminUsers_RevokedTokens" xml:space="preserve">
     <value>{0} API-tokens er tilbagekaldt.</value>
   </data>
   <data name="AdminUsers_LockoutCleared" xml:space="preserve">
-    <value>Udelukkelsen er ophævet. Kontoen kan logge ind og bede om post igen.</value>
+    <value>Kontoen er låst op. Brugeren kan logge ind og anmode om e-mails igen.</value>
   </data>
   <data name="AdminUsers_RefusedSelf" xml:space="preserve">
-    <value>Du kan ikke deaktivere din egen konto: en administrator, der lukker sin egen konto, er den eneste, der ikke kan åbne den igen.</value>
+    <value>Du kan ikke deaktivere din egen konto.</value>
   </data>
   <data name="AdminUsers_Gone" xml:space="preserve">
     <value>Den konto findes ikke længere.</value>
@@ -3007,7 +3007,7 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Bekræft, at det er dig</value>
   </data>
   <data name="Reauthenticate_Explanation" xml:space="preserve">
-    <value>Det, du var ved at gøre, rækker ud over dette login – en ændring af, hvordan din konto er beskyttet, eller en administrationsside – så du bliver bedt om at bekræfte, at det er dig, først. Enhver af de måder, du logger ind på, kan bruges, og én gang er nok til ti minutter.</value>
+    <value>Bekræft din identitet, før du ændrer sikkerhedsindstillinger eller åbner en administrationsside. Du kan bruge enhver af dine loginmetoder, og bekræftelsen gælder i 10 minutter.</value>
   </data>
   <data name="Reauthenticate_Confirm" xml:space="preserve">
     <value>Bekræft</value>
@@ -3028,10 +3028,10 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Gendannelse</value>
   </data>
   <data name="AdminUsers_RecoveryWhy" xml:space="preserve">
-    <value>Hvis denne person har mistet sin adgangskode, kan du sende et engangslink, der lader dem vælge en ny. Det sendes til adressen ovenfor og vises her én gang, så du kan give det videre på anden vis.</value>
+    <value>Send et engangslink til at vælge en ny adgangskode. Det sendes til adressen ovenfor og vises her én gang, hvis du får brug for at dele det direkte.</value>
   </data>
   <data name="AdminUsers_ClearAuthenticator" xml:space="preserve">
-    <value>De har også mistet deres godkendelsesapp — ryd den og deres gendannelseskoder med</value>
+    <value>Fjern også deres tofaktorapp og gendannelseskoder</value>
   </data>
   <data name="AdminUsers_SendRecovery" xml:space="preserve">
     <value>Send et gendannelseslink</value>
@@ -3043,10 +3043,10 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Linket, som kun vises her én gang:</value>
   </data>
   <data name="AdminUsers_RefusedSelfRecovery" xml:space="preserve">
-    <value>Du kan ikke sende dig selv et gendannelseslink: det ville rydde din egen anden faktor alene ud fra din adgangskode. Brug dine gendannelseskoder, eller spørg en anden administrator.</value>
+    <value>Du kan ikke sende dig selv et gendannelseslink. Brug dine gendannelseskoder, eller spørg en anden administrator.</value>
   </data>
   <data name="AdminUsers_RefusedRecoverDeactivated" xml:space="preserve">
-    <value>Den konto er deaktiveret, så et gendannelseslink ville ikke kunne bruges. Genaktiver den først.</value>
+    <value>Den konto er deaktiveret, så et gendannelseslink ville ikke kunne bruges. Genaktivér den først.</value>
   </data>
   <data name="AdminUsers_RefusedRecoverNoAddress" xml:space="preserve">
     <value>Den konto har ingen e-mailadresse, så der er ingen steder at sende et gendannelseslink hen.</value>
@@ -3058,7 +3058,7 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>En administrator har sendt dig dette link, så du kan komme ind på din konto igen. Vælg en ny adgangskode; de API-tokens, kontoen havde, bliver tilbagekaldt.</value>
   </data>
   <data name="Account_RecoverClearsTwoFactor" xml:space="preserve">
-    <value>Din godkendelsesapp og dine gendannelseskoder ryddes også, så du kan sætte dem op igen bagefter.</value>
+    <value>Din tofaktorapp og dine gendannelseskoder ryddes også, så du kan sætte dem op igen bagefter.</value>
   </data>
   <data name="Account_RecoveryDeactivated" xml:space="preserve">
     <value>Den konto er deaktiveret, så den kan ikke gendannes.</value>
@@ -3073,13 +3073,13 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Din Homespool-adgangskode er nulstillet</value>
   </data>
   <data name="Email_RecoveredBody" xml:space="preserve">
-    <value>Et gendannelseslink udstedt af en administrator er netop blevet brugt til at vælge en ny adgangskode på din konto. Hvis det ikke var dig, så kontakt Homespool administratoren med det samme.</value>
+    <value>Et gendannelseslink udstedt af en administrator er netop blevet brugt til at vælge en ny adgangskode på din konto. Hvis det ikke var dig, så kontakt Homespool-administratoren med det samme.</value>
   </data>
   <data name="Email_AddressChangedSubject" xml:space="preserve">
     <value>E-mailadressen på din Homespool-konto er ændret</value>
   </data>
   <data name="Email_AddressChangedBody" xml:space="preserve">
-    <value>E-mailadressen på din Homespool-konto er netop blevet ændret, så nulstilling af adgangskode og beskeder kommer ikke længere hertil. Hvis det ikke var dig, så kontakt Homespool administratoren med det samme.</value>
+    <value>E-mailadressen på din Homespool-konto er netop blevet ændret, så nulstilling af adgangskode og beskeder kommer ikke længere hertil. Hvis det ikke var dig, så kontakt Homespool-administratoren med det samme.</value>
   </data>
   <data name="CredentialChange_TooMany" xml:space="preserve">
     <value>Du har ændret dine loginmetoder for nylig. Prøv igen om et par minutter.</value>
@@ -3091,46 +3091,46 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>En loginudbyder er blevet tilknyttet din Homespool-konto</value>
   </data>
   <data name="Email_ProviderLinkedBody" xml:space="preserve">
-    <value>{0} er netop blevet tilknyttet din Homespool-konto og kan nu bruges til at logge ind på den. Hvis det ikke var dig, så kontakt Homespool administratoren med det samme.</value>
+    <value>{0} er netop blevet tilknyttet din Homespool-konto og kan nu bruges til at logge ind på den. Hvis det ikke var dig, så kontakt Homespool-administratoren med det samme.</value>
   </data>
   <data name="Email_ProviderRemovedSubject" xml:space="preserve">
     <value>En loginudbyder er blevet fjernet fra din Homespool-konto</value>
   </data>
   <data name="Email_ProviderRemovedBody" xml:space="preserve">
-    <value>{0} er netop blevet fjernet fra din Homespool-konto og kan ikke længere bruges til at logge ind på den. Hvis det ikke var dig, så kontakt Homespool administratoren med det samme.</value>
+    <value>{0} er netop blevet fjernet fra din Homespool-konto og kan ikke længere bruges til at logge ind på den. Hvis det ikke var dig, så kontakt Homespool-administratoren med det samme.</value>
   </data>
   <data name="Email_ProviderSwappedSubject" xml:space="preserve">
     <value>Din Homespool-konto logger nu ind med en adgangskode</value>
   </data>
   <data name="Email_ProviderSwappedBody" xml:space="preserve">
-    <value>{0} er netop blevet fjernet fra din Homespool-konto, og en adgangskode er valgt i stedet, så du kan ikke længere logge ind med {0}. Hvis det ikke var dig, så kontakt Homespool administratoren med det samme.</value>
+    <value>{0} er netop blevet fjernet fra din Homespool-konto, og en adgangskode er valgt i stedet, så du kan ikke længere logge ind med {0}. Hvis det ikke var dig, så kontakt Homespool-administratoren med det samme.</value>
   </data>
   <data name="Email_PasskeyAddedSubject" xml:space="preserve">
     <value>En adgangsnøgle er blevet tilføjet til din Homespool-konto</value>
   </data>
   <data name="Email_PasskeyAddedBody" xml:space="preserve">
-    <value>En ny adgangsnøgle er netop blevet tilføjet til din Homespool-konto og kan nu bruges til at logge ind på den. Hvis det ikke var dig, så kontakt Homespool administratoren med det samme.</value>
+    <value>En ny adgangsnøgle er netop blevet tilføjet til din Homespool-konto og kan nu bruges til at logge ind på den. Hvis det ikke var dig, så kontakt Homespool-administratoren med det samme.</value>
   </data>
   <data name="Email_PasskeyRemovedSubject" xml:space="preserve">
     <value>En adgangsnøgle er blevet fjernet fra din Homespool-konto</value>
   </data>
   <data name="Email_PasskeyRemovedBody" xml:space="preserve">
-    <value>En adgangsnøgle er netop blevet fjernet fra din Homespool-konto og kan ikke længere bruges til at logge ind på den. Hvis det ikke var dig, så kontakt Homespool administratoren med det samme.</value>
+    <value>En adgangsnøgle er netop blevet fjernet fra din Homespool-konto og kan ikke længere bruges til at logge ind på den. Hvis det ikke var dig, så kontakt Homespool-administratoren med det samme.</value>
   </data>
   <data name="Email_PasskeyRevokedSubject" xml:space="preserve">
     <value>En administrator har fjernet en adgangsnøgle fra din Homespool-konto</value>
   </data>
   <data name="Email_PasskeyRevokedBody" xml:space="preserve">
-    <value>En administrator af denne Homespool har netop fjernet en af dine adgangsnøgler, så den kan ikke længere bruges til at logge ind. Hvis du ikke har bedt om det, så kontakt Homespool administratoren.</value>
+    <value>En administrator af denne Homespool har netop fjernet en af dine adgangsnøgler, så den kan ikke længere bruges til at logge ind. Hvis du ikke har bedt om det, så kontakt Homespool-administratoren.</value>
   </data>
   <data name="Email_ApiTokenIssuedSubject" xml:space="preserve">
     <value>Der er udstedt et nyt API-token til din Homespool-konto</value>
   </data>
   <data name="Email_ApiTokenIssuedBody" xml:space="preserve">
-    <value>Der er netop udstedt et nyt API-token til din Homespool-konto. Det lader et script handle som dig uden at logge ind, og det gælder, indtil det tilbagekaldes, også selv om du skifter adgangskode. Hvis det ikke var dig, så tilbagekald det under Administrer / API-tokens og kontakt Homespool administratoren med det samme.</value>
+    <value>Der er netop udstedt et nyt API-token til din Homespool-konto. Det lader et script handle som dig uden at logge ind, og det gælder, indtil det tilbagekaldes, også selv om du skifter adgangskode. Hvis det ikke var dig, så tilbagekald det under Administrér / API-tokens og kontakt Homespool-administratoren med det samme.</value>
   </data>
   <data name="Push_CredentialChangeBody" xml:space="preserve">
-    <value>Hvis det ikke var dig, så kontakt Homespool administratoren med det samme.</value>
+    <value>Hvis det ikke var dig, så kontakt Homespool-administratoren med det samme.</value>
   </data>
   <data name="Error_Title" xml:space="preserve">
     <value>Noget gik galt</value>
@@ -3148,7 +3148,7 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Objekter i dette print</value>
   </data>
   <data name="Printers_PlateLabel" xml:space="preserve">
-    <value>Hvor hvert objekt står på printpladen. {0} af {1} annulleret.</value>
+    <value>Hvor hvert objekt er placeret på byggepladen. {0} af {1} annulleret.</value>
   </data>
   <data name="Printers_PlatePending" xml:space="preserve">
     <value>Henter objekternes navne fra printeren…</value>
@@ -3262,7 +3262,7 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Notifikationer er slået til i denne browser.</value>
   </data>
   <data name="Notifications_EndpointRefused" xml:space="preserve">
-    <value>Denne browsers push-tjeneste er ikke en, Homespool sender til, så notifikationer kunne ikke slås til.</value>
+    <value>Denne browsers push-tjeneste understøttes ikke af Homespool, så notifikationer kunne ikke slås til.</value>
   </data>
   <data name="Notifications_SubscriptionInvalid" xml:space="preserve">
     <value>Browserens tilmelding kunne ikke bruges. Prøv at slå notifikationer til igen.</value>
@@ -3313,7 +3313,7 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Når et af dine print bliver stoppet eller fejler</value>
   </data>
   <data name="Notifications_KindQueueHeld" xml:space="preserve">
-    <value>Når en printers kø venter på, at nogen løser noget</value>
+    <value>Når en printers kø er sat i bero og kræver handling</value>
   </data>
   <data name="Notifications_AttentionTitle" xml:space="preserve">
     <value>{0} har brug for dig</value>
@@ -3373,7 +3373,7 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Modtag notifikationer fra følgende printere</value>
   </data>
   <data name="Notifications_PrintersHint" xml:space="preserve">
-    <value>En printer, der er slået fra, sender dig slet ingen beskeder.</value>
+    <value>Deaktiverede printere sender ingen notifikationer.</value>
   </data>
   <data name="Notifications_PrintersSave" xml:space="preserve">
     <value>Gem printere</value>
@@ -3460,7 +3460,7 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>‘{0}’ er ikke en firmwarefil, Homespool kan læse.</value>
   </data>
   <data name="Error_FirmwareTruncated" xml:space="preserve">
-    <value>‘{0}’ slutter, før firmwaren gør. Hent den igen.</value>
+    <value>‘{0}’ er ufuldstændig. Hent den igen.</value>
   </data>
   <data name="Error_FirmwareDamaged" xml:space="preserve">
     <value>‘{0}’ er beskadiget: indholdet passer ikke med filens egen kontrolsum. Hent den igen hos Prusa.</value>
@@ -3475,10 +3475,10 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>‘{0}’ er ved at blive installeret på en printer eller ligger stadig på en printers drev efter en installation, så den bliver ikke slettet, før den er væk derfra.</value>
   </data>
   <data name="Error_FirmwareResourcesUnreadable" xml:space="preserve">
-    <value>‘{0}’ er Prusas firmware, men Homespool kan ikke kontrollere ressourcerne, der er pakket efter den. De er ikke pakket, som Prusa pakker dem.</value>
+    <value>‘{0}’ indeholder gyldig Prusa-firmware, men de medfølgende ressourcer har et ukendt format.</value>
   </data>
   <data name="Error_FirmwareResourcesChanged" xml:space="preserve">
-    <value>‘{0}’ er Prusas firmware, men ressourcerne, der er pakket efter den, er ikke dem, den angiver: filen er ændret eller beskadiget, efter Prusa byggede den. Hent den igen hos Prusa.</value>
+    <value>‘{0}’ indeholder Prusa-firmware, men de medfølgende ressourcer stemmer ikke med kontrolsummen — filen kan være ændret eller beskadiget. Hent den igen hos Prusa.</value>
   </data>
   <data name="Error_FirmwareWrongPrinter" xml:space="preserve">
     <value>‘{0}’ er firmware {1} til en anden slags printer end {2}.</value>
@@ -3511,13 +3511,13 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Ældre end det, printeren kører nu.</value>
   </data>
   <data name="Firmware_Started" xml:space="preserve">
-    <value>Installerer firmware {0} på {1}. Fremdriften vises her; sluk ikke for printeren.</value>
+    <value>Installerer firmware {0} på {1}. Status vises her; sluk ikke for printeren.</value>
   </data>
   <data name="Firmware_StageSending" xml:space="preserve">
     <value>Sender firmware {0} til {1}…</value>
   </data>
   <data name="Firmware_StageArriving" xml:space="preserve">
-    <value>Venter på, at firmware {0} er kommet helt over på {1}…</value>
+    <value>Afventer at overførslen af firmware {0} til {1} er færdig…</value>
   </data>
   <data name="Firmware_StageRestarting" xml:space="preserve">
     <value>{1} genstarter for at installere firmware {0}. Det tager et par minutter; sluk ikke for den.</value>
@@ -3541,7 +3541,7 @@ En nøgle, der allerede virker i din printer, er den rigtige nøgle. Formaterer 
     <value>Overførslen til {0} sluttede, før filen var kommet over. Intet blev installeret.</value>
   </data>
   <data name="Firmware_FailedArrivalTimeout" xml:space="preserve">
-    <value>Filen kom ikke helt over til {0} inden for {1} minutter. Intet blev installeret.</value>
+    <value>Overførslen til {0} blev ikke færdig inden for {1} minutter. Intet blev installeret.</value>
   </data>
   <data name="Firmware_FailedWrongPath" xml:space="preserve">
     <value>{0} gemte filen som {1}, ikke hvor installationen leder efter den, så intet blev installeret.</value>

@@ -69,7 +69,7 @@ jobs:
         run: |
           version="$(tools/release-version.sh)"
           if [ -z "$version" ] || [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::release $GITHUB_REF_NAME is not a v-tag naming a version, such as v0.1"
+            echo "::error::release $GITHUB_REF_NAME is not a v-tag naming a version, such as v0.1.0"
             exit 1
           fi
 

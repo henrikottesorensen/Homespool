@@ -38,6 +38,9 @@
 # And the release version, for the images' version label, when HEAD carries a v-tag and nothing
 # differs from it - tools/release-version.sh. Empty, and the label blank, for every other build.
 #
+# And the version the application reports, which it cannot read from the git tag inside the build -
+# tools/app-version.sh. The release's on a release, and otherwise the one after it marked dev.
+#
 # And the git tree of each image's build context, so an image can say its own source did not change
 # when only another image's did - tools/context-tree.sh. Empty for a context with uncommitted changes.
 set -euo pipefail
@@ -76,6 +79,14 @@ HOMESPOOL_APP_TREE="$("$repo_root/tools/context-tree.sh" .)"
 HOMESPOOL_PROXY_TREE="$("$repo_root/tools/context-tree.sh" nginx)"
 HOMESPOOL_GO2RTC_TREE="$("$repo_root/tools/context-tree.sh" go2rtc)"
 export HOMESPOOL_APP_TREE HOMESPOOL_PROXY_TREE HOMESPOOL_GO2RTC_TREE
+
+HOMESPOOL_APP_VERSION="$("$repo_root/tools/app-version.sh")"
+export HOMESPOOL_APP_VERSION
+if [ -n "$HOMESPOOL_APP_VERSION" ]; then
+    echo "==> The application will report version ${HOMESPOOL_APP_VERSION}"
+else
+    echo "==> No release tag in this checkout's history, so the application will report 0.0.0-dev"
+fi
 
 HOMESPOOL_VERSION="$("$repo_root/tools/release-version.sh")"
 export HOMESPOOL_VERSION

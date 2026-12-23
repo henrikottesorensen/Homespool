@@ -45,6 +45,9 @@ services:
         # The release version for the image's label, when the commit carries a v-tag. Also only
         # ./build.sh fills it in; empty for every build that is not a release.
         HOMESPOOL_VERSION: "${HOMESPOOL_VERSION:-}"
+        # The version the application reports, release or not. Also only ./build.sh fills it in; empty
+        # makes it 0.0.0-dev.
+        HOMESPOOL_APP_VERSION: "${HOMESPOOL_APP_VERSION:-}"
         # Where the build context is in the repository, and the git tree it was at, so the update
         # check on a host can tell this image's own changes from another's and a new image from the
         # same one stamped with a later commit. The path is context: above, written again because

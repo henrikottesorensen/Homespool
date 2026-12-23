@@ -359,6 +359,11 @@ jobs:
       - name: Test the build context trees and their wiring
         run: ./tests/context-tree.test.sh
 
+      # The version an image's application reports. The build cannot read the git tag, and one that was
+      # not told its version still builds and starts, calling itself 0.0.0-dev.
+      - name: Test the application's version and its wiring
+        run: ./tests/app-version.test.sh
+
       # The base digest every image build records, read the way every buildx answers it. This runner's
       # buildx is recent, so the build above cannot show that an older one - Debian's and Ubuntu's -
       # still gets a digest rather than its human-readable summary. docker is a stub.

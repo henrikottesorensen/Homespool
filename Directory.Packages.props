@@ -72,6 +72,11 @@
         <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     </ItemGroup>
 
+    <!-- Build tooling, in every project; nothing of it ships. -->
+    <ItemGroup>
+        <PackageVersion Include="MinVer" Version="8.0.0" />
+    </ItemGroup>
+
     <!-- Analysers, in every project or in the one that wants them. -->
     <ItemGroup>
         <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />

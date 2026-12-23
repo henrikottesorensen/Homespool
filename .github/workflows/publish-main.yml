@@ -56,10 +56,12 @@ jobs:
     steps:
       # The commit that was tested, not the tip of main when this run starts, which may be a later one
       # whose own run publishes it. Pinned and without credentials for the reasons publish-images.yml
-      # gives.
+      # gives. The whole history, because the version the application reports comes from the last
+      # release's tag, and a shallow checkout of a later commit does not have it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Sign in to GHCR

@@ -75,12 +75,19 @@ public class ControllerResponseDocumentationTests
     /// <summary>The arms of a union, or the one type when the action has a single answer.</summary>
     private static IEnumerable<Type> Arms(MethodInfo action)
     {
-        Type returned = Unwrapped(action.ReturnType);
+        return Arms(Unwrapped(action.ReturnType));
+    }
 
-        return returned.IsGenericType && returned.Namespace == typeof(Results<,>).Namespace &&
-                                     returned.GetGenericTypeDefinition().Name.StartsWith("Results`", StringComparison.Ordinal) ?
-            returned.GetGenericArguments() :
-            [returned];
+    /// <summary>
+    /// The arms of <paramref name="answer"/>, and of any union among them: one that holds a union speaks
+    /// for all of its arms at once, so one that says nothing would pass behind one that does.
+    /// </summary>
+    private static IEnumerable<Type> Arms(Type answer)
+    {
+        return answer.IsGenericType && answer.Namespace == typeof(Results<,>).Namespace &&
+                                   answer.GetGenericTypeDefinition().Name.StartsWith("Results`", StringComparison.Ordinal) ?
+            answer.GetGenericArguments().SelectMany(Arms) :
+            [answer];
     }
 
     /// <summary>What one arm tells ApiExplorer about itself - nothing, for a type that cannot say.</summary>
@@ -177,6 +184,17 @@ public class ControllerResponseDocumentationTests
                              typeof(EncryptedTransferController),
                              typeof(OctoPrintCompatController),
                          ], "none of them is the app API, and none answers its failures as problems");
+    }
+
+    /// <summary>
+    /// A union inside a union is opened too, so an arm that documents nothing cannot pass behind one
+    /// that does.
+    /// </summary>
+    [Fact]
+    public void AnArmInsideANestedUnionIsFound()
+    {
+        Arms(typeof(Results<Ok<string>, Results<NotFoundProblem, FileStreamHttpResult>>))
+            .Should().Equal(typeof(Ok<string>), typeof(NotFoundProblem), typeof(FileStreamHttpResult));
     }
 
     /// <summary>

@@ -277,7 +277,8 @@ public class CameraOptions
     /// </para>
     /// <para>
     /// <b>Only the MJPEG relay counts.</b> WebRTC media goes from the sidecar to the browser directly
-    /// and never passes through this process, so there is nothing of that here to bound.
+    /// and never passes through this process, so what is open cannot be counted here. How often one may
+    /// be asked for is bounded instead, by <see cref="WebRtcOfferLimiter"/>.
     /// </para>
     /// </remarks>
     [Range(1, 100)]

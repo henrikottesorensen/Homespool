@@ -74,6 +74,10 @@ public class WebSocketHandler
             ReadResult result = await input.ReadAsync(cancellationToken);
             ReadOnlySequence<byte> buffer = result.Buffer;
 
+            // Whether the document at the front of the buffer became JSON. From there on the dispatcher
+            // has recorded it, and recording it again as text would be the same message twice.
+            bool parsed = false;
+
             try
             {
                 while (true)
@@ -117,6 +121,8 @@ public class WebSocketHandler
                     JsonDocument jsonDocument = ParseDocument(buffer.Slice(0, bytesConsumed),
                                                               out IReadOnlyList<NonFiniteToken> nonFinite);
 
+                    parsed = true;
+
                     // JsonDocument rents its backing memory from a pool. Failing to return it leaks
                     // on every single telemetry message.
                     using (jsonDocument)
@@ -147,12 +153,18 @@ public class WebSocketHandler
                     }
 
                     buffer = buffer.Slice(bytesConsumed);
+                    parsed = false;
                 }
             }
             catch (JsonException e)
             {
                 // Bad data from the printer, which is the printer's fault and not an error of ours.
                 // Rethrow so the caller closes the connection on it.
+                if (!parsed)
+                {
+                    _dispatcher.RecordUnparseable(printerId, buffer);
+                }
+
                 _complaints.Refused(printerId, WireComplaint.UnreadableMessage, e);
                 throw;
             }
@@ -175,6 +187,9 @@ public class WebSocketHandler
                     printerId,
                     buffer.Length,
                     _options.MaxIncomingMessageBytes);
+
+                // A string that was never closed ends up here when nothing after it is refused first.
+                _dispatcher.RecordUnparseable(printerId, buffer);
 
                 throw new PrinterMessageTooLargeException(printerId, buffer.Length, _options.MaxIncomingMessageBytes);
             }

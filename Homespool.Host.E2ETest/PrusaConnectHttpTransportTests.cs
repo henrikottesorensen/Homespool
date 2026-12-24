@@ -289,6 +289,51 @@ public sealed class PrusaConnectHttpTransportTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// A refused body that is not JSON reaches the traffic log over this transport too, without the
+    /// secret in it.
+    /// </summary>
+    [Fact]
+    public async Task ABodyThatIsNotJsonIsInTheTrafficLog()
+    {
+        // Arrange
+        string directory = Path.Combine(_scratch.Path, "traffic");
+
+        StartWithRealDispatcher(("PrinterTrafficLog:Enabled", "true"),
+                                ("PrinterTrafficLog:Path", Path.Combine(directory, "traffic-.jsonl")));
+
+        (PrinterIdentity identity, string token, int printerId, long _) =
+            await EnrolmentFlowHelper.EnrolAndClaimFakePrinterAsync(_factory);
+
+        using HttpClient printer = PrinterListener.CreateClient(_factory);
+
+        // Act
+        using HttpRequestMessage request = Post("/p/events", identity, token, """{"event":"INFO","data":{"api_key":"HUNTER2","sn":/}}""");
+
+        using HttpResponseMessage response =
+            await printer.SendAsync(request, TestContext.Current.CancellationToken);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Shared for writing, because the running application still has it open.
+        await using FileStream file = new(Directory.EnumerateFiles(directory).Should().ContainSingle().Subject,
+                                          FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using StreamReader reader = new(file);
+
+        string written = await reader.ReadToEndAsync(TestContext.Current.CancellationToken);
+
+        written.Should().NotContain("HUNTER2");
+
+        JsonElement record = written.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                                    .Where(line => line.Contains("\"unparseable\"", StringComparison.Ordinal))
+                                    .Select(line => JsonDocument.Parse(line).RootElement.Clone())
+                                    .Should().ContainSingle().Subject;
+
+        record.GetProperty("printer").GetInt32().Should().Be(printerId);
+        record.GetProperty("unparseable").GetString().Should().StartWith("""{"event":"INFO","data":{"api_key":"<redacted>""");
+    }
+
+    /// <summary>
     /// JSON that parses but is not a printer message is refused exactly like JSON that does not
     /// parse. The dispatcher is what finds these out, so it runs for real here.
     /// </summary>
@@ -1306,9 +1351,9 @@ public sealed class PrusaConnectHttpTransportTests : IAsyncLifetime
         Start(_dispatcher);
     }
 
-    private void StartWithRealDispatcher()
+    private void StartWithRealDispatcher(params (string key, string value)[] configuration)
     {
-        Start(null);
+        Start(null, configuration);
     }
 
     /// <summary>
@@ -1464,9 +1509,14 @@ public sealed class PrusaConnectHttpTransportTests : IAsyncLifetime
         }
     }
 
-    private void Start(CapturingMessageDispatcher? dispatcher)
+    private void Start(CapturingMessageDispatcher? dispatcher, params (string key, string value)[] configuration)
     {
         _factory = new HomespoolFactory(_scratch, dispatcher, _logs);
+
+        foreach ((string key, string value) in configuration)
+        {
+            _factory.ConfigurationOverrides[key] = value;
+        }
 
         // Force startup - migrations and AdminBootstrap - before a test touches the server, rather
         // than lazily on the first request.

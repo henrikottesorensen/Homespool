@@ -559,8 +559,8 @@ public sealed class RecoveryInviteTests : IDisposable
     /// <remarks>
     /// <para>
     /// The refusal comes from a trigger on the invite's spending, the last write in the transaction,
-    /// so every earlier write has happened when it fires. Take the catch out of <c>RecoverAsync</c>
-    /// and this test fails with the <c>DbUpdateException</c> the page would otherwise answer 500 with.
+    /// so every earlier write has happened when it fires. Take <c>SqliteException</c> out of the catch in
+    /// <c>RecoverAsync</c> and this test fails with the one the page would otherwise answer 500 with.
     /// </para>
     /// <para>
     /// Asserted against fresh reads: the tracked instances still carry the rolled-back values in

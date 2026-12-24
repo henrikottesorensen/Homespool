@@ -1,3 +1,7 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+
 namespace Homespool.Host.Middleware;
 
 /// <summary>
@@ -121,15 +125,58 @@ public class XForwardedOptions
     /// </remarks>
     public int ForwardLimit { get; set; } = 1;
 
+    /// <summary>The entries of <see cref="KnownProxies"/> that are addresses, parsed.</summary>
+    /// <remarks>
+    /// This and <see cref="TrustedNetworks"/> are the only place the two lists are parsed, so what the
+    /// middleware believes, what the listeners bind and what the log says cannot disagree about an entry.
+    /// </remarks>
+    public IReadOnlyList<IPAddress> TrustedProxies =>
+        KnownProxies.Select(ParseProxy)
+                    .OfType<IPAddress>()
+                    .ToList();
+
+    /// <summary>The entries of <see cref="KnownNetworks"/> that are CIDR notation, parsed.</summary>
+    public IReadOnlyList<IPNetwork> TrustedNetworks =>
+        KnownNetworks.Select(ParseNetwork)
+                     .OfType<IPNetwork>()
+                     .ToList();
+
     /// <summary>
-    /// True once something has been configured to trust, i.e. the middleware can do anything at all.
+    /// One sentence for each configured entry that could not be parsed and so trusts nobody.
+    /// </summary>
+    public IReadOnlyList<string> UnusableEntries =>
+    [
+        .. KnownProxies.Where(proxy => ParseProxy(proxy) is null)
+                       .Select(proxy => $"XForwarded:KnownProxies entry '{proxy}' is not an IP address."),
+        .. KnownNetworks.Where(network => ParseNetwork(network) is null)
+                        .Select(network => $"XForwarded:KnownNetworks entry '{network}' is not CIDR notation, e.g. 172.28.0.0/16."),
+    ];
+
+    /// <summary>
+    /// True once at least one usable entry has been configured, i.e. the middleware can do anything at all.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Gates registering the forwarded-headers middleware, and drives the startup warning for the failure
     /// mode that leaves: a deployment behind a proxy where nothing is trusted, which is silent — mail keeps saying
     /// <c>http://</c> and nobody connects that to a missing setting.
+    /// </para>
+    /// <para>
+    /// <b>Counts what parsed, not what was written.</b> An entry that does not parse never reaches the
+    /// framework, so a list of nothing but typos is an empty list there, and an empty list is honoured
+    /// from every client.
+    /// </para>
+    /// <para>
+    /// <b>False is therefore not the same as unconfigured.</b> Anything that opens up when no proxy is
+    /// named has to ask <see cref="NamesAProxy"/>, or a typo opens it.
+    /// </para>
     /// </remarks>
-    public bool TrustsAnything => KnownProxies.Length > 0 || KnownNetworks.Length > 0;
+    public bool TrustsAnything => TrustedProxies.Count > 0 || TrustedNetworks.Count > 0;
+
+    /// <summary>
+    /// True when either list has an entry, usable or not: somebody meant a proxy to be trusted.
+    /// </summary>
+    public bool NamesAProxy => KnownProxies.Length > 0 || KnownNetworks.Length > 0;
 
     /// <summary>
     /// Whether this host rewrites every client's address before the proxy sees it: true under Docker
@@ -162,4 +209,14 @@ public class XForwardedOptions
     /// refuses everybody, which is worse than not partitioning at all.
     /// </remarks>
     public bool AddressesAreClients => TrustsAnything && ClientAddressesUnreliable == false;
+
+    private static IPAddress? ParseProxy(string proxy)
+    {
+        return IPAddress.TryParse(proxy, out IPAddress? parsed) ? parsed : null;
+    }
+
+    private static IPNetwork? ParseNetwork(string network)
+    {
+        return IPNetwork.TryParse(network, out IPNetwork parsed) ? parsed : null;
+    }
 }

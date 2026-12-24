@@ -53,20 +53,27 @@ public static class Registration
         builder.Services.Configure<XForwardedOptions>(
             builder.Configuration.GetSection(XForwardedOptions.SectionName));
 
-        // Serilog's static, deliberately, here and in the two branches below: this runs while the
+        // Serilog's static, deliberately, here and in the branches below: this runs while the
         // container is still being described, so there is no host logger to ask for yet. A host no
         // longer replaces that static with its own logger, so what these reach is the bootstrap logger
         // - console only, which is the honest ceiling for anything logged before the application's own
         // logging configuration has been read.
         builder.Services.Configure<ForwardedHeadersOptions>(
-            options => ForwardedHeadersConfigurator.Apply(forwarded, options, Log.Warning));
+            options => ForwardedHeadersConfigurator.Apply(forwarded, options));
 
         builder.Services.AddSingleton<ProxyHostAddresses>();
+
+        // Now rather than when the framework's options are first built, which is after the listeners
+        // have been decided: a deployment refused there would never have been told which entry was bad.
+        foreach (string unusable in forwarded.UnusableEntries)
+        {
+            Log.Warning("{Entry:l} It is ignored.", unusable);
+        }
 
         if (forwarded.TrustsAnything)
         {
             Log.Information("Trusting {Header} from {ProxyCount} proxy address(es) and {NetworkCount} network(s).",
-                            forwarded.ClientAddressHeader, forwarded.KnownProxies.Length, forwarded.KnownNetworks.Length);
+                            forwarded.ClientAddressHeader, forwarded.TrustedProxies.Count, forwarded.TrustedNetworks.Count);
 
             if (!string.IsNullOrWhiteSpace(forwarded.ProxyHost))
             {
@@ -87,6 +94,12 @@ public static class Registration
                                 "arrives with one address. Run setup-env.sh, which asks Docker and sets it.");
                     break;
             }
+        }
+        else if (forwarded.NamesAProxy)
+        {
+            Log.Warning("No proxy is trusted: XForwarded:KnownProxies and :KnownNetworks hold no usable entry, so the " +
+                        "forwarded-headers middleware is not registered and forwarded headers are ignored from every " +
+                        "peer. Set XForwarded:KnownNetworks to the proxy's network, or clear both lists.");
         }
         else if (!string.IsNullOrWhiteSpace(forwarded.ProxyHost))
         {

@@ -31,9 +31,10 @@ namespace Homespool.Host.Listeners;
 /// </para>
 /// <para>
 /// <b>No trusted proxy means every interface</b>, which is a development machine or a bare run, where
-/// there is no proxy network to face. And a trusted proxy that no interface faces is refused at
-/// startup rather than bound everywhere: it means the compose file and the setting disagree, and a
-/// process that quietly answered on every interface would be exactly what this exists to prevent.
+/// there is no proxy network to face. That is a proxy nobody named, not one named badly: a setting
+/// whose every entry is unusable is refused at startup, and so is a trusted proxy that no interface
+/// faces, which means the compose file and the setting disagree. A process that quietly answered on
+/// every interface would be exactly what this exists to prevent.
 /// </para>
 /// </remarks>
 public sealed class ListenerBinding
@@ -57,29 +58,33 @@ public sealed class ListenerBinding
     /// <paramref name="interfaces"/> hold.
     /// </summary>
     /// <exception cref="InvalidOperationException">
-    /// A proxy is trusted and no interface faces it: the process would answer on nothing the proxy
-    /// can reach, or on everything, and neither is a deployment that should start.
+    /// A proxy is named and either no entry naming it is usable or no interface faces it: the process
+    /// would answer on nothing the proxy can reach, or on everything, and neither is a deployment
+    /// that should start.
     /// </exception>
     public static ListenerBinding Resolve(XForwardedOptions forwarded, IEnumerable<InterfaceAddress> interfaces)
     {
         ArgumentNullException.ThrowIfNull(forwarded);
         ArgumentNullException.ThrowIfNull(interfaces);
 
-        if (!forwarded.TrustsAnything)
+        // Whether a proxy was named, not whether one is trusted: a list of nothing but typos trusts
+        // nobody, and reading that as "no proxy" would answer it with a socket on every interface.
+        if (!forwarded.NamesAProxy)
         {
             return Any;
         }
 
-        // Entries that do not parse are ignored here as ForwardedHeadersConfigurator ignores them,
-        // which has already warned about each one.
-        List<IPNetwork> networks = forwarded.KnownNetworks
-                                            .Select(network => IPNetwork.TryParse(network, out IPNetwork parsed) ? parsed : (IPNetwork?)null)
-                                            .OfType<IPNetwork>()
-                                            .ToList();
-        List<IPAddress> proxies = forwarded.KnownProxies
-                                           .Select(proxy => IPAddress.TryParse(proxy, out IPAddress? parsed) ? parsed : null)
-                                           .OfType<IPAddress>()
-                                           .ToList();
+        if (!forwarded.TrustsAnything)
+        {
+            throw new InvalidOperationException(
+                "XForwarded names a proxy, but no entry is usable: " +
+                $"{string.Join(" ", forwarded.UnusableEntries)} " +
+                "The listeners bind only the interfaces facing the trusted proxy, so there is nothing to bind. " +
+                "Set XForwarded:KnownNetworks to the network this container shares with the proxy, or clear both lists to bind every interface.");
+        }
+
+        IReadOnlyList<IPNetwork> networks = forwarded.TrustedNetworks;
+        IReadOnlyList<IPAddress> proxies = forwarded.TrustedProxies;
 
         List<InterfaceAddress> held = interfaces.ToList();
         List<IPAddress> facing = held.Where(candidate => !IPAddress.IsLoopback(candidate.Address) &&

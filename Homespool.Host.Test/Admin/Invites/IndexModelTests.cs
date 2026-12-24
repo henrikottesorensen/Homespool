@@ -17,6 +17,8 @@ using Homespool.Host.PrusaConnect;
 using Homespool.Model;
 using Homespool.Model.Entities;
 
+using StatusKind = Homespool.Host.Pages.StatusKind;
+
 namespace Homespool.Host.Test;
 
 /// <summary>
@@ -253,8 +255,36 @@ public sealed class IndexModelTests : IDisposable
         // Assert
         result.Should().BeOfType<RedirectToPageResult>();
         model.StatusMessage.Should().Be("Invitation revoked.");
+        model.StatusMessageKind.Should().Be(StatusKind.Success);
 
         (await invitationService.ValidateAsync(invitation.Uuid, plaintext, [InvitationType.Signup], CancellationToken.None)).Should()
             .BeNull("revoking soft-expires the invite");
+    }
+
+    /// <summary>
+    /// An administrator who pressed revoke on an invite that had just been accepted is told so, rather
+    /// than that it was revoked: there is an account they may now want to look at.
+    /// </summary>
+    [Fact]
+    public async Task OnPostRevokeAsyncSaysSoWhenTheInviteHadAlreadyBeenUsed()
+    {
+        // Arrange
+        await using HomespoolDbContext context = await MigratedContextAsync();
+        InvitationService invitationService = NewInvitationService(context);
+
+        (Invitation invitation, string plaintext) = await invitationService.CreateAsync(
+            "invitee@example.com", null, 1, null, CancellationToken.None);
+        Invitation accepted = (await invitationService.ValidateAsync(invitation.Uuid, plaintext, [InvitationType.Signup], CancellationToken.None))!;
+        (await invitationService.TryMarkUsedAsync(accepted, CancellationToken.None)).Should().BeTrue();
+
+        IndexModel model = new(invitationService, new TeamService(context), TimeProvider.System, TestLocaliser.Shared());
+
+        // Act
+        IActionResult result = await model.OnPostRevokeAsync(invitation.Uuid, CancellationToken.None);
+
+        // Assert
+        result.Should().BeOfType<RedirectToPageResult>();
+        model.StatusMessage.Should().Be("Nothing was revoked: the invitation has already been used or has expired.");
+        model.StatusMessageKind.Should().Be(StatusKind.Warning);
     }
 }

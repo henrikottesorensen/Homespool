@@ -1294,6 +1294,9 @@
   <data name="Invites_Revoked" xml:space="preserve">
     <value>Invitation revoked.</value>
   </data>
+  <data name="Invites_NothingToRevoke" xml:space="preserve">
+    <value>Nothing was revoked: the invitation has already been used or has expired.</value>
+  </data>
   <data name="Cert_NoTlsNoReissue" xml:space="preserve">
     <value>Printers connect over plain HTTP in this deployment, so there is no certificate to reissue.</value>
   </data>

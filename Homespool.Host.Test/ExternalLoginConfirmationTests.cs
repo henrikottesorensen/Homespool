@@ -19,11 +19,13 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
+using Homespool.Data;
 using Homespool.Host.Accounts;
 using Homespool.Host.Authentication;
 using Homespool.Host.Localisation;
@@ -235,8 +237,8 @@ public sealed class ExternalLoginConfirmationTests : IDisposable
         string answer = await AnswerAsync(rig, invitation, token);
 
         InvitationService invitations = Invitations(rig);
-        await invitations.MarkUsedAsync((await invitations.ValidateAsync(invitation.Uuid, token, [InvitationType.Signup], CancellationToken.None))!,
-                                        CancellationToken.None);
+        (await invitations.TryMarkUsedAsync((await invitations.ValidateAsync(invitation.Uuid, token, [InvitationType.Signup], CancellationToken.None))!,
+                                        CancellationToken.None)).Should().BeTrue();
 
         ExternalLoginModel page = NewPage(rig, rig.NewRequest(answer), smtpConfigured: false, out _);
 
@@ -356,6 +358,70 @@ public sealed class ExternalLoginConfirmationTests : IDisposable
         await ShouldHaveCreatedNothingAsync(rig, invitation, token);
     }
 
+    /// <summary>
+    /// An invite revoked after the post resolved it, and before the accept's transaction opened, creates
+    /// nothing: neither the account nor its link to the provider survives.
+    /// </summary>
+    [Fact]
+    public async Task AnInviteRevokedAfterItWasResolvedCreatesNothing()
+    {
+        // Arrange
+        RivalWrite rival = new();
+        await using LocalSchemeRig rig = await NewRigAsync(rival);
+        (Invitation invitation, string token) = await InviteAsync(rig, teamId: null);
+        string answer = await AnswerAsync(rig, invitation, token);
+
+        ExternalLoginModel page = NewPage(rig, rig.NewRequest(answer), smtpConfigured: false, out _);
+
+        bool revoked = false;
+        rival.BeforeTransaction = async () =>
+        {
+            await using HomespoolDbContext administrator = NewContext();
+            revoked = await Invitations(administrator).RevokeAsync(invitation.Uuid, CancellationToken.None);
+        };
+
+        // Act
+        IActionResult result = await ConfirmAsync(page, "kilgore");
+
+        // Assert
+        revoked.Should().BeTrue("the race this test is about has to have happened");
+        result.Should().BeOfType<RedirectToPageResult>().Which.PageName.Should().Be("./Login");
+        page.ErrorMessage.Should().Be(_localiser["Account_ExternalNoInvite"].Value);
+
+        await using HomespoolDbContext stored = NewContext();
+        (await stored.Users.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        (await stored.UserLogins.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        (await stored.Invitations.SingleAsync(TestContext.Current.CancellationToken)).UsedAt.Should().BeNull();
+    }
+
+    /// <summary>
+    /// A write refused as the invite is spent is a form error and a rollback, not a fault. That write is an
+    /// update run as one statement, whose failure arrives as the provider's own exception.
+    /// </summary>
+    [Fact]
+    public async Task AnInviteThatCannotBeSpentCreatesNothing()
+    {
+        // Arrange
+        await using LocalSchemeRig rig = await NewRigAsync();
+        (Invitation invitation, string token) = await InviteAsync(rig, teamId: null);
+        string answer = await AnswerAsync(rig, invitation, token);
+
+        await rig.Context.Database.ExecuteSqlRawAsync(
+            "CREATE TRIGGER \"RefuseSpending\" BEFORE UPDATE OF \"UsedAt\" ON \"Invitations\" " +
+            "BEGIN SELECT RAISE(ABORT, 'the test refuses this write'); END;",
+            TestContext.Current.CancellationToken);
+
+        ExternalLoginModel page = NewPage(rig, rig.NewRequest(answer), smtpConfigured: false, out _);
+
+        // Act
+        IActionResult result = await ConfirmAsync(page, "kilgore");
+
+        // Assert
+        result.Should().BeOfType<PageResult>();
+        page.ModelState[string.Empty]!.Errors.Should().ContainSingle(e => e.ErrorMessage.Contains("try again"));
+        await ShouldHaveCreatedNothingAsync(rig, invitation, token);
+    }
+
     // ---------- the callback, for a provider identity already linked ----------
 
     /// <summary>
@@ -443,7 +509,7 @@ public sealed class ExternalLoginConfirmationTests : IDisposable
     }
 
     /// <summary>A rig with a display-named provider registered, which is what makes it one the login page offers.</summary>
-    private Task<LocalSchemeRig> NewRigAsync()
+    private Task<LocalSchemeRig> NewRigAsync(params IInterceptor[] interceptors)
     {
         return LocalSchemeRig.CreateAsync(_databasePath,
                                           services => services.Configure<AuthenticationOptions>(
@@ -451,12 +517,24 @@ public sealed class ExternalLoginConfirmationTests : IDisposable
                                               {
                                                   scheme.DisplayName = "Provider";
                                                   scheme.HandlerType = typeof(NeverRunHandler);
-                                              })));
+                                              })),
+                                          interceptors);
+    }
+
+    /// <summary>Another request's context, over the rig's database.</summary>
+    private HomespoolDbContext NewContext()
+    {
+        return new HomespoolDbContext(new DbContextOptionsBuilder<HomespoolDbContext>().UseSqlite($"Data Source={_databasePath}").Options);
     }
 
     private static InvitationService Invitations(LocalSchemeRig rig)
     {
-        return new InvitationService(rig.Context, new TokenService(), TestOptions.Snapshot(new InvitationOptions()), TimeProvider.System);
+        return Invitations(rig.Context);
+    }
+
+    private static InvitationService Invitations(HomespoolDbContext context)
+    {
+        return new InvitationService(context, new TokenService(), TestOptions.Snapshot(new InvitationOptions()), TimeProvider.System);
     }
 
     private static Task<(Invitation invitation, string token)> InviteAsync(LocalSchemeRig rig, int? teamId)

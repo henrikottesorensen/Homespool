@@ -1,0 +1,58 @@
+# Runs setup-env.sh's suite on macOS, when something the suite reads has changed.
+#
+# setup-env.sh is the one thing here an operator runs BEFORE anything is built, on their own machine,
+# with whatever their operating system ships - so it is the one thing that has to be tested somewhere
+# other than Linux.
+#
+# Two differences make this more than a repeat of the same suite in build-and-test.yml. Apple's
+# /bin/bash is 3.2, from 2007, and Homebrew's 5.x hides every incompatibility on a developer's Mac.
+# And macOS ships BSD userland: BWK awk rejects a bare ternary inside `print` that gawk accepts
+# silently, which was a live bug in this script. The suite strips PATH to /usr/bin and /bin itself,
+# so a runner's Homebrew cannot creep back in.
+#
+# Not part of build-and-test.yml, because GitHub often has no macOS runner to give. The job is then
+# cancelled after fifteen minutes without having run a step, and there that turned the whole run red
+# and kept publish-main.yml from publishing a commit whose every other job had passed. Cancelled with
+# no steps means that here too: nothing was tested, and it wants running again.
+#
+# The other side of that: a real failure here does not stop the images from being published.
+name: test setup-env on macos
+
+on:
+  push:
+    # A branch is tested by its pull request, so a commit on one asks for one runner rather than two.
+    branches: [main]
+    # Everything the suite reads, and this file. A file missing from the list is a change this never
+    # tests, so the two lists are kept the same, and grow when the suite reads something more.
+    paths:
+      - .env.example
+      - setup-env.sh
+      - tests/setup-env.test.sh
+      - tests/stubs/**
+      - .github/workflows/test-setup-env-on-macos.yml
+  pull_request:
+    paths:
+      - .env.example
+      - setup-env.sh
+      - tests/setup-env.test.sh
+      - tests/stubs/**
+      - .github/workflows/test-setup-env-on-macos.yml
+  workflow_dispatch:
+
+# Read-only, as in build-and-test.yml.
+permissions:
+  contents: read
+
+jobs:
+  # No Docker on the runner and none needed - every docker call in the suite is stubbed, and the
+  # script's own behaviour when the daemon cannot be reached is one of the things under test.
+  setup-env-on-macos:
+    runs-on: macos-latest
+    timeout-minutes: 10
+
+    steps:
+      # Pinned to a commit for the reason build-and-test.yml gives.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Test setup-env.sh on Apple's bash 3.2
+        run: /bin/bash tests/setup-env.test.sh

@@ -91,6 +91,11 @@ RUN actual="$(git rev-parse HEAD)" && \
 # decides anything from. docs/cryptography.md has why, and what it was tested against. It needs
 # pion/dtls 3.1.11 or later, which 1.10.0 pins.
 #
+# 0007: an offer go2rtc refused was never let go. One that did not parse left timers running with
+# nobody connected; one refused for having no ICE credentials stayed on the camera's stream as a
+# viewer, which held the camera open until go2rtc restarted. Homespool limits how often an account
+# may offer, and that only slows a leak: the patch closes the connection.
+#
 # Every patch by name, so one added to the directory cannot be skipped by accident; git apply fails
 # the build on a patch that no longer fits.
 COPY patches/0001-Add-missing-Huffman-tables-to-stream.mjpeg-frames.patch /patches/
@@ -105,6 +110,8 @@ COPY patches/0005-Refuse-every-request-when-the-API-password-is-empty.patch /pat
 RUN git apply --verbose /patches/0005-Refuse-every-request-when-the-API-password-is-empty.patch
 COPY patches/0006-Keep-the-WebRTC-handshake-off-256-bit-curves.patch /patches/
 RUN git apply --verbose /patches/0006-Keep-the-WebRTC-handshake-off-256-bit-curves.patch
+COPY patches/0007-Release-an-offer-that-is-refused.patch /patches/
+RUN git apply --verbose /patches/0007-Release-an-offer-that-is-refused.patch
 
 # The two modules a scanner found fixes for, at their latest release - and only those two, because
 # they are the Go team's own and keep their API; the rest stay at what the release was tested with.
@@ -123,8 +130,9 @@ RUN go get ${GO2RTC_MODULE_VERSIONS:-$(for module in $GO2RTC_UPDATED_MODULES; do
 # the build rather than a viewer. 0001's matters most: nothing else anywhere notices its absence - a
 # test pattern arrives with its tables whether it is there or not - and without it Safari paints
 # nothing. 0006's is the other one with no second witness: without it, or on a pion/dtls too old for
-# it, live view works exactly as before and is simply back on X25519.
-RUN go test ./pkg/mjpeg/ ./pkg/yaml/ ./internal/api/ ./pkg/onvif/ ./pkg/webrtc/
+# it, live view works exactly as before and is simply back on X25519. And 0007's: without it every offer
+# is answered as before, and only the refused ones pile up.
+RUN go test ./pkg/mjpeg/ ./pkg/yaml/ ./internal/api/ ./pkg/onvif/ ./pkg/webrtc/ ./internal/webrtc/
 
 # Upstream's own flags. The version it reports is written into main.go, as the release left it.
 RUN GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -trimpath -ldflags "-s -w" -o /out/go2rtc .

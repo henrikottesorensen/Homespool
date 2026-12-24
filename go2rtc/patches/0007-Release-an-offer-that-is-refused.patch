@@ -1,0 +1,141 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Henrik=20O=2E=20S=C3=B8rensen?= <henrik.sorensen@gmail.com>
+Date: Thu, 24 Dec 2026 01:21:10 +0100
+Subject: [PATCH] Release an offer that is refused
+
+Answering an offer makes a peer connection first and reads the offer
+second, and two of the three ways that can fail returned without closing
+it. Nothing else ever does: a connection that was never negotiated has no
+timeout to end it.
+
+An offer that does not parse left the connection's memory and timers
+behind, so go2rtc went on using CPU with nobody connected. One that
+matched the camera and was then refused, for having no ICE credentials,
+had already joined the stream as a consumer, and stayed one: the camera
+was held open until go2rtc restarted.
+
+Close the connection on both, as the third already did. Closing is also
+what takes the consumer off the stream.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ internal/webrtc/exchange_test.go | 89 ++++++++++++++++++++++++++++++++
+ internal/webrtc/webrtc.go        |  2 +
+ 2 files changed, 91 insertions(+)
+ create mode 100644 internal/webrtc/exchange_test.go
+
+diff --git a/internal/webrtc/exchange_test.go b/internal/webrtc/exchange_test.go
+new file mode 100644
+index 0000000..187ffd2
+--- /dev/null
++++ b/internal/webrtc/exchange_test.go
+@@ -0,0 +1,89 @@
++package webrtc
++
++import (
++	"encoding/json"
++	"testing"
++	"time"
++
++	"github.com/AlexxIT/go2rtc/internal/streams"
++	"github.com/AlexxIT/go2rtc/pkg/core"
++	"github.com/AlexxIT/go2rtc/pkg/webrtc"
++	pion "github.com/pion/webrtc/v4"
++	"github.com/stretchr/testify/require"
++)
++
++// A camera sending H264, which is all an offer needs to be matched with.
++type camera struct {
++	core.Connection
++}
++
++func (c *camera) Start() error {
++	return nil
++}
++
++// Offers sdp to a stream and returns the connection that was made to answer it,
++// the stream, and the error the offer was refused with.
++func refuse(t *testing.T, sdp string) (*pion.PeerConnection, *streams.Stream, error) {
++	api, err := webrtc.NewServerAPI("", "", &webrtc.Filters{Loopback: true})
++	require.Nil(t, err)
++
++	var pc *pion.PeerConnection
++	previous := PeerConnection
++	t.Cleanup(func() { PeerConnection = previous })
++	PeerConnection = func(bool) (*pion.PeerConnection, error) {
++		pc, err = webrtc.NewPeerConnection(api, pion.Configuration{})
++		return pc, err
++	}
++
++	stream := streams.NewStream(nil)
++	stream.AddProducer(&camera{core.Connection{Medias: []*core.Media{{
++		Kind:      core.KindVideo,
++		Direction: core.DirectionRecvonly,
++		Codecs:    []*core.Codec{{Name: core.CodecH264, ClockRate: 90000, PayloadType: core.PayloadTypeRAW}},
++	}}}})
++
++	_, err = ExchangeSDP(stream, sdp, "test", "")
++	require.NotNil(t, pc)
++	t.Cleanup(func() { _ = pc.Close() })
++
++	return pc, stream, err
++}
++
++// How many viewers the stream says it has, as api/streams would.
++func consumers(t *testing.T, stream *streams.Stream) int {
++	b, err := json.Marshal(stream)
++	require.Nil(t, err)
++
++	var info struct {
++		Consumers []json.RawMessage `json:"consumers"`
++	}
++	require.Nil(t, json.Unmarshal(b, &info))
++
++	return len(info.Consumers)
++}
++
++func requireReleased(t *testing.T, pc *pion.PeerConnection, stream *streams.Stream) {
++	require.Equal(t, pion.PeerConnectionStateClosed, pc.ConnectionState())
++
++	// The stream lets go when it hears the connection has closed, which pion
++	// tells it from another goroutine.
++	require.Eventually(t, func() bool { return consumers(t, stream) == 0 }, 5*time.Second, 10*time.Millisecond)
++}
++
++func TestUnreadableOfferIsReleased(t *testing.T) {
++	pc, stream, err := refuse(t, "m=video 9 X 96\r\na=recvonly\r\n")
++
++	require.ErrorContains(t, err, "sdp: syntax error")
++	requireReleased(t, pc, stream)
++}
++
++// Matched with the camera, so already a consumer of its stream, and only then
++// refused, for having no ICE credentials.
++func TestUnanswerableOfferIsReleased(t *testing.T) {
++	pc, stream, err := refuse(t, "v=0\r\no=- 1 1 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\n"+
++		"m=video 9 UDP/TLS/RTP/SAVPF 96\r\nc=IN IP4 0.0.0.0\r\na=mid:0\r\n"+
++		"a=rtpmap:96 H264/90000\r\na=recvonly\r\n")
++
++	require.ErrorContains(t, err, "ice-ufrag")
++	requireReleased(t, pc, stream)
++}
+diff --git a/internal/webrtc/webrtc.go b/internal/webrtc/webrtc.go
+index 0f98e39..8e9978f 100644
+--- a/internal/webrtc/webrtc.go
++++ b/internal/webrtc/webrtc.go
+@@ -329,6 +329,7 @@ func ExchangeSDP(stream *streams.Stream, offer, desc, userAgent string) (answer
+ 
+ 	if err = conn.SetOffer(offer); err != nil {
+ 		log.Warn().Err(err).Caller().Send()
++		_ = conn.Close()
+ 		return
+ 	}
+ 
+@@ -352,6 +353,7 @@ func ExchangeSDP(stream *streams.Stream, offer, desc, userAgent string) (answer
+ 
+ 	if err != nil {
+ 		log.Error().Err(err).Caller().Send()
++		_ = conn.Close()
+ 	}
+ 
+ 	return

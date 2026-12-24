@@ -101,7 +101,7 @@ public sealed class ListenerBinding
                 $"KnownNetworks [{string.Join(", ", forwarded.KnownNetworks)}], KnownProxies [{string.Join(", ", forwarded.KnownProxies)}], " +
                 $"while this process holds [{string.Join(", ", held.Select(candidate => $"{candidate.Address}/{candidate.PrefixLength}"))}]. " +
                 "The listeners bind only the interfaces facing the trusted proxy, so nothing would be reachable. " +
-                "Set XForwarded:KnownNetworks to the network this container shares with the proxy, or clear it to bind every interface.");
+                "Set XForwarded:KnownNetworks to the network this container shares with the proxy, or clear both lists to bind every interface.");
         }
 
         List<IPAddress> loopback = held.Select(candidate => candidate.Address)

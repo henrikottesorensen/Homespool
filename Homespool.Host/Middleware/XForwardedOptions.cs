@@ -170,8 +170,13 @@ public class XForwardedOptions
     /// <b>False is therefore not the same as unconfigured.</b> Anything that opens up when no proxy is
     /// named has to ask <see cref="NamesAProxy"/>, or a typo opens it.
     /// </para>
+    /// <para>
+    /// Asks for the first usable entry rather than counting the parsed lists, because the rate limiters
+    /// read this through <see cref="AddressesAreClients"/> on requests they are about to refuse.
+    /// </para>
     /// </remarks>
-    public bool TrustsAnything => TrustedProxies.Count > 0 || TrustedNetworks.Count > 0;
+    public bool TrustsAnything => KnownProxies.Any(proxy => ParseProxy(proxy) is not null) ||
+                                  KnownNetworks.Any(network => ParseNetwork(network) is not null);
 
     /// <summary>
     /// True when either list has an entry, usable or not: somebody meant a proxy to be trusted.

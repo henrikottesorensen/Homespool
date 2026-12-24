@@ -43,6 +43,12 @@ on:
 permissions:
   contents: read
 
+# A new commit on a pull request cancels the run before it, which would otherwise go on waiting for a
+# runner to test something already replaced. On main a run that has started is left to finish.
+concurrency:
+  group: test-setup-env-on-macos-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # No Docker on the runner and none needed - every docker call in the suite is stubbed, and the
   # script's own behaviour when the daemon cannot be reached is one of the things under test.
@@ -51,8 +57,11 @@ jobs:
     timeout-minutes: 10
 
     steps:
-      # Pinned to a commit for the reason build-and-test.yml gives.
+      # Pinned to a commit for the reason build-and-test.yml gives. No credentials left in .git/config:
+      # nothing after this talks to the repository.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Test setup-env.sh on Apple's bash 3.2
         run: /bin/bash tests/setup-env.test.sh

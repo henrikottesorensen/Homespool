@@ -225,7 +225,11 @@ public sealed class PrintQueueServiceTests : IDisposable
     [InlineData(PrintHoldReason.PrinterPathUnknown, true)]
     [InlineData(PrintHoldReason.InsufficientSpace, false)]
     [InlineData(PrintHoldReason.FileExistsDifferentSize, false)]
-    public async Task QueueingAgainLiftsOnlyTheHoldsAPersonClears(PrintHoldReason hold, bool lifted)
+    [InlineData(PrintHoldReason.FileExistsUnknownSize, false)]
+    [InlineData(PrintHoldReason.FileExistsUnknownSize, true, TransferRetryRules.FileExistsCode)]
+    public async Task QueueingAgainLiftsOnlyTheHoldsAPersonClears(PrintHoldReason hold,
+                                                                  bool lifted,
+                                                                  string refusalCode = "STORAGE_FAILURE")
     {
         // Arrange - the file queued once and held
         await using HomespoolDbContext context = await MigratedContextAsync();
@@ -244,7 +248,7 @@ public sealed class PrintQueueServiceTests : IDisposable
             BlockedAt = DateTimeOffset.UnixEpoch,
             TransferRefusalCount = RefusalRetries.HoldAfter,
             TransferRefusedAt = DateTimeOffset.UnixEpoch,
-            TransferRefusalCode = "STORAGE_FAILURE",
+            TransferRefusalCode = refusalCode,
             TransferRefusalReason = "Failed to create directory",
             StartRefusalCount = RefusalRetries.HoldAfter,
             StartRefusedAt = DateTimeOffset.UnixEpoch,

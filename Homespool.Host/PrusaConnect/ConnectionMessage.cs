@@ -28,13 +28,14 @@ public abstract record ConnectionMessage
 /// <see cref="IPrinterConnectionActor.SendCommandAsync"/>. The actor answers through
 /// <paramref name="Completion"/> - with the printer's correlated reply, or with
 /// <see cref="CommandSendOutcome.AlreadyInFlight"/>/<see cref="CommandSendOutcome.NotConnected"/>/
-/// <see cref="CommandSendOutcome.ResponseTimedOut"/> without one.
+/// <see cref="CommandSendOutcome.ResponseTimedOut"/>/<see cref="CommandSendOutcome.ConnectionLost"/>
+/// without one.
 /// </summary>
 /// <param name="Command">The command to write to the printer, and the wire name the reply is
 /// correlated against.</param>
 /// <param name="Completion">
 /// How the loop answers the waiting caller - the printer's correlated reply, or a
-/// <see cref="CommandSendOutcome"/> that never reached the wire. Completed exactly once, by the
+/// <see cref="CommandSendOutcome"/> saying how far it got without one. Completed exactly once, by the
 /// loop, including while draining.
 /// </param>
 /// <param name="CallerToken">

@@ -54,7 +54,8 @@ public interface IPrinterLink
     /// Ends this link's life from the outside - what the registry does to a connection a newer one
     /// has displaced (last-wins, <see cref="PrinterConnectionRegistry"/>). Whatever the protocol,
     /// the link stops accepting work, fails anything in flight as
-    /// <see cref="CommandSendOutcome.NotConnected"/>, and lets its own teardown follow.
+    /// <see cref="CommandSendOutcome.ConnectionLost"/> if the printer has it and
+    /// <see cref="CommandSendOutcome.NotConnected"/> if not, and lets its own teardown follow.
     /// </summary>
     void Complete();
 }

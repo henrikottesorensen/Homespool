@@ -8,7 +8,8 @@ namespace Homespool.Host.Exceptions;
 /// </summary>
 /// <remarks>
 /// Deliberately not <see cref="PrinterNotConnectedException"/>: that asserts the command never left,
-/// which this case cannot claim. The peer stopped draining its socket, so any prefix of the frame
+/// which this case cannot claim, nor <see cref="PrinterConnectionLostException"/>, which asserts it
+/// did. The peer stopped draining its socket, so any prefix of the frame
 /// may already be in its buffer. Nor is it <see cref="CommandResponseTimedOutException"/>, which means the
 /// frame demonstrably arrived and no answer came back. Callers that retry should treat this as "may
 /// have happened" - for an idempotent command like Pause that is harmless, and for anything else it

@@ -171,6 +171,71 @@ internal sealed class QueueHolds
     }
 
     /// <summary>
+    /// Counts a question about the file already on the drive that the printer had and did not answer,
+    /// and holds the queue once that has happened <see cref="RefusalRetries.HoldAfter"/> times running.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Bounded because the question can be what goes wrong.</b> A printer whose answer cannot be
+    /// parsed is disconnected by it, comes back, is offered the file, refuses it and is asked again -
+    /// so without a count it is never connected for long enough to be used. The attempts are spaced
+    /// like refusals of the transfer, on the same columns.
+    /// </para>
+    /// <para>
+    /// <b>However it went unanswered</b> - connection lost, timed out, unreadable - it counts as the
+    /// same thing, so a printer that varies them is still held.
+    /// </para>
+    /// <para>
+    /// <b>The hold offers the file again, and asks nothing.</b> It is re-checked every
+    /// <see cref="QueueAdvancer.BlockRecheckAfter"/> like the other holds about the drive, and the offer
+    /// alone tells whether the file in the way has gone.
+    /// </para>
+    /// </remarks>
+    public void RecordUnansweredExisting(HomespoolDbContext dbContext, int printerId, QueuedPrint head, FileOnPrinter onPrinter)
+    {
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        int count = TransferRetryRules.CountAfter(onPrinter, TransferRetryRules.FileExistsCode, reason: null);
+
+        onPrinter.TransferRefusalCount = count;
+        onPrinter.TransferRefusedAt = now;
+        onPrinter.TransferRefusalCode = TransferRetryRules.FileExistsCode;
+        onPrinter.TransferRefusalReason = null;
+
+        if (onPrinter.HoldReason is not null)
+        {
+            // Held already, over what an earlier answer said: the hold's clock is what spaces it.
+            onPrinter.BlockedAt = now;
+        }
+
+        if (count < RefusalRetries.HoldAfter)
+        {
+            _logger.LogDebug("[{PrinterId}] no answer about the existing {FileName} ({Count} of {HoldAfter}); trying again in {Wait}",
+                             printerId, head.File!.Name, count, RefusalRetries.HoldAfter, RefusalRetries.WaitAfter(count));
+
+            return;
+        }
+
+        bool newlyHeld = onPrinter.HoldReason != PrintHoldReason.FileExistsUnknownSize;
+
+        onPrinter.HoldReason = PrintHoldReason.FileExistsUnknownSize;
+        onPrinter.HoldPrinterFreeBytes = null;
+        onPrinter.HoldPrinterFileBytes = null;
+        onPrinter.BlockedAt = now;
+
+        if (newlyHeld)
+        {
+            string recorded = $"{head.File!.Name} is already on the printer, which did not answer when asked about it.";
+
+            AddHoldRecord(dbContext, printerId, head, PrintHoldReason.FileExistsUnknownSize, recorded, now);
+        }
+
+        _logger.LogWarning(
+            "[{PrinterId}] was asked about the {FileName} already on it {Count} times running and never answered; " +
+            "holding the queue until that file is gone or somebody cancels or re-queues this one.",
+            printerId, head.File!.Name, count);
+    }
+
+    /// <summary>
     /// Counts a refused <c>START_PRINT</c> the loop would otherwise retry, and holds the queue once the
     /// printer has refused the same way <see cref="RefusalRetries.HoldAfter"/> times running.
     /// </summary>

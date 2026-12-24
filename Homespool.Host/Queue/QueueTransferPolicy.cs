@@ -36,16 +36,6 @@ namespace Homespool.Host.Queue;
 /// </remarks>
 internal sealed class QueueTransferPolicy : TransferPolicy
 {
-    /// <summary>
-    /// Firmware's code for "the drive already has that name" - observed on an MK3.5 at 6.5.7+12836,
-    /// answering <c>START_CONNECT_DOWNLOAD</c> with <c>"File already exists"</c> beside it.
-    /// </summary>
-    /// <remarks>
-    /// Its own code rather than a <c>STORAGE_FAILURE</c>, which is what makes this case separable:
-    /// firmware distinguishes "it is already there" from "storage went wrong", so the loop can too.
-    /// </remarks>
-    private const string FileExistsCode = "FILE_EXISTS";
-
     private readonly long _headId;
     private readonly QueueHolds _holds;
     private readonly TimeProvider _timeProvider;
@@ -238,10 +228,9 @@ internal sealed class QueueTransferPolicy : TransferPolicy
             "[{PrinterId}] refused the transfer of {FileName}: {Reason} [{MachineReason}]",
             context.PrinterId, file.FileName, LogText.Clean(refusal.Reason), LogText.Clean(refusal.MachineReason));
 
-        if (refusal.MachineReason == FileExistsCode)
+        if (refusal.MachineReason == TransferRetryRules.FileExistsCode)
         {
-            TransferRetryRules.Forget(onPrinter);
-            await ReconcileExistingFileAsync(context.Services, context.PrinterId, Head, file, digest, onPrinter, cancellationToken);
+            await ReconcileExistingFileAsync(context, file, digest, onPrinter, cancellationToken);
         }
         else if (!TransferRetryRules.IsBusySlot(refusal.MachineReason, refusal.Reason))
         {
@@ -262,6 +251,17 @@ internal sealed class QueueTransferPolicy : TransferPolicy
             // of one, which says nothing about the refusals before it. Not a count of aborts, which
             // every aborted attempt is taken before it fails - that one ends when a transfer finishes.
             TransferRetryRules.Forget(onPrinter);
+        }
+
+        if (outcome is not null &&
+            onPrinter.HoldReason is PrintHoldReason.FileExistsUnknownSize or PrintHoldReason.FileExistsDifferentSize)
+        {
+            // The printer took the name, so the file that was in the way has gone. Left standing, the
+            // hold would send this copy again once it arrived, only to be told that it is there.
+            _logger.LogInformation("[{PrinterId}] the file in the way of {FileName} has gone; the queue resumes",
+                                   context.PrinterId, Head.File!.Name);
+
+            QueueHolds.ClearHold(onPrinter);
         }
     }
 
@@ -303,15 +303,37 @@ internal sealed class QueueTransferPolicy : TransferPolicy
     /// none, and the advancer asks again by the drive name, as for any arrival the printer has not
     /// named: the file's own name may be another member's file under the name ours was moved off.
     /// </para>
+    /// <para>
+    /// <b>A question the printer had and did not answer is counted, and concludes nothing else</b> - not
+    /// even that the next name is worth trying, since nothing said this one is not ours. At the bound
+    /// the queue holds and the question is not asked again: see
+    /// <see cref="QueueHolds.RecordUnansweredExisting"/>.
+    /// </para>
     /// </remarks>
-    private async Task ReconcileExistingFileAsync(IServiceProvider services,
-                                                  int printerId,
-                                                  QueuedPrint head,
+    private async Task ReconcileExistingFileAsync(TransferContext context,
                                                   StoredFile file,
                                                   string digest,
                                                   FileOnPrinter onPrinter,
                                                   CancellationToken cancellationToken)
     {
+        IServiceProvider services = context.Services;
+        int printerId = context.PrinterId;
+        QueuedPrint head = Head;
+
+        if (TransferRetryRules.HasStoppedAskingAboutExisting(onPrinter))
+        {
+            // Still there, and asking what it is has been tried. The hold stands until the next re-check.
+            onPrinter.BlockedAt = _timeProvider.GetUtcNow();
+
+            return;
+        }
+
+        if (!TransferRetryRules.IsCountingUnansweredExisting(onPrinter))
+        {
+            // A different answer from the refusals counted so far.
+            TransferRetryRules.Forget(onPrinter);
+        }
+
         PrinterCommandService commands = services.GetRequiredService<PrinterCommandService>();
         FileInfoEventDataDTO? existing;
 
@@ -323,18 +345,32 @@ internal sealed class QueueTransferPolicy : TransferPolicy
 
             existing = answer?.Answer;
         }
-        catch (Exception e) when (e is PrinterNotConnectedException or CommandAlreadyInFlightException or
-                                      CommandResponseTimedOutException or CommandSendTimedOutException or
-                                      TeamAccessDeniedException or CredentialScopeDeniedException or
+        catch (Exception e) when (e is PrinterConnectionLostException or CommandResponseTimedOutException or
                                       CommandAnswerUnreadableException)
         {
-            // Could not ask. Not a block: the next pass asks again, and holding a queue on an
-            // unanswered question would punish a printer that was merely busy.
+            // Asked, and told nothing usable. Ahead of the next one, which catches the base type of a
+            // lost connection.
+            _logger.LogDebug(e, "[{PrinterId}] asked about the existing {FileName}, and had no answer to read",
+                             printerId, file.FileName);
+
+            _holds.RecordUnansweredExisting(context.DbContext, printerId, head, onPrinter);
+
+            return;
+        }
+        catch (Exception e) when (e is PrinterNotConnectedException or CommandAlreadyInFlightException or
+                                      CommandSendTimedOutException or TeamAccessDeniedException or
+                                      CredentialScopeDeniedException)
+        {
+            // Could not ask. Not a block and not counted: the next pass asks again, and holding a queue
+            // on a question the printer never had would punish one that was merely busy.
             _logger.LogDebug(e, "[{PrinterId}] could not ask about the existing {FileName}",
                              printerId, file.FileName);
 
             return;
         }
+
+        // Answered, whatever it said, so the questions before it that were not no longer count.
+        TransferRetryRules.Forget(onPrinter);
 
         bool ours = PrinterDriveCopies.IsCurrent(onPrinter, digest);
 

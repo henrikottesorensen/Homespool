@@ -471,7 +471,8 @@ public sealed class PrinterConnectionActor : IPrinterConnectionActor
     }
 
     /// <summary>Completes the mailbox. The loop drains what is already queued, fails any in-flight
-    /// command as <see cref="CommandSendOutcome.NotConnected"/>, and exits - no cancellation token
+    /// command as <see cref="CommandSendOutcome.ConnectionLost"/> if the printer has it and as
+    /// <see cref="CommandSendOutcome.NotConnected"/> if it does not, and exits - no cancellation token
     /// is threaded into the work at all.</summary>
     public void Complete()
     {
@@ -591,9 +592,20 @@ public sealed class PrinterConnectionActor : IPrinterConnectionActor
             //
             // A command the printer has accepted is the exception: the printer has it and may still be
             // carrying it out, so its caller is told that instead.
+            //
+            // Otherwise the caller is told whether the printer had it. Delivered rather than SentAt,
+            // which a poll's take stamps before its response is written: a poll overtaken by the
+            // teardown leaves the command out, so that one never left.
             if (_pending?.Acceptance is not null)
             {
                 SettleAsAccepted(_pending);
+            }
+            else if (_pending is { Delivered: true })
+            {
+                _pending.Completion.TrySetResult(new CommandSendResult(CommandSendOutcome.ConnectionLost, null)
+                {
+                    CommandId = _pending.CommandId,
+                });
             }
             else
             {
@@ -880,10 +892,10 @@ public sealed class PrinterConnectionActor : IPrinterConnectionActor
         if (_draining)
         {
             // Teardown has started and this was queued before anyone knew. Sending now would be
-            // worse than useless: the loop's finally reports whatever it leaves pending as
-            // NotConnected, so the caller would be told the printer was unreachable by a command
-            // that had in fact just executed. On the clean-shutdown path the socket is still open at
-            // this point - IsOpen below would not catch it - so the frame really would arrive.
+            // worse than useless: the answer could never be heard, so a command that might have
+            // executed would end as ConnectionLost where refusing it here is a certain NotConnected.
+            // On the clean-shutdown path the socket is still open at this point - IsOpen below would
+            // not catch it - so the frame really would arrive.
             send.Completion.TrySetResult(new CommandSendResult(CommandSendOutcome.NotConnected, null));
 
             return;

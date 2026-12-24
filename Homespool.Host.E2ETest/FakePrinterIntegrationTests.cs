@@ -785,10 +785,10 @@ public sealed class FakePrinterIntegrationTests : IAsyncLifetime
 
     /// <summary>
     /// The printer dying mid-command - socket aborted, no answer, no close handshake - fails the
-    /// pending command as not-connected rather than hanging until the response timeout.
+    /// pending command as a lost connection rather than hanging until the response timeout.
     /// </summary>
     [Fact]
-    public async Task ADisconnectMidCommandFailsAsNotConnected()
+    public async Task ADisconnectMidCommandFailsAsALostConnection()
     {
         (FakePrinterClient fake, Task run, int printerId, long userId) = await StartConnectedFakeAsync(
             options: new FakePrinterOptions { Policy = new DisconnectOnCommandPolicy() });
@@ -797,7 +797,7 @@ public sealed class FakePrinterIntegrationTests : IAsyncLifetime
         {
             Func<Task> act = async () => await SendCommandAsync(printerId, userId, new PrusaConnect.Commands.PausePrint());
 
-            await act.Should().ThrowAsync<PrinterNotConnectedException>(
+            await act.Should().ThrowAsync<PrinterConnectionLostException>(
                 "teardown must fail the pending command, not leave it to the timeout");
 
             await run.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);

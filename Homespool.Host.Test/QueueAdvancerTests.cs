@@ -1171,6 +1171,43 @@ public sealed class QueueAdvancerTests : IDisposable
     }
 
     /// <summary>
+    /// An ask that lost the printer its connection is counted and spaced like one it answered without a
+    /// name, since the answer may be what ended the connection.
+    /// </summary>
+    [Fact]
+    public async Task AnAskThatLostTheConnectionIsCountedAndSpaced()
+    {
+        // Arrange
+        await using HomespoolDbContext context = await SeedUnnamedArrivalAsync();
+        IPrinterConnectionActor actor = ConnectAnswering(_ => Unanswered(CommandSendOutcome.ConnectionLost));
+        using QueueAdvancer advancer = NewAdvancer();
+
+        _clock.Advance(QueueAdvancer.PathAskAfter);
+
+        // Act - an ask, and a pass before the re-check
+        await advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken);
+        await advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken);
+
+        // Assert
+        QuestionsAboutTheFile(actor).Should().Be(1, "the second pass waits");
+        context.ChangeTracker.Clear();
+        (await context.FilesOnPrinters.SingleAsync(TestContext.Current.CancellationToken)).PathAskCount.Should().Be(1);
+
+        // Act - the rest of the bound
+        for (int ask = 1; ask < QueueAdvancer.PathAsksBeforeHold; ask++)
+        {
+            _clock.Advance(QueueAdvancer.BlockRecheckAfter);
+            await advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken);
+        }
+
+        // Assert
+        context.ChangeTracker.Clear();
+        QuestionsAboutTheFile(actor).Should().Be(QueueAdvancer.PathAsksBeforeHold);
+        (await context.FilesOnPrinters.SingleAsync(TestContext.Current.CancellationToken))
+            .HoldReason.Should().Be(PrintHoldReason.PrinterPathUnknown);
+    }
+
+    /// <summary>
     /// An ask that never reached the printer is not counted towards the bound.
     /// </summary>
     [Fact]
@@ -4441,6 +4478,7 @@ public sealed class QueueAdvancerTests : IDisposable
     [InlineData(CommandSendOutcome.AlreadyInFlight)]
     [InlineData(CommandSendOutcome.ResponseTimedOut)]
     [InlineData(CommandSendOutcome.SendTimedOut)]
+    [InlineData(CommandSendOutcome.ConnectionLost)]
     public async Task AnUnansweredQuestionAboutAPanelPrintIsAskedAgain(CommandSendOutcome outcome)
     {
         // Arrange
@@ -4614,6 +4652,7 @@ public sealed class QueueAdvancerTests : IDisposable
     [InlineData(CommandSendOutcome.NotConnected)]
     [InlineData(CommandSendOutcome.AlreadyInFlight)]
     [InlineData(CommandSendOutcome.SendTimedOut)]
+    [InlineData(CommandSendOutcome.ConnectionLost)]
     public async Task ATransferThatCouldNotBeStartedIsOfferedAgainOnTheNextPass(CommandSendOutcome outcome)
     {
         // Arrange - room on the drive, and the offer itself going unanswered
@@ -5729,6 +5768,7 @@ public sealed class QueueAdvancerTests : IDisposable
     [InlineData(CommandSendOutcome.AlreadyInFlight)]
     [InlineData(CommandSendOutcome.ResponseTimedOut)]
     [InlineData(CommandSendOutcome.SendTimedOut)]
+    [InlineData(CommandSendOutcome.ConnectionLost)]
     public async Task AFileExistsRefusalWhoseFollowUpGoesUnansweredConcludesNothing(CommandSendOutcome outcome)
     {
         // Arrange
@@ -5753,8 +5793,325 @@ public sealed class QueueAdvancerTests : IDisposable
 
         row.DriveName.Should().Be("queued.bgcode", "nothing said the name belongs to another file");
         row.ArrivedAt.Should().BeNull("nothing said the file on the drive is ours");
-        row.HoldReason.Should().BeNull("an unanswered question is not a reason to stop the queue");
+        row.HoldReason.Should().BeNull("one unanswered question is not a reason to stop the queue");
         row.TransferStartedAt.Should().BeNull("the next pass tries again");
+    }
+
+    /// <summary>
+    /// A printer that never answers what the file already on its drive is gets asked on the refusal
+    /// schedule, and then the queue holds with one history row and the question is not asked again.
+    /// </summary>
+    /// <remarks>
+    /// <b>The defect</b>: a printer whose answer could not be parsed was disconnected by it, came back,
+    /// was offered the file, refused it and was asked again, about every twelve seconds for as long as
+    /// the entry was queued - so it was never connected for long enough to be made ready.
+    /// </remarks>
+    /// <param name="silence">How the question goes unanswered.</param>
+    [Theory]
+    [InlineData("lost")]
+    [InlineData("timed out")]
+    [InlineData("unreadable")]
+    [InlineData("varying")]
+    public async Task AnExistingFileThePrinterNeverAnswersAboutHoldsTheQueueAtTheBound(string silence)
+    {
+        // Arrange
+        await using HomespoolDbContext context = await SeedAsync(arrived: false, status: PrinterStatus.Ready);
+        await WriteFileOnDiskAsync("queued.bgcode");
+        CommandSendResult[] silences =
+        [
+            Unanswered(CommandSendOutcome.ConnectionLost),
+            Unanswered(CommandSendOutcome.ResponseTimedOut),
+            Answered(PrinterEventType.FileInfo, json: "\"not an object\""),
+        ];
+        int asked = 0;
+        IPrinterConnectionActor actor = ConnectHoldingTheFile(() => silence switch
+        {
+            "lost" => silences[0],
+            "timed out" => silences[1],
+            "unreadable" => silences[2],
+            _ => silences[asked++ % silences.Length],
+        });
+        using QueueAdvancer advancer = NewAdvancer();
+
+        for (int attempt = 1; attempt < RefusalRetries.HoldAfter; attempt++)
+        {
+            // Act - an attempt, and a pass just before its wait has run out
+            await advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken);
+            _clock.Advance(RefusalRetries.WaitAfter(attempt) - TimeSpan.FromSeconds(1));
+            await advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken);
+
+            // Assert
+            OfferedPaths(actor).Should().HaveCount(attempt, "the printer is left alone until the wait is over");
+            context.ChangeTracker.Clear();
+            FileOnPrinter waiting = await context.FilesOnPrinters.SingleAsync(TestContext.Current.CancellationToken);
+            waiting.HoldReason.Should().BeNull("one attempt short of the bound is still trying");
+            waiting.TransferRefusalCount.Should().Be(attempt);
+
+            _clock.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        // Act
+        await advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken);
+
+        // Assert
+        context.ChangeTracker.Clear();
+        FileOnPrinter row = await context.FilesOnPrinters.SingleAsync(TestContext.Current.CancellationToken);
+
+        QuestionsAboutTheFile(actor).Should().Be(RefusalRetries.HoldAfter);
+        row.HoldReason.Should().Be(PrintHoldReason.FileExistsUnknownSize);
+        row.DriveName.Should().Be("queued.bgcode", "no answer is not an answer that the name is somebody else's");
+
+        PrintJob recorded = await context.PrintJobs.SingleAsync(TestContext.Current.CancellationToken);
+        recorded.State.Should().Be(PrintState.Failed, "history gets one row, on the transition");
+        recorded.HoldReason.Should().Be(PrintHoldReason.FileExistsUnknownSize, "the record is the hold's, so the hold is what is announced");
+        recorded.PrintUuid.Should().Be(QueuedPrintUuid);
+        (await context.QueuedPrints.CountAsync(TestContext.Current.CancellationToken)).Should().Be(1, "a hold is not a cancellation");
+
+        // And the hold stands: re-checked by offering the file, never by asking about the one there.
+        for (int recheck = 1; recheck <= 3; recheck++)
+        {
+            _clock.Advance(QueueAdvancer.BlockRecheckAfter);
+            await advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken);
+            await advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken);
+        }
+
+        QuestionsAboutTheFile(actor).Should().Be(RefusalRetries.HoldAfter, "the question is what takes the printer offline");
+        OfferedPaths(actor).Should().HaveCount(RefusalRetries.HoldAfter + 3, "one offer a re-check finds out whether the file has gone");
+        (await context.PrintJobs.CountAsync(TestContext.Current.CancellationToken)).Should().Be(1);
+    }
+
+    /// <summary>
+    /// An answer ends the count: a printer that lost its connection five times and then answered is not
+    /// held, and one that loses it again afterwards starts from one.
+    /// </summary>
+    [Fact]
+    public async Task AnAnswerAboutTheExistingFileForgetsTheLostConnectionsBeforeIt()
+    {
+        // Arrange - our own copy, still in use: an answer that settles nothing, so the file is asked about again
+        await using HomespoolDbContext context = await SeedAsync(arrived: false, status: PrinterStatus.Ready);
+        await WriteFileOnDiskAsync("queued.bgcode");
+        await AddTakenCopyAsync(context);
+        int asked = 0;
+        ConnectHoldingTheFile(() => ++asked == RefusalRetries.HoldAfter ?
+                                  Answered(PrinterEventType.FileInfo, json: $"{{\"size\":{OnDiskLength},\"read_only\":true}}") :
+                                  Unanswered(CommandSendOutcome.ConnectionLost));
+        using QueueAdvancer advancer = NewAdvancer();
+
+        // Act - five lost, and the answer
+        for (int attempt = 1; attempt <= RefusalRetries.HoldAfter; attempt++)
+        {
+            await advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken);
+            _clock.Advance(RefusalRetries.WaitAfter(attempt));
+        }
+
+        // Assert
+        context.ChangeTracker.Clear();
+        FileOnPrinter answered = await context.FilesOnPrinters.SingleAsync(TestContext.Current.CancellationToken);
+        asked.Should().Be(RefusalRetries.HoldAfter);
+        answered.HoldReason.Should().BeNull("the printer answered");
+        answered.TransferRefusalCount.Should().BeNull();
+
+        // Act - lost once more
+        await advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken);
+
+        // Assert
+        context.ChangeTracker.Clear();
+        FileOnPrinter again = await context.FilesOnPrinters.SingleAsync(TestContext.Current.CancellationToken);
+        again.HoldReason.Should().BeNull();
+        again.TransferRefusalCount.Should().Be(1, "the count started over");
+    }
+
+    /// <summary>
+    /// A question that never reached the printer counts for nothing, however many times running, and
+    /// does not undo the count of those that did.
+    /// </summary>
+    [Theory]
+    [InlineData(CommandSendOutcome.NotConnected)]
+    [InlineData(CommandSendOutcome.AlreadyInFlight)]
+    [InlineData(CommandSendOutcome.SendTimedOut)]
+    public async Task AQuestionAboutTheExistingFileThatNeverReachedThePrinterIsNotCounted(CommandSendOutcome outcome)
+    {
+        // Arrange - never sent, until the last one, which is sent and lost, and then never sent again
+        await using HomespoolDbContext context = await SeedAsync(arrived: false, status: PrinterStatus.Ready);
+        await WriteFileOnDiskAsync("queued.bgcode");
+        bool sent = false;
+        IPrinterConnectionActor actor = ConnectHoldingTheFile(() => Unanswered(sent ? CommandSendOutcome.ConnectionLost : outcome));
+        using QueueAdvancer advancer = NewAdvancer();
+
+        // Act 1 - more passes than the bound, with no time between them
+        for (int pass = 0; pass <= RefusalRetries.HoldAfter; pass++)
+        {
+            await advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken);
+        }
+
+        // Assert 1
+        context.ChangeTracker.Clear();
+        FileOnPrinter row = await context.FilesOnPrinters.SingleAsync(TestContext.Current.CancellationToken);
+        QuestionsAboutTheFile(actor).Should().Be(RefusalRetries.HoldAfter + 1, "nothing was counted, so nothing is waited for");
+        row.HoldReason.Should().BeNull("the printer was never asked");
+        row.TransferRefusalCount.Should().BeNull();
+
+        // Act 2
+        sent = true;
+        await advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken);
+        _clock.Advance(RefusalRetries.WaitAfter(1));
+        sent = false;
+        await advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken);
+
+        // Assert 2
+        context.ChangeTracker.Clear();
+        (await context.FilesOnPrinters.SingleAsync(TestContext.Current.CancellationToken))
+            .TransferRefusalCount.Should().Be(1, "not asking is not an answer either");
+    }
+
+    /// <summary>
+    /// A queue already held over the file on the drive, whose re-check then loses the connection, keeps
+    /// to the hold's own clock and gets no second record when the bound is reached.
+    /// </summary>
+    [Fact]
+    public async Task AStandingHoldWhoseQuestionGoesUnansweredIsSpacedAndNotRecordedAgain()
+    {
+        // Arrange - every name taken, by files the printer would not give the size of
+        await using HomespoolDbContext context = await SeedAsync(arrived: false, status: PrinterStatus.Ready);
+        await WriteFileOnDiskAsync("queued.bgcode");
+        HSFile file = await context.Files.SingleAsync(TestContext.Current.CancellationToken);
+
+        context.FilesOnPrinters.Add(new FileOnPrinter
+        {
+            PrinterId = PrinterId,
+            FileId = file.Id,
+            DriveName = file.Name,
+            HoldReason = PrintHoldReason.FileExistsUnknownSize,
+            BlockedAt = _clock.GetUtcNow(),
+        });
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        IPrinterConnectionActor actor = ConnectHoldingTheFile(() => Unanswered(CommandSendOutcome.ConnectionLost));
+        using QueueAdvancer advancer = NewAdvancer();
+
+        // Act - two passes a re-check, past the bound
+        for (int recheck = 1; recheck <= RefusalRetries.HoldAfter + 1; recheck++)
+        {
+            _clock.Advance(QueueAdvancer.BlockRecheckAfter);
+            await advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken);
+            await advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken);
+        }
+
+        // Assert
+        context.ChangeTracker.Clear();
+        OfferedPaths(actor).Should().HaveCount(RefusalRetries.HoldAfter + 1, "one offer a re-check");
+        QuestionsAboutTheFile(actor).Should().Be(RefusalRetries.HoldAfter);
+        (await context.FilesOnPrinters.SingleAsync(TestContext.Current.CancellationToken))
+            .HoldReason.Should().Be(PrintHoldReason.FileExistsUnknownSize);
+        (await context.PrintJobs.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0, "the hold is the one already standing");
+    }
+
+    /// <summary>
+    /// A hold over a file already on the drive ends by itself once that file is gone: the printer takes
+    /// the offer.
+    /// </summary>
+    /// <param name="hold">What the hold says of the file in the way.</param>
+    /// <param name="printerBytes">The size the printer gave for it, if it gave one.</param>
+    /// <param name="unanswered">How many questions about it had gone unanswered, if any.</param>
+    [Theory]
+    [InlineData(PrintHoldReason.FileExistsUnknownSize, null, RefusalRetries.HoldAfter)]
+    [InlineData(PrintHoldReason.FileExistsUnknownSize, null, null)]
+    [InlineData(PrintHoldReason.FileExistsDifferentSize, 4242L, null)]
+    public async Task AHoldOverAnExistingFileEndsWhenThePrinterTakesTheOffer(PrintHoldReason hold,
+                                                                              long? printerBytes,
+                                                                              int? unanswered)
+    {
+        // Arrange
+        await using HomespoolDbContext context = await SeedAsync(arrived: false, status: PrinterStatus.Ready);
+        await WriteFileOnDiskAsync("queued.bgcode");
+        HSFile file = await context.Files.SingleAsync(TestContext.Current.CancellationToken);
+
+        context.FilesOnPrinters.Add(new FileOnPrinter
+        {
+            PrinterId = PrinterId,
+            FileId = file.Id,
+            DriveName = file.Name,
+            HoldReason = hold,
+            HoldPrinterFileBytes = printerBytes,
+            BlockedAt = _clock.GetUtcNow(),
+            TransferRefusalCount = unanswered,
+            TransferRefusedAt = unanswered is null ? null : _clock.GetUtcNow(),
+            TransferRefusalCode = unanswered is null ? null : TransferRetryRules.FileExistsCode,
+        });
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        IPrinterConnectionActor actor = ConnectAnswering(command => command is SendInfo ?
+                                                             Answered(PrinterEventType.Info) :
+                                                             Answered(PrinterEventType.Finished));
+        using QueueAdvancer advancer = NewAdvancer();
+
+        // Act - somebody deletes the file at the panel, and the next re-check comes round
+        _clock.Advance(QueueAdvancer.BlockRecheckAfter);
+        await advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken);
+
+        // Assert
+        context.ChangeTracker.Clear();
+        FileOnPrinter row = await context.FilesOnPrinters.SingleAsync(TestContext.Current.CancellationToken);
+
+        OfferedPaths(actor).Should().Equal(["/usb/queued.bgcode"]);
+        row.HoldReason.Should().BeNull("the printer took the name, so nothing is in the way of it");
+        row.HoldPrinterFileBytes.Should().BeNull("a size left behind would describe a file that is gone");
+        row.BlockedAt.Should().BeNull();
+        row.TransferRefusalCount.Should().BeNull("a lifted hold starts a fresh set of attempts");
+        row.TransferStartedAt.Should().NotBeNull();
+    }
+
+    /// <summary>
+    /// Queueing a held file again asks the printer about the one on its drive afresh, with the whole
+    /// set of attempts to come.
+    /// </summary>
+    [Fact]
+    public async Task ARequeuedFileThePrinterNeverAnsweredAboutIsAskedAboutAgain()
+    {
+        // Arrange - held at the bound
+        await using HomespoolDbContext context = await SeedAsync(arrived: false, status: PrinterStatus.Ready);
+        await WriteFileOnDiskAsync("queued.bgcode");
+        await AddUnansweredExistingHoldAsync(context);
+        IPrinterConnectionActor actor = ConnectHoldingTheFile(() => Unanswered(CommandSendOutcome.ConnectionLost));
+        using QueueAdvancer advancer = NewAdvancer();
+
+        // Act - somebody queues it again, and the loop takes its next pass
+        await using (AsyncServiceScope scope = _advancerServices!.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<PrintQueueService>()
+                       .EnqueueAsync(PrinterId, Caller.Unscoped(1), "queued.bgcode", TestContext.Current.CancellationToken);
+        }
+
+        await advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken);
+
+        // Assert
+        context.ChangeTracker.Clear();
+        FileOnPrinter row = await context.FilesOnPrinters.SingleAsync(TestContext.Current.CancellationToken);
+
+        QuestionsAboutTheFile(actor).Should().Be(1);
+        row.HoldReason.Should().BeNull("one unanswered question is not the bound");
+        row.TransferRefusalCount.Should().Be(1, "the count started over");
+    }
+
+    /// <summary>
+    /// A start whose connection was lost before the answer is a question, not a print that was never
+    /// sent: the printer may be running it.
+    /// </summary>
+    [Fact]
+    public async Task AStartWhoseConnectionWasLostStaysAQuestion()
+    {
+        // Arrange
+        await using HomespoolDbContext context = await SeedAsync(arrived: true, status: PrinterStatus.Ready);
+        ConnectAnswering(_ => Unanswered(CommandSendOutcome.ConnectionLost));
+
+        // Act
+        using QueueAdvancer advancer = NewAdvancer();
+        await advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken);
+
+        // Assert
+        context.ChangeTracker.Clear();
+        PrintJob job = await context.PrintJobs.SingleAsync(TestContext.Current.CancellationToken);
+        job.State.Should().Be(PrintState.Unconfirmed);
+        job.EndedAt.Should().BeNull("the printer is asked before anything is concluded");
+        (await context.QueuedPrints.CountAsync(TestContext.Current.CancellationToken)).Should().Be(1);
     }
 
     /// <summary>
@@ -5766,6 +6123,7 @@ public sealed class QueueAdvancerTests : IDisposable
     [InlineData(CommandSendOutcome.AlreadyInFlight)]
     [InlineData(CommandSendOutcome.ResponseTimedOut)]
     [InlineData(CommandSendOutcome.SendTimedOut)]
+    [InlineData(CommandSendOutcome.ConnectionLost)]
     public async Task AnUnansweredFreeSpaceQuestionSendsNothingAndHoldsNothing(CommandSendOutcome outcome)
     {
         // Arrange
@@ -6214,6 +6572,47 @@ public sealed class QueueAdvancerTests : IDisposable
         _registry.Register(printerId, actor, overPlaintext: false);
 
         return actor;
+    }
+
+    /// <summary>
+    /// A printer that refuses every offer with <c>FILE_EXISTS</c>, and answers what that file is with
+    /// whatever <paramref name="about"/> gives each time it is asked.
+    /// </summary>
+    private IPrinterConnectionActor ConnectHoldingTheFile(Func<CommandSendResult> about)
+    {
+        return ConnectAnswering(command => command switch
+        {
+            SendInfo => Answered(PrinterEventType.Info),
+            SendFileInfo => about(),
+            _ => new CommandSendResult(CommandSendOutcome.Completed,
+                                       new CommandOutcome(PrinterEventType.Rejected, "File already exists")
+                                           { MachineReason = "FILE_EXISTS" }),
+        });
+    }
+
+    /// <summary>How many times the printer was asked about a file on its drive.</summary>
+    private static int QuestionsAboutTheFile(IPrinterConnectionActor actor)
+    {
+        return CommandsSent(actor).OfType<SendFileInfo>().Count();
+    }
+
+    /// <summary>The seeded file's row as the bound of unanswered questions about the drive's copy leaves it.</summary>
+    private async Task AddUnansweredExistingHoldAsync(HomespoolDbContext context)
+    {
+        HSFile file = await context.Files.SingleAsync(TestContext.Current.CancellationToken);
+
+        context.FilesOnPrinters.Add(new FileOnPrinter
+        {
+            PrinterId = PrinterId,
+            FileId = file.Id,
+            DriveName = file.Name,
+            HoldReason = PrintHoldReason.FileExistsUnknownSize,
+            BlockedAt = _clock.GetUtcNow(),
+            TransferRefusalCount = RefusalRetries.HoldAfter,
+            TransferRefusedAt = _clock.GetUtcNow(),
+            TransferRefusalCode = TransferRetryRules.FileExistsCode,
+        });
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
     /// <summary>An answer from the printer, carrying <paramref name="json"/> as its payload when there is one.</summary>

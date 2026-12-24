@@ -224,10 +224,12 @@ public class PrintQueueService
         // abandoning (TransferRefused, TransferAborted), and a print it kept refusing to start
         // (PrintRefused), where waiting has already been tried; a transfer somebody stopped at the
         // printer (TransferStopped); a file too large to send (FileTooLarge), which a smaller one
-        // under the same name answers; and a file the printer would not name (PrinterPathUnknown),
-        // which queueing again asks about afresh. Asking for the file now is somebody saying they have looked.
-        // Scoped to those - the other holds are conditions on the printer the loop re-checks itself,
-        // and none of them is cleared by wanting the file more.
+        // under the same name answers; a file the printer would not name (PrinterPathUnknown), which
+        // queueing again asks about afresh; and one already on the drive that the printer was asked
+        // about and never answered for (FileExistsUnknownSize with that count at its bound), likewise.
+        // Asking for the file now is somebody saying they have looked. Scoped to those - the other
+        // holds are conditions on the printer the loop re-checks itself, and none of them is cleared
+        // by wanting the file more.
         FileOnPrinter? personHeld = await _dbContext.FilesOnPrinters
                                                     .SingleOrDefaultAsync(
                                                         row => row.PrinterId == printerId &&
@@ -238,7 +240,10 @@ public class PrintQueueService
                                                                 row.HoldReason == PrintHoldReason.TransferStopped ||
                                                                 row.HoldReason == PrintHoldReason.FileTooLarge ||
                                                                 row.HoldReason == PrintHoldReason.PrintRefused ||
-                                                                row.HoldReason == PrintHoldReason.PrinterPathUnknown),
+                                                                row.HoldReason == PrintHoldReason.PrinterPathUnknown ||
+                                                                (row.HoldReason == PrintHoldReason.FileExistsUnknownSize &&
+                                                                 row.TransferRefusalCode == TransferRetryRules.FileExistsCode &&
+                                                                 row.TransferRefusalCount >= RefusalRetries.HoldAfter)),
                                                         cancellationToken);
 
         if (personHeld is not null)

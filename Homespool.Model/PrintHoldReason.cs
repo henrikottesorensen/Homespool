@@ -57,6 +57,12 @@ public enum PrintHoldReason
     /// A separate member rather than a null size on the one above, because the two say different
     /// things to a reader: one is demonstrably not our file, the other cannot be confirmed either
     /// way. Collapsing them would make the page claim a certainty the printer did not give.
+    /// <para>
+    /// <b>Also the hold for a printer that never answers the question at all</b>, as many times running
+    /// as it is asked. That one is not asked again while it stands, because the asking may be what
+    /// takes the printer offline: it ends when the printer accepts the file, when the entry is
+    /// cancelled, or when the file is queued again.
+    /// </para>
     /// </remarks>
     FileExistsUnknownSize = 3,
 

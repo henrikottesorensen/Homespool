@@ -38,6 +38,7 @@ public class PrinterCommandService
         return result.Outcome switch
         {
             CommandSendOutcome.NotConnected => throw new PrinterNotConnectedException(printerId),
+            CommandSendOutcome.ConnectionLost => throw new PrinterConnectionLostException(printerId),
             CommandSendOutcome.AlreadyInFlight => throw new CommandAlreadyInFlightException(printerId),
             CommandSendOutcome.ResponseTimedOut => throw new CommandResponseTimedOutException(printerId, result.CommandId),
             CommandSendOutcome.SendTimedOut => throw new CommandSendTimedOutException(printerId),
@@ -58,6 +59,11 @@ public class PrinterCommandService
     /// The printer has no live connection - absent from the registry when the send was attempted, its
     /// connection torn down while the command was in the actor's mailbox, or, on the HTTP transport,
     /// the command never collected.
+    /// </exception>
+    /// <exception cref="PrinterConnectionLostException">
+    /// The printer had the command and its connection ended before it answered, so whether it acted on
+    /// it is unknown. A <see cref="PrinterNotConnectedException"/>, for callers to whom the difference
+    /// does not matter.
     /// </exception>
     /// <exception cref="CommandAlreadyInFlightException">
     /// Another command is still awaiting its reply. One in flight per printer is deliberate: replies
@@ -186,6 +192,7 @@ public class PrinterCommandService
     /// </para>
     /// </remarks>
     /// <exception cref="PrinterNotConnectedException">No live connection for the printer.</exception>
+    /// <exception cref="PrinterConnectionLostException">The connection ended before the printer answered.</exception>
     /// <exception cref="CommandAlreadyInFlightException">Another command is still awaiting its reply.</exception>
     /// <exception cref="CommandResponseTimedOutException">The printer never answered in time.</exception>
     /// <exception cref="CommandAnswerUnreadableException">The answer will not parse as <typeparamref name="TAnswer"/>.</exception>

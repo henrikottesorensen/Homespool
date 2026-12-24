@@ -666,7 +666,7 @@ public class PrinterConnectionActorTests
         await WaitUntilAsync(() => sentFrames.Count == 2);
 
         actor.Complete();
-        (await Eventually(next)).Outcome.Should().Be(CommandSendOutcome.NotConnected);
+        (await Eventually(next)).Outcome.Should().Be(CommandSendOutcome.ConnectionLost);
         await Eventually(actor.Completion);
     }
 
@@ -687,9 +687,9 @@ public class PrinterConnectionActorTests
         secondResult.Outcome.Should().Be(CommandSendOutcome.AlreadyInFlight);
         sentFrames.Should().ContainSingle("the rejected second send must never reach the wire");
 
-        // Cleanup: completing the mailbox resolves the first send too (as NotConnected).
+        // Cleanup: completing the mailbox resolves the first send too (as ConnectionLost).
         actor.Complete();
-        (await Eventually(firstSend)).Outcome.Should().Be(CommandSendOutcome.NotConnected);
+        (await Eventually(firstSend)).Outcome.Should().Be(CommandSendOutcome.ConnectionLost);
         await Eventually(actor.Completion);
     }
 
@@ -697,10 +697,10 @@ public class PrinterConnectionActorTests
     /// The printer disconnecting while a command is awaiting its reply. Where the old model needed a
     /// controller finally-block plus an exception filter to tell this apart from other cancellation
     /// causes, here it is the mailbox completing: the drain fails the pending command as
-    /// NotConnected, and there is nothing else it could mean.
+    /// ConnectionLost, because its frame was written and the printer may have acted on it.
     /// </summary>
     [Fact]
-    public async Task CompletingTheMailboxWhileACommandIsPendingFailsItAsNotConnected()
+    public async Task CompletingTheMailboxWhileACommandIsPendingFailsItAsConnectionLost()
     {
         // Arrange
         List<byte[]> sentFrames = [];
@@ -716,7 +716,36 @@ public class PrinterConnectionActorTests
         CommandSendResult result = await Eventually(sendTask);
 
         // Assert
-        result.Outcome.Should().Be(CommandSendOutcome.NotConnected);
+        result.Outcome.Should().Be(CommandSendOutcome.ConnectionLost, "the frame was written, so the printer may have it");
+        result.CommandId.Should().Be(CommandIdOf(sentFrames[0]));
+        await Eventually(actor.Completion);
+    }
+
+    /// <summary>
+    /// A connection ending while a command is still parked for a poll says the command never left, and
+    /// one ending after a poll carried it says the connection was lost.
+    /// </summary>
+    /// <param name="collected">Whether a poll had taken the command and sent it.</param>
+    /// <param name="expected">What its caller is told.</param>
+    [Theory]
+    [InlineData(false, CommandSendOutcome.NotConnected)]
+    [InlineData(true, CommandSendOutcome.ConnectionLost)]
+    public async Task ATeardownTellsAParkedCommandFromOneAPollCarried(bool collected, CommandSendOutcome expected)
+    {
+        // Arrange
+        PrinterConnectionActor actor = NewActor(new HttpPrinterConnection(TimeProvider.System), responseTimeout: TimeSpan.FromSeconds(30));
+        Task<CommandSendResult> send = actor.SendCommandAsync(new PrusaConnect.Commands.PausePrint(), CancellationToken.None);
+
+        if (collected)
+        {
+            (await Eventually(HttpCommandCollection.CollectAsync(actor, CancellationToken.None))).Should().NotBeNull();
+        }
+
+        // Act
+        actor.Complete();
+
+        // Assert
+        (await Eventually(send)).Outcome.Should().Be(expected);
         await Eventually(actor.Completion);
     }
 
@@ -1033,7 +1062,7 @@ public class PrinterConnectionActorTests
         await WaitUntilAsync(() => sentFrames.Count == 2);
 
         actor.Complete();
-        (await Eventually(next)).Outcome.Should().Be(CommandSendOutcome.NotConnected);
+        (await Eventually(next)).Outcome.Should().Be(CommandSendOutcome.ConnectionLost);
         await Eventually(actor.Completion);
     }
 
@@ -1102,7 +1131,7 @@ public class PrinterConnectionActorTests
         meanwhile.Outcome.Should().Be(CommandSendOutcome.AlreadyInFlight, "the unload is still running");
 
         actor.Complete();
-        (await Eventually(next)).Outcome.Should().Be(CommandSendOutcome.NotConnected);
+        (await Eventually(next)).Outcome.Should().Be(CommandSendOutcome.ConnectionLost);
         await Eventually(actor.Completion);
     }
 
@@ -1515,7 +1544,7 @@ public class PrinterConnectionActorTests
         sentFrames.Should().ContainSingle();
 
         actor.Complete();
-        (await Eventually(first)).Outcome.Should().Be(CommandSendOutcome.NotConnected);
+        (await Eventually(first)).Outcome.Should().Be(CommandSendOutcome.ConnectionLost);
         await Eventually(actor.Completion);
     }
 
@@ -1669,8 +1698,8 @@ public class PrinterConnectionActorTests
     /// The drain processes whatever the mailbox still holds, and a queued command would otherwise
     /// pass every check and go out on the wire - on the clean-shutdown path the socket is still open
     /// when this runs, so <c>IsOpen</c> does not catch it. It would then become the pending command
-    /// and be failed as NotConnected by the loop's finally: the operator told the printer was
-    /// unreachable by a command that had just executed on it.
+    /// and be failed as ConnectionLost by the loop's finally: the operator told nobody knows whether a
+    /// command ran, when it need never have been sent.
     /// </remarks>
     [Fact]
     public async Task ACommandStillQueuedWhenTeardownBeginsIsNotSent()
@@ -2300,7 +2329,7 @@ public class PrinterConnectionActorTests
             .Command.Should().BeOfType<PrusaConnect.Commands.ResumePrint>();
 
         actor.Complete();
-        (await Eventually(next)).Outcome.Should().Be(CommandSendOutcome.NotConnected);
+        (await Eventually(next)).Outcome.Should().Be(CommandSendOutcome.ConnectionLost);
         await Eventually(actor.Completion);
     }
 
@@ -2386,7 +2415,7 @@ public class PrinterConnectionActorTests
             .Command.Should().BeOfType<PrusaConnect.Commands.ResumePrint>("the cancelled command is gone, and the slot with it");
 
         actor.Complete();
-        (await Eventually(next)).Outcome.Should().Be(CommandSendOutcome.NotConnected);
+        (await Eventually(next)).Outcome.Should().Be(CommandSendOutcome.ConnectionLost);
         await Eventually(actor.Completion);
     }
 
@@ -2706,7 +2735,7 @@ public class PrinterConnectionActorTests
             .Command.Should().BeOfType<PrusaConnect.Commands.ResumePrint>("the answer freed the slot");
 
         actor.Complete();
-        (await Eventually(next)).Outcome.Should().Be(CommandSendOutcome.NotConnected);
+        (await Eventually(next)).Outcome.Should().Be(CommandSendOutcome.ConnectionLost);
         await Eventually(actor.Completion);
     }
 

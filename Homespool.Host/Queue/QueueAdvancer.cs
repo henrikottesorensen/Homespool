@@ -1668,9 +1668,9 @@ public sealed class QueueAdvancer : BackgroundService
     /// </para>
     /// <para>
     /// <b><c>File not found</c> is the drive correcting us</b>, as it is for a refused start: the
-    /// belief is cleared and the file sent again. Anything else that is not a name - no answer in time,
-    /// one that could not be read, a refusal nobody has read, an answer without a path - is counted,
-    /// and asked again after <see cref="BlockRecheckAfter"/>.
+    /// belief is cleared and the file sent again. Anything else that is not a name - no answer in time or
+    /// before the connection ended, one that could not be read, a refusal nobody has read, an answer
+    /// without a path - is counted, and asked again after <see cref="BlockRecheckAfter"/>.
     /// </para>
     /// <para>
     /// <b>The count and the time of the last ask are stored on the row</b>, so a pass decides from
@@ -1717,20 +1717,23 @@ public sealed class QueueAdvancer : BackgroundService
                                                                             CallerFor(head),
                                                                             cancellationToken));
         }
+        catch (Exception e) when (e is PrinterConnectionLostException or CommandResponseTimedOutException or
+                                      CommandAnswerUnreadableException)
+        {
+            // Asked, and told nothing usable: counted below like any other answer without a name. A lost
+            // connection above all, because the answer may be what ended it. Ahead of the next one, which
+            // catches its base type.
+            _logger.LogDebug(e, "[{PrinterId}] asked what {FileName} is called on the drive, and had no answer to read",
+                             printerId, driveName);
+        }
         catch (Exception e) when (e is PrinterNotConnectedException or CommandAlreadyInFlightException or
                                       CommandSendTimedOutException or TeamAccessDeniedException or
                                       CredentialScopeDeniedException)
         {
-            // Never reached the printer, so it has not been asked, and nothing is counted.
+            // Not known to have reached the printer, so nothing is counted.
             _logger.LogDebug(e, "[{PrinterId}] could not ask what {FileName} is called on the drive", printerId, driveName);
 
             return;
-        }
-        catch (Exception e) when (e is CommandResponseTimedOutException or CommandAnswerUnreadableException)
-        {
-            // Asked, and told nothing usable: counted below like any other answer without a name.
-            _logger.LogDebug(e, "[{PrinterId}] asked what {FileName} is called on the drive, and had no answer to read",
-                             printerId, driveName);
         }
 
         bool refused = answer?.EventType is PrinterEventType.Rejected or PrinterEventType.Failed;
@@ -1952,11 +1955,11 @@ public sealed class QueueAdvancer : BackgroundService
         catch (Exception e) when (e is CommandResponseTimedOutException or CommandSendTimedOutException or
                                       PrinterNotConnectedException)
         {
-            // Unknown, and the row stays Unconfirmed to say so. None of these three can claim the
-            // command was not acted on: a response timeout is the printer being slow, a send timeout
-            // is a write that may still be on the wire, and NotConnected covers a command that was
-            // written and left pending when the connection died as well as one never sent at all
-            // (PrinterConnectionActor's read-loop finally, against its pre-send checks).
+            // Unknown, and the row stays Unconfirmed to say so. A response timeout is the printer
+            // being slow, a send timeout is a write that may still be on the wire, and a lost
+            // connection - PrinterNotConnectedException's derived type - is a command the printer had
+            // when the link died. A plain PrinterNotConnectedException does say the command never left,
+            // and is settled the same way, which costs that one a question.
             //
             // ReconcilePrintAsync resolves it by asking the printer, which is the only thing that
             // can. Logged at Warning rather than Information: this is a print in an unknown state,

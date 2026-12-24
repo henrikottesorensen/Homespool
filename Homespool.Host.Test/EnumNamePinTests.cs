@@ -131,7 +131,7 @@ public class EnumNamePinTests
         ["Homespool.Host.Printing.CommandSendOutcome"] =
         [
             "Undefined", "Completed", "Dispatched", "NotConnected", "AlreadyInFlight", "ResponseTimedOut",
-            "SendTimedOut",
+            "SendTimedOut", "ConnectionLost",
         ],
         ["Homespool.Host.Printing.OutdatedCopyRemoval"] =
         [

@@ -56,23 +56,31 @@ firmware built without WebSocket support.
 ### Requirements
 
 Docker with the compose plugin, on a machine your printers can reach: a home server, a NAS that
-runs containers, or a Raspberry Pi. Nothing else. The images build from this repository and the
-database is SQLite on a Docker volume.
+runs containers, or a Raspberry Pi. Nothing else. The images are published for amd64 and arm64, or
+build from this repository, and the database is SQLite on a Docker volume.
 
 Keep the data volume on local disk. SQLite's locking is unreliable on NFS and CIFS shares.
 
 ### Docker compose
 
+The repository holds the compose file and the setup wizard. Clone it at the newest
+[release](https://github.com/henrikottesorensen/Homespool/releases), and pull that release's images:
+
 ```bash
-git clone https://github.com/henrikottesorensen/Homespool.git
+git clone --branch <the release's tag> https://github.com/henrikottesorensen/Homespool.git
 cd Homespool
 ./setup-env.sh
-./build.sh
+docker compose pull
 docker compose up -d
 ```
 
 `setup-env.sh` is a wizard that writes `.env` for you; on Windows, run `setup-env.cmd`. See
 [Configuration](#configuration).
+
+**To build the images yourself**, for a change of your own or to run `main`, leave out `--branch` and
+its tag, and run `./build.sh` in place of `docker compose pull`. The images it builds carry the
+published ones' names, so a later `docker compose pull` replaces them with the release's. To keep the
+two apart, empty `REGISTRY` in `.env` before building.
 
 `build.sh` builds the three container images — the application, the proxy and the camera sidecar —
 with the git commit stamped in, so the admin pages can say what version is running, and pulls the
@@ -150,18 +158,44 @@ issued for the address the Pi has on first boot. See [pi/README.md](pi/README.md
 
 ### Upgrading
 
+[Back up](#backups) first. A version that changes the database migrates it on its first start, and
+older versions then refuse to start on it, so going back means restoring the backup.
+
+**If you run the published images**, move the checkout to the new
+[release](https://github.com/henrikottesorensen/Homespool/releases), so that `compose.yaml` matches
+the images, then pull them:
+
+```bash
+git fetch --tags
+git checkout <the new release's tag>
+docker compose pull
+docker compose up -d
+```
+
+This needs `REGISTRY=ghcr.io/henrikottesorensen` in `.env`; a `.env` written by 0.1.0 has it empty
+unless you set it. The images follow the newest release unless `HOMESPOOL_TAG` in `.env` names
+another, so if you have pinned one, change it too.
+
+**If you build the images yourself**, update the checkout and build again:
+
 ```bash
 git pull
 ./build.sh
 docker compose up -d
 ```
 
-The database and certificates live on named Docker volumes and survive container replacement.
+On a checkout of a release rather than a branch, use `git fetch --tags` and
+`git checkout <the new release's tag>` in place of `git pull`.
 
-A deployment that pulls its images from a registry instead of building them can install
-[update-check](update-check/README.md), which reports once a day whether newer images are published
-and what they would bring. It only reports, and for images built here with `build.sh` it has
-nothing to compare.
+The database and certificates live on named Docker volumes and survive container replacement. If you
+installed the [certificate renewal](acme/README.md) or [update-check](update-check/README.md) timers,
+run their `install.sh` again too: they run from copies outside the checkout.
+
+A Raspberry Pi card has no checkout to update; see
+[pi/README.md](pi/README.md#checking-for-newer-images).
+
+update-check reports once a day whether newer images are published and what they would bring. It only
+reports, and for images built here with `build.sh` it has nothing to compare.
 
 ### Backups
 

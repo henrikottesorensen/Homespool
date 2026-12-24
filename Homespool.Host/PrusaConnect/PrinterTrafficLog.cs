@@ -14,6 +14,7 @@ using Serilog;
 using Serilog.Core;
 
 using Homespool.Host.PrusaConnect.Commands;
+using Homespool.Host.Services;
 
 namespace Homespool.Host.PrusaConnect;
 
@@ -119,8 +120,8 @@ public sealed class PrinterTrafficLog : IDisposable
     /// <remarks>
     /// <para>
     /// <b>Where a value ends is a guess here, so every guess errs towards redacting too much.</b> A
-    /// quote ends one only when what follows is what follows a value: another property, or a closing
-    /// bracket. That way a stray quote inside a password, which may be the very thing that broke the
+    /// quote ends one only when what follows is what follows a value: another property, or the end of
+    /// the object. That way a stray quote inside a password, which may be the very thing that broke the
     /// message, does not leave the rest of the password in the file. With no such end in sight, or a
     /// value that is an object or an array, everything from there on goes.
     /// </para>
@@ -255,8 +256,8 @@ public sealed class PrinterTrafficLog : IDisposable
     /// </summary>
     /// <param name="printerId">The printer the bytes came from.</param>
     /// <param name="received">The bytes from the start of the message on. On the socket that is what had
-    /// arrived when it was refused: the message's end may be missing, and where no end could be found,
-    /// messages sent after it may follow.</param>
+    /// arrived when it was refused: the message's end may be missing, and messages sent after it may
+    /// follow. They are kept even where an end was found, since a stray quote can put it too early.</param>
     /// <remarks>
     /// <para>
     /// <b>Recorded whether or not telemetry is.</b> What cannot be parsed cannot be told apart from an
@@ -539,25 +540,43 @@ public sealed class PrinterTrafficLog : IDisposable
         // broken message no longer says.
         string shortened = string.Join('"', redacted.Split('"').Select(ShortenRun));
 
-        return shortened.Length <= MaxUnparseableLength ?
+        string kept = PrintableText.Cut(shortened, MaxUnparseableLength)!;
+
+        return kept.Length == shortened.Length ?
             shortened :
-            $"{shortened[..MaxUnparseableLength]}<{shortened.Length - MaxUnparseableLength} more characters>";
+            $"{kept}<{shortened.Length - kept.Length} more characters>";
     }
 
+    /// <summary>
+    /// The run, or its two ends around a marker naming how much was between them. Neither cut splits a
+    /// surrogate pair: half of one would be written as a replacement character the printer never sent.
+    /// </summary>
     private static string ShortenRun(string run)
     {
-        return run.Length <= MaxStringLength ?
-            run :
-            $"{run[..KeptRunEnd]}<{run.Length - (2 * KeptRunEnd)} characters elided>{run[^KeptRunEnd..]}";
+        if (run.Length <= MaxStringLength)
+        {
+            return run;
+        }
+
+        string head = PrintableText.Cut(run, KeptRunEnd)!;
+        int tail = run.Length - KeptRunEnd;
+
+        if (char.IsLowSurrogate(run[tail]))
+        {
+            tail++;
+        }
+
+        return $"{head}<{tail - head.Length} characters elided>{run[tail..]}";
     }
 
     private static Regex BuildSecretInBrokenText()
     {
         string name = $@"(?<name>(?:{string.Join('|', SecretKeys.Select(Regex.Escape))})[""\\\s]*:\s*)";
 
-        // What may follow a value: the next property, a closing bracket that is itself followed by
-        // something that can follow one, or the end.
-        const string End = @"(?=\s*(?:,\s*""|[}\]]\s*(?:[,}\]{]|\z)|\z))";
+        // What may follow a value: the next property with its colon, the end of the object followed by
+        // something that can follow one, or the end of the text. Never a closing square bracket: a
+        // value with a name is in an object, so a bracket straight after it is damage or the value's own.
+        const string End = @"(?=\s*(?:,\s*""[^""\\]*""\s*:|}\s*(?:[,}\]{]|\z)|\z))";
 
         // A run of whitespace is one step, or looking for the end from each space of a long one would
         // take time in the square of its length.

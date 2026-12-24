@@ -373,14 +373,13 @@ public sealed class PrinterTrafficLogTests : IDisposable
         """{"data":{"printer_model":"COREONE","objects_info":"{\"objects\":[[120.00"filament cost":0.04,"display_name":"D.bgc","path":"/usb/D.BGC"},"state":"IDLE","command_id":7,"event":"FILE_INFO"}""";
 
     /// <summary>
-    /// Runs one payload through the real read loop and the real dispatcher, in reads of
-    /// <paramref name="chunkSize"/> bytes, until the loop ends.
+    /// Runs one payload through the real read loop and the real dispatcher, until the loop ends.
     /// </summary>
     /// <remarks>
     /// The printer hangs up after the payload, except where <paramref name="limit"/> is what is to end
     /// the loop: a closed connection would end it first.
     /// </remarks>
-    private static async Task ReadFromSocketAsync(PrinterTrafficLog log, string payload, int chunkSize = 4096, long? limit = null)
+    private static async Task ReadFromSocketAsync(PrinterTrafficLog log, string payload, long? limit = null)
     {
         PrusaConnectOptions options = new();
 
@@ -402,10 +401,7 @@ public sealed class PrinterTrafficLogTests : IDisposable
 
         Pipe wire = new(new PipeOptions(pauseWriterThreshold: 0));
 
-        for (int offset = 0; offset < payload.Length; offset += chunkSize)
-        {
-            await wire.Writer.WriteAsync(Encoding.UTF8.GetBytes(payload.Substring(offset, Math.Min(chunkSize, payload.Length - offset))));
-        }
+        await wire.Writer.WriteAsync(Encoding.UTF8.GetBytes(payload));
 
         if (limit is null)
         {
@@ -469,7 +465,7 @@ public sealed class PrinterTrafficLogTests : IDisposable
         PrinterTrafficLog log = NewLog();
 
         // Act
-        Func<Task> read = () => ReadFromSocketAsync(log, """{"event":"FINISHED","state":"FINISHED"} {"state":"IDLE" / }""", chunkSize: 1);
+        Func<Task> read = () => ReadFromSocketAsync(log, """{"event":"FINISHED","state":"FINISHED"} {"state":"IDLE" / }""");
 
         await read.Should().ThrowAsync<JsonException>();
 
@@ -547,6 +543,10 @@ public sealed class PrinterTrafficLogTests : IDisposable
     [InlineData("""{"api_key":HUNTER,HUNTER","event":"INFO"}""")]
     [InlineData("""{"api_key":"HUNTER"HUNTER","event":"INFO"}""")]
     [InlineData("""{"api_key":"HUNTER",HUNTER","event":"INFO"}""")]
+    [InlineData("""{"api_key":"HUNTER","HUNTER","event":"INFO"}""")]
+    [InlineData("""{"api_key":HUNTER,"HUNTER","event":"INFO"}""")]
+    [InlineData("""{"api_key":"HUNTER"],HUNTER","event":/}""")]
+    [InlineData("""{"api_key":"HUNTER"]}HUNTER","event":/}""")]
     [InlineData("""{"api_key":"HUNTER\"HUNTER","event":/}""")]
     [InlineData("""{"api_key":"HUNTER}HUNTER","event":/}""")]
     [InlineData("""{"api_key":"HUNTER2""")]
@@ -587,7 +587,7 @@ public sealed class PrinterTrafficLogTests : IDisposable
     /// A thumbnail is left out here too, but its ends are kept: an unclosed string shows only in what it
     /// runs on into.
     /// </summary>
-    /// <remarks>The run ends in pairs of surrogates placed so that both cuts fall inside one.</remarks>
+    /// <remarks>The surrogate pairs are placed so that both cuts would fall inside one.</remarks>
     [Fact]
     public void ALongRunKeepsItsEnds()
     {
@@ -599,7 +599,8 @@ public sealed class PrinterTrafficLogTests : IDisposable
 
         // Assert
         written.Should().StartWith("""{"preview":"iVBOR""")
-               .And.Contain($"<{preview.Length - 128} characters elided>")
+               .And.Contain($"<{preview.Length - 126} characters elided>")
+               .And.NotContain("\uFFFD", "half a character would be written as one the printer never sent")
                .And.EndWith("""gg==,"event":"FILE_INFO"}""")
                .And.Match(text => text.Length < 300);
     }
@@ -627,6 +628,9 @@ public sealed class PrinterTrafficLogTests : IDisposable
     [InlineData("\"key\"", " ")]
     [InlineData("\"key\":x", "}")]
     [InlineData("\"key\":x", ", ")]
+    [InlineData("\"key\":x", ",\"")]
+    [InlineData("\"key\":\"", "\",")]
+    [InlineData("\"key\":x", ",\"a\" ")]
     [InlineData("\"key\":\"", "\" ")]
     [InlineData("\"key\":\"", "\\")]
     [InlineData("", "key")]

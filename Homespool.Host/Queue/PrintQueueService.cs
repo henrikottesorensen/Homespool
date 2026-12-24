@@ -226,7 +226,7 @@ public class PrintQueueService
         // printer (TransferStopped); a file too large to send (FileTooLarge), which a smaller one
         // under the same name answers; a file the printer would not name (PrinterPathUnknown), which
         // queueing again asks about afresh; and one already on the drive that the printer was asked
-        // about and never answered for (FileExistsUnknownSize with that count beside it), likewise.
+        // about and never answered for (FileExistsUnknownSize with that count at its bound), likewise.
         // Asking for the file now is somebody saying they have looked. Scoped to those - the other
         // holds are conditions on the printer the loop re-checks itself, and none of them is cleared
         // by wanting the file more.
@@ -242,7 +242,8 @@ public class PrintQueueService
                                                                 row.HoldReason == PrintHoldReason.PrintRefused ||
                                                                 row.HoldReason == PrintHoldReason.PrinterPathUnknown ||
                                                                 (row.HoldReason == PrintHoldReason.FileExistsUnknownSize &&
-                                                                 row.TransferRefusalCode == TransferRetryRules.FileExistsCode)),
+                                                                 row.TransferRefusalCode == TransferRetryRules.FileExistsCode &&
+                                                                 row.TransferRefusalCount >= RefusalRetries.HoldAfter)),
                                                         cancellationToken);
 
         if (personHeld is not null)

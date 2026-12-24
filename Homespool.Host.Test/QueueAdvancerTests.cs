@@ -6006,16 +6006,38 @@ public sealed class QueueAdvancerTests : IDisposable
     }
 
     /// <summary>
-    /// The hold over a file the printer never answered about ends by itself once that file is gone: the
-    /// printer takes the offer.
+    /// A hold over a file already on the drive ends by itself once that file is gone: the printer takes
+    /// the offer.
     /// </summary>
-    [Fact]
-    public async Task TheHoldOverAnUnansweredExistingFileEndsWhenThePrinterTakesTheOffer()
+    /// <param name="hold">What the hold says of the file in the way.</param>
+    /// <param name="printerBytes">The size the printer gave for it, if it gave one.</param>
+    /// <param name="unanswered">How many questions about it had gone unanswered, if any.</param>
+    [Theory]
+    [InlineData(PrintHoldReason.FileExistsUnknownSize, null, RefusalRetries.HoldAfter)]
+    [InlineData(PrintHoldReason.FileExistsUnknownSize, null, null)]
+    [InlineData(PrintHoldReason.FileExistsDifferentSize, 4242L, null)]
+    public async Task AHoldOverAnExistingFileEndsWhenThePrinterTakesTheOffer(PrintHoldReason hold,
+                                                                              long? printerBytes,
+                                                                              int? unanswered)
     {
-        // Arrange - held at the bound
+        // Arrange
         await using HomespoolDbContext context = await SeedAsync(arrived: false, status: PrinterStatus.Ready);
         await WriteFileOnDiskAsync("queued.bgcode");
-        await AddUnansweredExistingHoldAsync(context);
+        HSFile file = await context.Files.SingleAsync(TestContext.Current.CancellationToken);
+
+        context.FilesOnPrinters.Add(new FileOnPrinter
+        {
+            PrinterId = PrinterId,
+            FileId = file.Id,
+            DriveName = file.Name,
+            HoldReason = hold,
+            HoldPrinterFileBytes = printerBytes,
+            BlockedAt = _clock.GetUtcNow(),
+            TransferRefusalCount = unanswered,
+            TransferRefusedAt = unanswered is null ? null : _clock.GetUtcNow(),
+            TransferRefusalCode = unanswered is null ? null : TransferRetryRules.FileExistsCode,
+        });
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
         IPrinterConnectionActor actor = ConnectAnswering(command => command is SendInfo ?
                                                              Answered(PrinterEventType.Info) :
                                                              Answered(PrinterEventType.Finished));
@@ -6031,6 +6053,8 @@ public sealed class QueueAdvancerTests : IDisposable
 
         OfferedPaths(actor).Should().Equal(["/usb/queued.bgcode"]);
         row.HoldReason.Should().BeNull("the printer took the name, so nothing is in the way of it");
+        row.HoldPrinterFileBytes.Should().BeNull("a size left behind would describe a file that is gone");
+        row.BlockedAt.Should().BeNull();
         row.TransferRefusalCount.Should().BeNull("a lifted hold starts a fresh set of attempts");
         row.TransferStartedAt.Should().NotBeNull();
     }

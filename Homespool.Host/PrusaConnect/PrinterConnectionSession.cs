@@ -215,9 +215,9 @@ public sealed class PrinterConnectionSession
             _connectionRegistry.Unregister(printerId, actor);
 
             // Shutdown-by-completion, same as TelemetryWriter: complete the mailbox, let the
-            // loop drain and exit. A command still awaiting its reply fails as NotConnected
-            // in that drain - the actor's loop owns that, where this used to cancel the
-            // correlator by hand.
+            // loop drain and exit. A command still awaiting its reply fails in that drain, as
+            // ConnectionLost when the printer had it and NotConnected when it never left - the
+            // actor's loop owns that, where this used to cancel the correlator by hand.
             actor.Complete();
 
             // Bounded, unlike the drain itself. The loop's socket write is the one step

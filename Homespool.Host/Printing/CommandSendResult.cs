@@ -39,8 +39,8 @@ namespace Homespool.Host.Printing;
 public sealed record CommandSendResult(CommandSendOutcome Outcome, CommandOutcome? Response, JsonElement? Data = null)
 {
     /// <summary>
-    /// The id the command went out under, whenever it reached the printer - answered, dispatched, or
-    /// unanswered in time - and null when it never left.
+    /// The id the command went out under, whenever it reached the printer - answered, dispatched,
+    /// unanswered in time, or unanswered when the connection ended - and null when it never left.
     /// </summary>
     /// <remarks>
     /// <b>Firmware quotes it back long after the answer.</b> A transfer's terminal event names the

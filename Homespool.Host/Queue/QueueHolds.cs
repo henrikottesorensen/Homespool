@@ -201,16 +201,19 @@ internal sealed class QueueHolds
         onPrinter.TransferRefusalCode = TransferRetryRules.FileExistsCode;
         onPrinter.TransferRefusalReason = null;
 
+        TimeSpan wait = RefusalRetries.WaitAfter(count);
+
         if (onPrinter.HoldReason is not null)
         {
             // Held already, over what an earlier answer said: the hold's clock is what spaces it.
             onPrinter.BlockedAt = now;
+            wait = QueueAdvancer.BlockRecheckAfter;
         }
 
         if (count < RefusalRetries.HoldAfter)
         {
             _logger.LogDebug("[{PrinterId}] no answer about the existing {FileName} ({Count} of {HoldAfter}); trying again in {Wait}",
-                             printerId, head.File!.Name, count, RefusalRetries.HoldAfter, RefusalRetries.WaitAfter(count));
+                             printerId, head.File!.Name, count, RefusalRetries.HoldAfter, wait);
 
             return;
         }

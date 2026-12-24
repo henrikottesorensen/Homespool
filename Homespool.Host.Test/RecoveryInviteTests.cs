@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -338,6 +339,96 @@ public sealed class RecoveryInviteTests : IDisposable
     }
 
     /// <summary>
+    /// A recovery revoked after the post validated it, and before the redemption's transaction opened,
+    /// gives nothing back: the old password stands, the API tokens stand, and the owner hears nothing.
+    /// </summary>
+    [Fact]
+    public async Task ARecoveryRevokedAfterItWasValidatedChangesNothing()
+    {
+        // Arrange
+        RivalWrite rival = new();
+        await using HomespoolDbContext context = await MigratedContextAsync(rival);
+        (UserManager<HSUser> users, _, _, IServiceProvider provider) = IdentityTestHarness.BuildIdentityServices(context);
+        HSUser subject = await AddUserAsync(users, "subject@example.com");
+        await new ApiTokenService(context, TimeProvider.System).CreateAsync(subject.Id, "laptop", CapabilitySet.Everything, CancellationToken.None);
+
+        InvitationService invitations = NewInvitationService(context);
+        (Invitation invite, string token) = await invitations.CreateRecoveryAsync(
+            subject.Id, subject.Email!, clearsTwoFactor: false, invitedBy: 1, expiresAt: null, CancellationToken.None);
+
+        (RegisterModel model, CapturingEmailSender mail) = NewModel(context, users, provider, invitations, invite, token);
+
+        bool revoked = false;
+        rival.BeforeTransaction = async () =>
+        {
+            await using HomespoolDbContext administrator = NewContext();
+            revoked = await NewInvitationService(administrator).RevokeAsync(invite.Uuid, CancellationToken.None);
+        };
+
+        // Act
+        IActionResult result = await model.OnPostAsync(returnUrl: null, CancellationToken.None);
+
+        // Assert
+        revoked.Should().BeTrue("the race this test is about has to have happened");
+        result.Should().BeOfType<PageResult>();
+        model.InviteValid.Should().BeFalse();
+        model.HttpContext.Response.Headers.Should().NotContainKey(HeaderNames.SetCookie, "nobody is signed in");
+        mail.SentEmails.Should().BeEmpty();
+
+        await using HomespoolDbContext stored = NewContext();
+        HSUser unchanged = await stored.Users.SingleAsync(TestContext.Current.CancellationToken);
+        (await users.CheckPasswordAsync(unchanged, OldPassword)).Should().BeTrue("the password written before the refusal was rolled back with it");
+        (await stored.ApiTokens.CountAsync(TestContext.Current.CancellationToken)).Should().Be(1);
+    }
+
+    /// <summary>
+    /// Two people holding one link do not both redeem it. The other redemption commits after this one has
+    /// read the invite and before it reads the account, so the account's concurrency stamp sees nothing
+    /// wrong and only the invite can refuse.
+    /// </summary>
+    [Fact]
+    public async Task ARecoveryRedeemedTwiceAtOnceIsRedeemedOnce()
+    {
+        // Arrange
+        RivalWrite rival = new();
+        await using HomespoolDbContext context = await MigratedContextAsync(rival);
+        (UserManager<HSUser> users, _, _, IServiceProvider provider) = IdentityTestHarness.BuildIdentityServices(context);
+        HSUser subject = await AddUserAsync(users, "subject@example.com");
+
+        InvitationService invitations = NewInvitationService(context);
+        (Invitation invite, string token) = await invitations.CreateRecoveryAsync(
+            subject.Id, subject.Email!, clearsTwoFactor: false, invitedBy: 1, expiresAt: null, CancellationToken.None);
+
+        (RegisterModel model, _) = NewModel(context, users, provider, invitations, invite, token);
+
+        // A request starts with nothing loaded, and the account as Arrange left it would hide the race.
+        context.ChangeTracker.Clear();
+
+        const string winningPassword = "Third-Horse-Battery-Staple-3!"; // betterleaks:allow
+        IActionResult? winner = null;
+        rival.BeforeAccountRead = async () =>
+        {
+            await using HomespoolDbContext other = NewContext();
+            (UserManager<HSUser> otherUsers, _, _, IServiceProvider otherProvider) = IdentityTestHarness.BuildIdentityServices(other);
+            (RegisterModel first, _) = NewModel(other, otherUsers, otherProvider, NewInvitationService(other), invite, token, winningPassword);
+
+            winner = await first.OnPostAsync(returnUrl: null, CancellationToken.None);
+        };
+
+        // Act
+        IActionResult result = await model.OnPostAsync(returnUrl: null, CancellationToken.None);
+
+        // Assert
+        winner.Should().BeOfType<LocalRedirectResult>("the race this test is about has to have happened");
+        result.Should().BeOfType<PageResult>();
+        model.InviteValid.Should().BeFalse();
+
+        await using HomespoolDbContext stored = NewContext();
+        HSUser recovered = await stored.Users.SingleAsync(TestContext.Current.CancellationToken);
+        (await users.CheckPasswordAsync(recovered, winningPassword)).Should().BeTrue("the redemption that spent the link is the one that stands");
+    }
+
+    /// <summary>
     /// The notice is for the account's owner, and the browser redeeming the link is the one that may
     /// not be theirs - so it is written in the account's language, not the request's.
     /// </summary>
@@ -654,13 +745,19 @@ public sealed class RecoveryInviteTests : IDisposable
         return user;
     }
 
-    private async Task<HomespoolDbContext> MigratedContextAsync()
+    private HomespoolDbContext NewContext(params IInterceptor[] interceptors)
     {
         DbContextOptions<HomespoolDbContext> options = new DbContextOptionsBuilder<HomespoolDbContext>()
                                                        .UseSqlite($"Data Source={_databasePath}")
+                                                       .AddInterceptors(interceptors)
                                                        .Options;
 
-        HomespoolDbContext context = new(options);
+        return new HomespoolDbContext(options);
+    }
+
+    private async Task<HomespoolDbContext> MigratedContextAsync(params IInterceptor[] interceptors)
+    {
+        HomespoolDbContext context = NewContext(interceptors);
         await context.Database.MigrateAsync(TestContext.Current.CancellationToken);
 
         return context;

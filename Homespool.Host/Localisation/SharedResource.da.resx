@@ -1254,6 +1254,9 @@
   <data name="Invites_Revoked" xml:space="preserve">
     <value>Invitationen er tilbagekaldt.</value>
   </data>
+  <data name="Invites_NothingToRevoke" xml:space="preserve">
+    <value>Intet blev tilbagekaldt: invitationen er allerede brugt eller udløbet.</value>
+  </data>
   <data name="Cert_NoTlsNoReissue" xml:space="preserve">
     <value>Printere forbinder over almindelig HTTP i denne installation, så der er intet certifikat at genudstede.</value>
   </data>

@@ -182,7 +182,7 @@ public class InvitationService
     /// </para>
     /// <para>
     /// The returned entity is tracked by the request-scoped context, so a caller inside a transaction
-    /// can pass it straight to <see cref="MarkUsedAsync"/> to spend it atomically.
+    /// can pass it straight to <see cref="TryMarkUsedAsync"/> to spend it atomically.
     /// </para>
     /// </remarks>
     public async Task<Invitation?> ValidateAsync(Guid inviteUuid,
@@ -281,36 +281,75 @@ public class InvitationService
     }
 
     /// <summary>
-    /// Stamps <see cref="Invitation.UsedAt"/> to spend the invite, making it single-use. Call this on a
-    /// tracked invite (e.g. the one returned by <see cref="ValidateAsync"/>) inside the same transaction
-    /// as the account creation it authorises, so a rolled-back accept leaves the invite outstanding.
+    /// Spends the invite by stamping <see cref="Invitation.UsedAt"/>, if it is still outstanding when the
+    /// write lands, and answers whether it was. Call this on a tracked invite (e.g. the one returned by
+    /// <see cref="ValidateAsync"/>) inside the same transaction as the account change it authorises.
+    /// <b>False means the invite authorises nothing any more</b>: roll that transaction back.
     /// </summary>
-    public Task MarkUsedAsync(Invitation invitation, CancellationToken cancellationToken)
+    /// <remarks>
+    /// <para>
+    /// <b>The condition is in the update, not a read before it.</b> The invite was validated before the
+    /// transaction opened, and an administrator can revoke it, somebody else can spend it, or its
+    /// inviter's account can be closed in between. Saving the entity would write
+    /// <see cref="Invitation.UsedAt"/> whatever the row had become.
+    /// </para>
+    /// <para>
+    /// <b>A write the database refuses is thrown as the provider's own exception</b>, not as a
+    /// <see cref="DbUpdateException"/>, which only a save wraps it in. A caller catching one has to
+    /// catch the other.
+    /// </para>
+    /// </remarks>
+    public async Task<bool> TryMarkUsedAsync(Invitation invitation, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(invitation);
 
-        invitation.UsedAt = _time.GetUtcNow();
+        DateTimeOffset now = _time.GetUtcNow();
 
-        return _dbContext.SaveChangesAsync(cancellationToken);
+        int spent = await Outstanding(invitation.Id, now)
+            .ExecuteUpdateAsync(set => set.SetProperty(i => i.UsedAt, now), cancellationToken);
+
+        // The update goes past the tracked copy, which would otherwise still read as outstanding.
+        await _dbContext.Entry(invitation).ReloadAsync(cancellationToken);
+
+        return spent == 1;
     }
 
     /// <summary>
     /// Revokes invite <paramref name="inviteUuid"/> by expiring it now — a soft revoke that keeps the row
-    /// for audit and needs no dedicated status column. A revoked invite reads as "expired". No-op if the
-    /// uuid is unknown or the invite is already used/expired.
+    /// for audit and needs no dedicated status column. A revoked invite reads as "expired". Answers
+    /// whether there was anything to revoke: false, with nothing written, if the uuid is unknown or the
+    /// invite is already used or expired.
     /// </summary>
-    public async Task RevokeAsync(Guid inviteUuid, CancellationToken cancellationToken)
+    /// <remarks>
+    /// The answer matters because an accept can win: an administrator told that an invite was revoked
+    /// when it had just been redeemed would not go looking for the account it made.
+    /// </remarks>
+    public async Task<bool> RevokeAsync(Guid inviteUuid, CancellationToken cancellationToken)
     {
         Invitation? invitation = await _dbContext.Invitations.SingleOrDefaultAsync(i => i.Uuid == inviteUuid, cancellationToken);
 
         if (invitation is null)
         {
-            return;
+            return false;
         }
 
-        invitation.ExpiresAt = _time.GetUtcNow();
+        DateTimeOffset now = _time.GetUtcNow();
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        int revoked = await Outstanding(invitation.Id, now)
+            .ExecuteUpdateAsync(set => set.SetProperty(i => i.ExpiresAt, now), cancellationToken);
+
+        await _dbContext.Entry(invitation).ReloadAsync(cancellationToken);
+
+        return revoked == 1;
+    }
+
+    /// <summary>
+    /// The invite's row, if it is neither used nor expired at <paramref name="now"/>: what spending and
+    /// revoking both write through, so that whichever lands first is the one that happened.
+    /// </summary>
+    private IQueryable<Invitation> Outstanding(int invitationId, DateTimeOffset now)
+    {
+        return _dbContext.Invitations.Where(i => i.Id == invitationId && i.UsedAt == null && i.ExpiresAt > now);
     }
 
     /// <summary>All invites, newest first, for the admin list.</summary>

@@ -12,13 +12,14 @@ namespace Homespool.Host.Middleware;
 /// </summary>
 /// <remarks>
 /// Its own type rather than a private method in <c>Program</c> so the mapping can be tested directly:
-/// the parsing is where a silent mistake would live, and an unparseable entry must be skipped rather
-/// than throwing a deployment into a crash loop over one typo.
+/// an entry lost here is a silent mistake. An unparseable one is skipped rather than throwing a
+/// deployment into a crash loop over one typo beside a good entry; the caller reports it from
+/// <see cref="XForwardedOptions.UnusableEntries"/>.
 /// </remarks>
 public static class ForwardedHeadersConfigurator
 {
     /// <summary>
-    /// Applies <paramref name="source"/> to <paramref name="target"/>, logging anything unusable.
+    /// Applies the usable entries of <paramref name="source"/> to <paramref name="target"/>.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -36,12 +37,7 @@ public static class ForwardedHeadersConfigurator
     /// </remarks>
     /// <param name="source">The deployment's configuration.</param>
     /// <param name="target">The framework options to populate.</param>
-    /// <param name="onIgnoredEntry">
-    /// Called once per unusable entry, with a description. A callback rather than an
-    /// <c>ILogger</c> so this stays free of a logging abstraction and a test can simply collect
-    /// what it was told.
-    /// </param>
-    public static void Apply(XForwardedOptions source, ForwardedHeadersOptions target, Action<string>? onIgnoredEntry = null)
+    public static void Apply(XForwardedOptions source, ForwardedHeadersOptions target)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(target);
@@ -68,28 +64,14 @@ public static class ForwardedHeadersConfigurator
         target.KnownProxies.Clear();
         target.KnownIPNetworks.Clear();
 
-        foreach (string proxy in source.KnownProxies)
+        foreach (IPAddress proxy in source.TrustedProxies)
         {
-            if (IPAddress.TryParse(proxy, out IPAddress? address))
-            {
-                target.KnownProxies.Add(address);
-            }
-            else
-            {
-                onIgnoredEntry?.Invoke($"XForwarded:KnownProxies entry '{proxy}' is not an IP address and was ignored.");
-            }
+            target.KnownProxies.Add(proxy);
         }
 
-        foreach (string network in source.KnownNetworks)
+        foreach (System.Net.IPNetwork network in source.TrustedNetworks)
         {
-            if (System.Net.IPNetwork.TryParse(network, out System.Net.IPNetwork parsed))
-            {
-                target.KnownIPNetworks.Add(parsed);
-            }
-            else
-            {
-                onIgnoredEntry?.Invoke($"XForwarded:KnownNetworks entry '{network}' is not CIDR notation and was ignored.");
-            }
+            target.KnownIPNetworks.Add(network);
         }
     }
 }

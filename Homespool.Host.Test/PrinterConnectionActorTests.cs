@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Text.Json;
@@ -50,6 +51,30 @@ public class PrinterConnectionActorTests
     private static IPrinterConnection OpenConnection(List<byte[]> sentFrames)
     {
         IPrinterConnection connection = OpenConnection();
+
+        OnSend(connection, call => sentFrames.Add(FrameOf(call)));
+
+        return connection;
+    }
+
+    /// <summary>
+    /// As <see cref="OpenConnection(List{byte[]})"/>, with each write ending when the matching one of
+    /// <paramref name="writes"/> does.
+    /// </summary>
+    /// <remarks>
+    /// The response clock starts when the write ends, and the loop drains its mailbox before it looks at
+    /// the clock. So an answer posted while the write is held is always in time, however long the
+    /// machine stalls: a test that needs an answer to beat the response timeout holds the write.
+    /// </remarks>
+    [SuppressMessage("Reliability", "CA2012:Use ValueTasks correctly",
+                     Justification = "NSubstitute call specification, not an invocation; each is backed by a Task.")]
+    private static IPrinterConnection HeldConnection(List<byte[]> sentFrames, params Task<CommandHandover>[] writes)
+    {
+        IPrinterConnection connection = OpenConnection();
+        Queue<Task<CommandHandover>> remaining = new(writes);
+
+        connection.SendCommandAsync(default, default!, default)
+                  .ReturnsForAnyArgs(_ => new ValueTask<CommandHandover>(remaining.Dequeue()));
 
         OnSend(connection, call => sentFrames.Add(FrameOf(call)));
 
@@ -810,15 +835,10 @@ public class PrinterConnectionActorTests
     /// normally.
     /// </summary>
     /// <remarks>
-    /// Split out of <see cref="SendCommandAsyncReturnsTimedOutWhenNoEventArrivesInTime"/> on
-    /// 2026-07-29 because the two halves want opposite deadlines and an actor has only one. At the
-    /// 50 ms that makes the timeout itself quick, this round trip - write the frame, poll for it,
-    /// post the answer, let the loop reach it - had that <i>whole</i> budget to fit into, and on a loaded
-    /// machine it does not: the retry came back ResponseTimedOut in 2 of 5 runs under CPU
-    /// saturation, reported as a wedged actor when nothing was wrong. Measured under the same load
-    /// that reproduces that, the round trip takes 10-26 ms, so half a second is roughly twenty times
-    /// the worst of it - and the cost is paid by the deliberate timeout above rather than by the
-    /// half being asserted, which is the right way round.
+    /// Apart from <see cref="SendCommandAsyncReturnsTimedOutWhenNoEventArrivesInTime"/> because the two
+    /// halves want opposite things of one deadline: the first command has to run out of it, and the retry's
+    /// answer has to beat it. The retry's write is held until its answer is in the mailbox, so the deadline
+    /// can be as short as the first half likes.
     /// </remarks>
     [Fact]
     public async Task ASendAfterATimedOutCommandStillCompletes()
@@ -826,7 +846,9 @@ public class PrinterConnectionActorTests
         // Arrange - the timeout here is the premise, not the assertion; it is asserted so that a
         // regression turning it into something else fails as itself rather than as the retry.
         List<byte[]> sentFrames = [];
-        PrinterConnectionActor actor = NewActor(OpenConnection(sentFrames), responseTimeout: TimeSpan.FromMilliseconds(500));
+        TaskCompletionSource<CommandHandover> write = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        PrinterConnectionActor actor = NewActor(HeldConnection(sentFrames, Task.FromResult(CommandHandover.Written), write.Task),
+                                                responseTimeout: TimeSpan.FromMilliseconds(50));
 
         CommandSendResult timedOut = await Eventually(actor.SendCommandAsync(new PrusaConnect.Commands.PausePrint(), CancellationToken.None));
         timedOut.Outcome.Should().Be(CommandSendOutcome.ResponseTimedOut);
@@ -835,6 +857,7 @@ public class PrinterConnectionActorTests
         Task<CommandSendResult> retry = actor.SendCommandAsync(new PrusaConnect.Commands.ResumePrint(), CancellationToken.None);
         await WaitUntilAsync(() => sentFrames.Count == 2);
         await actor.PostAsync(EventAnswering(CommandIdOf(sentFrames[1])), CancellationToken.None);
+        write.SetResult(CommandHandover.Written);
 
         // Assert
         (await Eventually(retry)).Outcome.Should().Be(CommandSendOutcome.Completed);
@@ -935,15 +958,19 @@ public class PrinterConnectionActorTests
         // Arrange
         List<byte[]> sentFrames = [];
         RecordingTelemetrySink sink = new();
+        TaskCompletionSource<CommandHandover> write = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TimeSpan responseTimeout = TimeSpan.FromMilliseconds(200);
-        PrinterConnectionActor actor = NewActor(OpenConnection(sentFrames), sink, responseTimeout: responseTimeout);
+        PrinterConnectionActor actor = NewActor(HeldConnection(sentFrames, write.Task), sink, responseTimeout: responseTimeout);
 
         Task<CommandSendResult> sendTask = actor.SendCommandAsync(new PrusaConnect.Commands.PausePrint(), CancellationToken.None);
         await WaitUntilAsync(() => sentFrames.Count == 1);
         uint commandId = CommandIdOf(sentFrames[0]);
 
+        // Both are in the mailbox before the write ends and the clock starts: a clock that ran out first would
+        // end the command as one the printer never accepted, or never reported running.
         await actor.PostAsync(EventAnswering(commandId, PrinterEventType.Accepted), CancellationToken.None);
         await actor.PostAsync(TelemetryNaming(commandId), CancellationToken.None);
+        write.SetResult(CommandHandover.Written);
         await WaitUntilAsync(() => sink.TelemetryCalls.Count == 1);
 
         // Act - a fixed wait, because what is asserted is that nothing happens in it
@@ -1117,22 +1144,23 @@ public class PrinterConnectionActorTests
     /// it - rather than waited on for ever.
     /// </summary>
     /// <remarks>
-    /// The timeout has to outlast the test posting the <c>ACCEPTED</c>, since its clock starts at the
-    /// send: at 300 ms it ran out first on a machine at a load average of forty, and the command was
-    /// answered as timed out instead.
+    /// The write is held until the <c>ACCEPTED</c> is in the mailbox, since the clock starts as the write
+    /// ends: run out before the acceptance, it would answer the command as timed out instead.
     /// </remarks>
     [Fact]
     public async Task AnAcceptedCommandNeverReportedRunningIsAnsweredAsAcceptedAtTheResponseTimeout()
     {
         // Arrange
         List<byte[]> sentFrames = [];
-        PrinterConnectionActor actor = NewActor(OpenConnection(sentFrames), responseTimeout: TimeSpan.FromSeconds(3));
+        TaskCompletionSource<CommandHandover> write = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        PrinterConnectionActor actor = NewActor(HeldConnection(sentFrames, write.Task), responseTimeout: TimeSpan.FromMilliseconds(50));
 
         Task<CommandSendResult> sendTask = actor.SendCommandAsync(new PrusaConnect.Commands.PausePrint(), CancellationToken.None);
         await WaitUntilAsync(() => sentFrames.Count == 1);
 
         // Act
         await actor.PostAsync(EventAnswering(CommandIdOf(sentFrames[0]), PrinterEventType.Accepted), CancellationToken.None);
+        write.SetResult(CommandHandover.Written);
         CommandSendResult result = await Eventually(sendTask);
 
         // Assert
@@ -1683,25 +1711,24 @@ public class PrinterConnectionActorTests
     [Fact]
     public async Task AnAckAlreadyInTheMailboxBeatsTheDeadline()
     {
-        // Arrange - the timeout has to outlast the setup below and still expire while the loop is
-        // held, so it is generous on both sides: everything before the hold takes milliseconds, and
-        // the hold is 1.5x the timeout. A tighter margin failed under parallel load, when the
-        // deadline could expire before the loop was even parked.
+        // Arrange - the write is held until the message that parks the loop and the answer behind it are
+        // both in the mailbox, so the deadline cannot pass before the loop is parked.
         List<byte[]> sentFrames = [];
         using GatedTelemetrySink sink = new();
-        PrinterConnectionActor actor = NewActor(OpenConnection(sentFrames), sink, responseTimeout: TimeSpan.FromSeconds(1));
+        TaskCompletionSource<CommandHandover> write = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        PrinterConnectionActor actor = NewActor(HeldConnection(sentFrames, write.Task), sink, responseTimeout: TimeSpan.FromMilliseconds(200));
 
         Task<CommandSendResult> send = actor.SendCommandAsync(new PrusaConnect.Commands.PausePrint(), CancellationToken.None);
         await WaitUntilAsync(() => sentFrames.Count == 1);
 
         // Park the loop, then let the printer's answer arrive behind the held message.
-        await actor.PostAsync(new InboundTelemetryMessage(DateTimeOffset.UtcNow, new TelemetryDTO { Status = "PRINTING" }),
-                              CancellationToken.None);
-        await WaitUntilAsync(() => sink.IsHeld);
+        await HoldAtNextAsync(actor);
         await actor.PostAsync(EventAnswering(CommandIdOf(sentFrames[0])), CancellationToken.None);
+        write.SetResult(CommandHandover.Written);
+        await WaitUntilAsync(() => sink.IsHeld);
 
         // Act - the deadline passes while the ack sits in the mailbox, unread.
-        await Task.Delay(TimeSpan.FromMilliseconds(1500), TestContext.Current.CancellationToken);
+        await Task.Delay(TimeSpan.FromMilliseconds(300), TestContext.Current.CancellationToken);
         sink.Release();
 
         // Assert
@@ -1823,17 +1850,19 @@ public class PrinterConnectionActorTests
     /// </summary>
     /// <remarks>
     /// The deadline here is 50 ms and the command sits parked for 200 ms; were the clock started at
-    /// the send, it would have timed out four times over before the collect. That it is then answered
-    /// <c>Completed</c> is the whole assertion. The failure this pins is the one a slow poller would
-    /// have suffered: a healthy printer on a 4 s poll reported as unresponsive by a timeout that began
-    /// before it had seen anything.
+    /// the send, it would have timed out four times over before the collect. The failure this pins is
+    /// the one a slow poller would have suffered: a healthy printer on a 4 s poll reported as
+    /// unresponsive by a timeout that began before it had seen anything. That the collect starts a full
+    /// clock, not one part spent while parked, is
+    /// <see cref="AParkedCommandTimesOutOnceCollectedAndNotAnswered"/>.
     /// </remarks>
     [Fact]
     public async Task AParkedCommandsResponseClockStartsWhenItIsCollectedNotWhenItIsSent()
     {
         // Arrange
         HttpPrinterConnection connection = new(TimeProvider.System);
-        PrinterConnectionActor actor = NewActor(connection, responseTimeout: TimeSpan.FromMilliseconds(50));
+        using GatedTelemetrySink sink = new();
+        PrinterConnectionActor actor = NewActor(connection, sink, responseTimeout: TimeSpan.FromMilliseconds(50));
 
         // Act
         Task<CommandSendResult> send = actor.SendCommandAsync(new PrusaConnect.Commands.PausePrint(), CancellationToken.None);
@@ -1842,13 +1871,10 @@ public class PrinterConnectionActorTests
         await Task.Delay(200, TestContext.Current.CancellationToken);
         send.IsCompleted.Should().BeFalse("nothing has been delivered, so nothing can be late");
 
-        // The printer polls: the loop hands over the command and starts its clock.
-        PendingCommand collected = (await Eventually(HttpCommandCollection.CollectAsync(actor, CancellationToken.None)))!;
+        // The printer polls, and answers what it was given.
+        PendingCommand collected = await CollectAndAnswerAsync(actor, sink);
 
         collected.Command.Should().BeOfType<PrusaConnect.Commands.PausePrint>();
-
-        // The printer answers well inside 50 ms of collecting.
-        await actor.PostAsync(EventAnswering(collected.CommandId), CancellationToken.None);
 
         // Assert
         CommandSendResult result = await Eventually(send);
@@ -1867,18 +1893,27 @@ public class PrinterConnectionActorTests
     {
         // Arrange
         HttpPrinterConnection connection = new(TimeProvider.System);
-        PrinterConnectionActor actor = NewActor(connection, responseTimeout: TimeSpan.FromMilliseconds(50));
+        TimeSpan responseTimeout = TimeSpan.FromMilliseconds(200);
+        PrinterConnectionActor actor = NewActor(connection, responseTimeout: responseTimeout);
 
         Task<CommandSendResult> send = actor.SendCommandAsync(new PrusaConnect.Commands.PausePrint(), CancellationToken.None);
 
+        // Parked for longer than the timeout, so a clock running since the send would already be out.
+        await Task.Delay(responseTimeout * 1.5, TestContext.Current.CancellationToken);
+
         // Act
+        long collectedAt = Stopwatch.GetTimestamp();
         TaskCompletionSource<PendingCommand?> take = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await actor.PostAsync(new TakePendingCommandMessage(take), CancellationToken.None);
         (await Eventually(take.Task)).Should().NotBeNull();
 
         // Assert
         CommandSendResult result = await Eventually(send);
+        TimeSpan waited = Stopwatch.GetElapsedTime(collectedAt);
         result.Outcome.Should().Be(CommandSendOutcome.ResponseTimedOut);
+
+        // Half, not all of it: a timer may fire a little early. A stall only makes this longer.
+        waited.Should().BeGreaterThan(responseTimeout / 2, "the clock starts when the printer collects the command");
 
         actor.Complete();
         await Eventually(actor.Completion);
@@ -2102,10 +2137,8 @@ public class PrinterConnectionActorTests
         await Task.Delay(600, TestContext.Current.CancellationToken);
         send.IsCompleted.Should().BeFalse("the command was given back undelivered, so no response clock is running");
 
-        PendingCommand collected = (await Eventually(HttpCommandCollection.CollectAsync(actor, CancellationToken.None)))!;
+        PendingCommand collected = await CollectAndAnswerAsync(actor, sink);
         collected.Command.Should().BeOfType<PrusaConnect.Commands.PausePrint>();
-
-        await actor.PostAsync(EventAnswering(collected.CommandId), CancellationToken.None);
 
         // Assert
         (await Eventually(send)).Outcome.Should().Be(CommandSendOutcome.Completed);
@@ -2162,7 +2195,8 @@ public class PrinterConnectionActorTests
     {
         // Arrange
         HttpPrinterConnection connection = new(TimeProvider.System);
-        PrinterConnectionActor actor = NewActor(connection, responseTimeout: TimeSpan.FromMilliseconds(300));
+        using GatedTelemetrySink sink = new();
+        PrinterConnectionActor actor = NewActor(connection, sink, responseTimeout: TimeSpan.FromMilliseconds(50));
 
         Task<CommandSendResult> send = actor.SendCommandAsync(new PrusaConnect.Commands.PausePrint(), CancellationToken.None);
 
@@ -2170,16 +2204,31 @@ public class PrinterConnectionActorTests
         (await Eventually(send)).Outcome.Should().Be(CommandSendOutcome.ResponseTimedOut);
 
         Task<CommandSendResult> next = actor.SendCommandAsync(new PrusaConnect.Commands.ResumePrint(), CancellationToken.None);
-        PendingCommand collected = (await Eventually(HttpCommandCollection.CollectAsync(actor, CancellationToken.None)))!;
+
+        // Everything from the take to the answer is queued behind a held loop, so the response clock the take
+        // starts is not looked at in between.
+        uint nextId = unchecked(stale.CommandId + 1);
+        TaskCompletionSource<PendingCommand?> take = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> delivery = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<PendingCommand?> laterTake = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await HoldAtNextAsync(actor);
+        await WaitUntilAsync(() => sink.IsHeld);
+        await actor.PostAsync(new TakePendingCommandMessage(take), CancellationToken.None);
+        await actor.PostAsync(new CommandDeliveredMessage(new PendingCommand(nextId, new PrusaConnect.Commands.ResumePrint()), delivery),
+                              CancellationToken.None);
 
         // Act
         await actor.PostAsync(new ReturnCollectedCommandMessage(stale), CancellationToken.None);
 
-        // Assert
-        (await Eventually(HttpCommandCollection.CollectAsync(actor, CancellationToken.None)))
-            .Should().BeNull("the stale command's caller has its answer, and the next one is already delivered");
+        await actor.PostAsync(new TakePendingCommandMessage(laterTake), CancellationToken.None);
+        await actor.PostAsync(EventAnswering(nextId), CancellationToken.None);
+        sink.Release();
 
-        await actor.PostAsync(EventAnswering(collected.CommandId), CancellationToken.None);
+        // Assert
+        (await Eventually(take.Task))!.CommandId.Should().Be(nextId);
+        (await Eventually(laterTake.Task)).Should().BeNull("the stale command's caller has its answer, and the next one is already delivered");
+
         (await Eventually(next)).Outcome.Should().Be(CommandSendOutcome.Completed);
 
         actor.Complete();
@@ -2879,8 +2928,7 @@ public class PrinterConnectionActorTests
     /// </summary>
     private static async Task AbortAPollAfterItsTakeAsync(PrinterConnectionActor actor, GatedTelemetrySink sink, TimeSpan heldFor)
     {
-        await actor.PostAsync(new InboundTelemetryMessage(DateTimeOffset.UtcNow, new TelemetryDTO { Status = "PRINTING" }),
-                              CancellationToken.None);
+        await HoldAtNextAsync(actor);
         await WaitUntilAsync(() => sink.IsHeld);
 
         using CancellationTokenSource requestAborted = new();
@@ -2889,9 +2937,49 @@ public class PrinterConnectionActorTests
 
         await requestAborted.CancelAsync();
         await Task.Delay(heldFor, TestContext.Current.CancellationToken);
-        sink.Release();
+
+        // Held again straight after the take, so the return is in the mailbox before the loop next looks at
+        // the response clock the take started.
+        await HoldAtNextAsync(actor);
+        sink.Step();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Eventually(poll));
+        await WaitUntilAsync(() => sink.IsHeld);
+        sink.Release();
+    }
+
+    /// <summary>Queues the message a <see cref="GatedTelemetrySink"/> holds the loop on.</summary>
+    private static ValueTask HoldAtNextAsync(PrinterConnectionActor actor)
+    {
+        return actor.PostAsync(new InboundTelemetryMessage(DateTimeOffset.UtcNow, new TelemetryDTO { Status = "PRINTING" }),
+                               CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Has a poll take the parked command and the printer answer it, both before the loop next looks at the
+    /// response clock the take starts, so no stall can put the answer past the timeout.
+    /// </summary>
+    private static async Task<PendingCommand> CollectAndAnswerAsync(PrinterConnectionActor actor, GatedTelemetrySink sink)
+    {
+        TaskCompletionSource<PendingCommand?> take = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> delivery = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        sink.Hold();
+        await HoldAtNextAsync(actor);
+        await WaitUntilAsync(() => sink.IsHeld);
+
+        await actor.PostAsync(new TakePendingCommandMessage(take), CancellationToken.None);
+        await HoldAtNextAsync(actor);
+        sink.Step();
+
+        PendingCommand taken = (await Eventually(take.Task))!;
+        await actor.PostAsync(new CommandDeliveredMessage(taken, delivery), CancellationToken.None);
+        await actor.PostAsync(EventAnswering(taken.CommandId), CancellationToken.None);
+        sink.Release();
+
+        (await Eventually(delivery.Task)).Should().BeTrue("the poll carries the command");
+
+        return taken;
     }
 
     /// <summary>
@@ -2901,8 +2989,9 @@ public class PrinterConnectionActorTests
     /// </summary>
     private sealed class GatedTelemetrySink : ITelemetrySink, IDisposable
     {
-        private readonly ManualResetEventSlim _gate = new(false);
+        private readonly SemaphoreSlim _gate = new(0);
         private readonly Lock _sync = new();
+        private bool _open;
         private int _telemetryCount;
 
         /// <summary>True while the loop is parked inside this sink.</summary>
@@ -2927,28 +3016,67 @@ public class PrinterConnectionActorTests
             }
         }
 
+        /// <summary>Lets the held message go, and holds the loop again at the next telemetry.</summary>
+        /// <remarks>
+        /// <see cref="IsHeld"/> is cleared here rather than by the loop as it wakes, so once this returns,
+        /// true means the next telemetry is held.
+        /// </remarks>
+        public void Step()
+        {
+            lock (_sync)
+            {
+                LetGo();
+            }
+        }
+
+        /// <summary>Holds the loop at the next telemetry again, after a <see cref="Release"/>.</summary>
+        public void Hold()
+        {
+            lock (_sync)
+            {
+                _open = false;
+            }
+        }
+
+        /// <summary>Lets the held message go, and every telemetry after it until <see cref="Hold"/>.</summary>
         public void Release()
         {
-            _gate.Set();
+            lock (_sync)
+            {
+                _open = true;
+                LetGo();
+            }
         }
 
         public void Enqueue(int printerId, DateTimeOffset receivedAt, TelemetryUpdate telemetry)
         {
+            bool held;
+
             lock (_sync)
             {
                 _telemetryCount++;
+                held = !_open;
+                IsHeld = held;
             }
 
-            if (!_gate.IsSet)
+            if (held)
             {
-                IsHeld = true;
                 _gate.Wait();
-                IsHeld = false;
             }
         }
 
         public void Enqueue(int printerId, DateTimeOffset receivedAt, PrinterEventRecord eventRecord)
         {
+        }
+
+        /// <summary>One permit for the one held message, and none when nothing is held to use it.</summary>
+        private void LetGo()
+        {
+            if (IsHeld)
+            {
+                IsHeld = false;
+                _gate.Release();
+            }
         }
 
         // Disposed by the test once the actor's loop has finished with it, unlike the production

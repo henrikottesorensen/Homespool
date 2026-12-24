@@ -59,6 +59,12 @@ public sealed record CommandOutcome(Model.PrinterEventType EventType, string? Re
     /// the printer accepted is recognised when it ends. Null only for an outcome built by hand.
     /// </remarks>
     public uint? CommandId { get; init; }
+
+    /// <summary>
+    /// The transfer the printer named in its answer - the one it was running at the time, whatever file
+    /// that is for - or null when it was running none.
+    /// </summary>
+    public uint? TransferId { get; init; }
 }
 
 /// <summary>
@@ -81,4 +87,7 @@ public sealed record CommandOutcome<TAnswer>(Model.PrinterEventType EventType, s
 {
     /// <summary>As <see cref="CommandOutcome.MachineReason"/>.</summary>
     public string? MachineReason { get; init; }
+
+    /// <summary>As <see cref="CommandOutcome.TransferId"/>.</summary>
+    public uint? TransferId { get; init; }
 }

@@ -243,7 +243,8 @@ public class PrinterConnectionActorTests
                                                       string? reason = null,
                                                       string? dataJson = null,
                                                       string? machineReason = null,
-                                                      string state = "IDLE")
+                                                      string state = "IDLE",
+                                                      uint? transferId = null)
     {
         return new(DateTimeOffset.UtcNow, new EventDTO
         {
@@ -252,6 +253,7 @@ public class PrinterConnectionActorTests
             CommandId = commandId,
             Reason = reason,
             MachineReason = machineReason,
+            TransferId = transferId,
 
             // Deserialised rather than JsonDocument.Parse'd: that is what the real path produces, and
             // it hands back an element backed by its own document rather than one holding a pooled
@@ -536,6 +538,33 @@ public class PrinterConnectionActorTests
 
         // Assert
         result.Response!.PrinterStatus.Should().Be(PrinterStatus.Printing);
+
+        actor.Complete();
+        await Eventually(actor.Completion);
+    }
+
+    /// <summary>
+    /// The transfer the printer named in its answer comes back with it: what tells a <c>FILE_INFO</c>
+    /// for a file still arriving from one for a whole file.
+    /// </summary>
+    [Fact]
+    public async Task TheTransferTheAnswerNamesComesBackWithIt()
+    {
+        // Arrange
+        List<byte[]> sentFrames = [];
+        PrinterConnectionActor actor = NewActor(OpenConnection(sentFrames));
+
+        Task<CommandSendResult> sendTask = actor.SendCommandAsync(new PrusaConnect.Commands.SendPlateInfo { Path = "/usb/PLATE.BGC" },
+                                                                  CancellationToken.None);
+        await WaitUntilAsync(() => sentFrames.Count == 1);
+
+        // Act
+        await actor.PostAsync(EventAnswering(CommandIdOf(sentFrames[0]), PrinterEventType.FileInfo, transferId: 687321792),
+                              CancellationToken.None);
+        CommandSendResult result = await Eventually(sendTask);
+
+        // Assert
+        result.Response!.TransferId.Should().Be(687321792);
 
         actor.Complete();
         await Eventually(actor.Completion);

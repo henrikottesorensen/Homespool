@@ -43,8 +43,8 @@ public class PlateInfoEventDataDTO
     /// until the whole file is there.
     /// </summary>
     /// <remarks>
-    /// <b>Not enough by itself.</b> It stays true after the transfer has ended, for as long as the file
-    /// is printing. Only together with a transfer running does it say the headers are still to come.
+    /// <b>Not enough by itself.</b> It can stay true after the transfer has ended, into the print. Only
+    /// together with a transfer running does it say the headers may still be to come.
     /// </remarks>
     [JsonPropertyName("read_only")]
     public bool? ReadOnly { get; set; }

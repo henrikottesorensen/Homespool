@@ -49,9 +49,9 @@ public sealed class PrinterPlateReaderTests : IDisposable
     // Questions the answering printer has been asked.
     private int _asked;
 
-    // What the answering printer says of the file, and the transfer it names doing so.
-    private volatile string _fileInfo = JsonSerializer.Serialize(new { objects_info = ObjectsInfo });
-    private uint? _transferId;
+    // What the answering printer says of the file. One reference, swapped whole, because the fetch reads
+    // it on another thread.
+    private volatile FileAnswer _file = new(JsonSerializer.Serialize(new { objects_info = ObjectsInfo }), TransferId: null);
 
     public void Dispose()
     {
@@ -251,7 +251,8 @@ public sealed class PrinterPlateReaderTests : IDisposable
     /// only - asking again would repeat a large answer for the length of the print.
     /// </summary>
     /// <remarks>
-    /// The second case is a transfer of some other file: this one is not read only, so it is whole.
+    /// The second case is a file that was on the drive already, printed while another is transferred: it
+    /// is not read only, so the transfer is not its own.
     /// </remarks>
     [Theory]
     [InlineData(true, null)]
@@ -357,8 +358,7 @@ public sealed class PrinterPlateReaderTests : IDisposable
             file["objects_info"] = objectsInfo;
         }
 
-        _transferId = transferId;
-        _fileInfo = JsonSerializer.Serialize(file);
+        _file = new FileAnswer(JsonSerializer.Serialize(file), transferId);
     }
 
     /// <summary>
@@ -373,10 +373,12 @@ public sealed class PrinterPlateReaderTests : IDisposable
              {
                  Interlocked.Increment(ref _asked);
 
+                 FileAnswer file = _file;
+
                  return Task.FromResult(call.Arg<ISendableCommand>() switch
                  {
-                     SendJobInfo => Answered(PrinterEventType.JobInfo, """{"state":"PRINTING","path":"/usb/PLATE.GCO"}"""),
-                     SendPlateInfo => Answered(PrinterEventType.FileInfo, _fileInfo, _transferId),
+                     SendJobInfo => Answered(PrinterEventType.JobInfo, """{"state":"PRINTING","path":"/usb/PLATE.BGC"}"""),
+                     SendPlateInfo => Answered(PrinterEventType.FileInfo, file.Json, file.TransferId),
                      _ => throw new InvalidOperationException("the plate asks nothing else"),
                  });
              });
@@ -455,4 +457,7 @@ public sealed class PrinterPlateReaderTests : IDisposable
 
         return services.BuildServiceProvider();
     }
+
+    /// <summary>The answering printer's <c>FILE_INFO</c> data, and the transfer it names beside it.</summary>
+    private sealed record FileAnswer(string Json, uint? TransferId);
 }

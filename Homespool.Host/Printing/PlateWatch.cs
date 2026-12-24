@@ -12,7 +12,8 @@ namespace Homespool.Host.Printing;
 /// <para>
 /// <b>A state, not a change.</b> It requests on every report while the print has a plate, and
 /// <see cref="PrinterPlateReader.Request"/> ignores all but the first per job, or the first after a
-/// failed fetch has waited out its retry. So a restart needs nothing special: the printer does not
+/// fetch that found no answer - it failed, or the file was still arriving - has waited out its retry.
+/// So a restart needs nothing special: the printer does not
 /// repeat its objects on reconnect, but the stored count and the next telemetry report are enough.
 /// </para>
 /// <para>

@@ -219,9 +219,11 @@ public sealed class PrinterPlateReader
                 throw new PrinterRefusedException(file.EventType, file.Reason);
             }
 
-            // No headers because the file is still arriving, rather than because it has none. Both
-            // halves are needed: a whole file stays read only while it prints, and a transfer may be
-            // some other file's.
+            // No headers because the file is still arriving, rather than because it has none. A file
+            // that arrived for this print can stay read only after it is whole, and only the transfer
+            // ending says so; one that was on the drive already is not read only, whatever else is
+            // being transferred. Left over is a file of the first kind with no layout, during another
+            // file's transfer: asked about again until that transfer ends.
             if (file is { Answer: { ObjectsInfo: null, ReadOnly: true }, TransferId: not null })
             {
                 return new PlateReading(null, Settled: false);

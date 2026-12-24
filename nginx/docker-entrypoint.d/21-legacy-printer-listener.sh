@@ -1,20 +1,5 @@
 #!/bin/sh
-#
-# Installs the legacy plaintext printer server block, but only when this deployment has asked for one.
-#
-# LEGACY_PRINTER_PORT is the whole decision, and it is the same variable compose.yaml uses to open the
-# application's own listener - so the listener and the block in front of it cannot disagree. That matters
-# more here than anywhere else in this stack: a block without a listener behind it answers 502 on
-# every printer message, and a listener without a block is a plaintext printer listener that the proxy
-# never sees and nobody reading nginx's configuration would know exists.
-#
-# UNSET IS THE NORMAL CASE and is silent apart from one line. The published port then refuses
-# connections, which is the correct answer for a deployment that owns no such printer.
-#
-# 21-, so it runs immediately after 20-printer-listener.sh: the two are read together when somebody is
-# working out which printer listeners a deployment has open, and the numbering keeps them adjacent in the
-# log. It needs no certificate and therefore none of that script's waiting - there is nothing to wait
-# for, which is precisely what makes this listener available to a printer that cannot use the other one.
+# Installs the optional plaintext printer listener (port 15800) when LEGACY_PRINTER_PORT is set.
 set -eu
 
 SOURCE=/etc/nginx/homespool-legacy-printer.conf

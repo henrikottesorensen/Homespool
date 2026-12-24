@@ -1,4 +1,5 @@
 using System.Net.Http;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 using AwesomeAssertions;
@@ -67,6 +68,30 @@ public sealed class FooterBuildStampTests : IAsyncLifetime
 
             signedInBody.Should().Contain(stamp);
             anonymousBody.Should().NotContain(stamp);
+        }
+    }
+
+    /// <summary>
+    /// The mark beside the stamp leads to the accounts screen.
+    /// </summary>
+    /// <remarks>
+    /// A page name that matches no page is not an error: the tag helper renders an empty href, which
+    /// looks like a link and reloads the page it is on. Only the rendered address can tell the two apart.
+    /// </remarks>
+    [Fact]
+    public async Task TheAdminMarkLeadsToTheAccountsScreen()
+    {
+        (HSUser _, HttpClient signedIn) = await EnrolmentFlowHelper.CreateAuthenticatedUserAsync(
+            _factory, "footer-mark@example.com");
+
+        using (signedIn)
+        {
+            string body = await signedIn.GetStringAsync("/", TestContext.Current.CancellationToken);
+
+            Match mark = Regex.Match(body, "<a [^>]*footer-admin-mark[^>]*>");
+
+            mark.Success.Should().BeTrue("a signed-in page carries the mark");
+            mark.Value.Should().Contain("href=\"/Admin/Users\"");
         }
     }
 

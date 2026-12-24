@@ -43,13 +43,21 @@ namespace Homespool.Host.Printing;
 /// reports request it meanwhile.
 /// </para>
 /// <para>
+/// <b>A file still arriving is asked about again too.</b> A print can start before its file has all
+/// arrived, and until it has, firmware leaves the slicer's headers out of its answer. That answer is
+/// small, and says nothing about what the file holds, so it is not kept as one.
+/// </para>
+/// <para>
 /// <b>Bounded by itself</b>, since nothing waits on it: by the command response timeout on each of
 /// its two questions.
 /// </para>
 /// </remarks>
 public sealed class PrinterPlateReader
 {
-    /// <summary>How long a failed fetch is remembered before a request may start another.</summary>
+    /// <summary>
+    /// How long a fetch that found no answer - it failed, or the file was still arriving - is remembered
+    /// before a request may start another.
+    /// </summary>
     public static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(30);
 
     private readonly IServiceScopeFactory _scopeFactory;
@@ -109,11 +117,11 @@ public sealed class PrinterPlateReader
     {
         lock (_gate)
         {
-            // A fetch that gave up on its bound ends cancelled rather than faulted, and is retried the
-            // same way.
+            // Ended without an answer, however it ended: faulted, cancelled by its own bound, or
+            // completed on a file that was still arriving.
             if (_fetches.TryGetValue(printerId, out Fetch? existing) &&
                 existing.JobId == jobId &&
-                (!(existing.Task.IsFaulted || existing.Task.IsCanceled) || _timeProvider.GetUtcNow() - existing.StartedAt < RetryAfter))
+                (existing.Read || !existing.Task.IsCompleted || _timeProvider.GetUtcNow() - existing.StartedAt < RetryAfter))
             {
                 return;
             }
@@ -149,8 +157,8 @@ public sealed class PrinterPlateReader
             }
         }
 
-        // Not asked yet, still being asked, or failed and to be asked again: the next report after
-        // RetryAfter requests it.
+        // Not asked yet, still being asked, or to be asked again because it failed or the file was
+        // still arriving: the next report after RetryAfter requests it.
         return new PlateReading(null, Settled: false);
     }
 
@@ -161,17 +169,20 @@ public sealed class PrinterPlateReader
         // wait or the first wire question - Task.Delay of zero would complete synchronously.
         await Task.Yield();
 
-        PlateLayout? layout = await AskAsync(printerId, fetch.JobId);
+        PlateReading reading = await AskAsync(printerId, fetch.JobId);
 
         lock (_gate)
         {
-            fetch.Layout = layout;
-            fetch.Read = true;
+            fetch.Layout = reading.Layout;
+            fetch.Read = reading.Settled;
         }
     }
 
-    /// <summary>The two questions, after the delay; throws on every way of not getting an answer.</summary>
-    private async Task<PlateLayout?> AskAsync(int printerId, int jobId)
+    /// <summary>
+    /// The two questions, after the delay; throws on every way of not getting an answer, and is not
+    /// settled when the answer came before the file had all arrived.
+    /// </summary>
+    private async Task<PlateReading> AskAsync(int printerId, int jobId)
     {
         try
         {
@@ -197,7 +208,7 @@ public sealed class PrinterPlateReader
             {
                 // Settled rather than retried: a job the printer will not name a file for will not
                 // start naming one.
-                return null;
+                return new PlateReading(null, Settled: true);
             }
 
             CommandOutcome<PlateInfoEventDataDTO>? file =
@@ -208,7 +219,15 @@ public sealed class PrinterPlateReader
                 throw new PrinterRefusedException(file.EventType, file.Reason);
             }
 
-            return PlateLayout.Parse(file?.Answer?.ObjectsInfo, file?.Answer?.BedShape);
+            // No headers because the file is still arriving, rather than because it has none. Both
+            // halves are needed: a whole file stays read only while it prints, and a transfer may be
+            // some other file's.
+            if (file is { Answer: { ObjectsInfo: null, ReadOnly: true }, TransferId: not null })
+            {
+                return new PlateReading(null, Settled: false);
+            }
+
+            return new PlateReading(PlateLayout.Parse(file?.Answer?.ObjectsInfo, file?.Answer?.BedShape), Settled: true);
         }
         catch (Exception e)
         {
@@ -228,7 +247,7 @@ public sealed class PrinterPlateReader
 
         public Task Task { get; set; } = Task.CompletedTask;
 
-        /// <summary>Whether the printer answered, so that <see cref="Layout"/> is what the file says.</summary>
+        /// <summary>Whether the printer answered for the whole file, so that <see cref="Layout"/> is what it says.</summary>
         public bool Read { get; set; }
 
         public PlateLayout? Layout { get; set; }

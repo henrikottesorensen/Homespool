@@ -1607,6 +1607,7 @@ public sealed class PrinterConnectionActor : IPrinterConnectionActor
         {
             MachineReason = eventDto.MachineReason,
             PrinterStatus = PrinterStatusExtensions.TryParseWireState(eventDto.Status),
+            TransferId = eventDto.TransferId,
         };
     }
 }

@@ -228,6 +228,7 @@ public class PrinterCommandService
         return new CommandOutcome<TAnswer>(result.Response!.EventType, result.Response.Reason, answer)
         {
             MachineReason = result.Response.MachineReason,
+            TransferId = result.Response.TransferId,
         };
     }
 

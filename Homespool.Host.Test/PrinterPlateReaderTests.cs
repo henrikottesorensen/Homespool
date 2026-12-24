@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Threading;
@@ -47,6 +48,10 @@ public sealed class PrinterPlateReaderTests : IDisposable
 
     // Questions the answering printer has been asked.
     private int _asked;
+
+    // What the answering printer says of the file, and the transfer it names doing so.
+    private volatile string _fileInfo = JsonSerializer.Serialize(new { objects_info = ObjectsInfo });
+    private uint? _transferId;
 
     public void Dispose()
     {
@@ -199,6 +204,101 @@ public sealed class PrinterPlateReaderTests : IDisposable
         await WaitUntilAsync(() => Volatile.Read(ref asked) == 2);
     }
 
+    /// <summary>
+    /// <b>A print that starts before its file has finished arriving gets its plate once it has.</b> The
+    /// printer leaves the slicer's headers out of its answer until then, and that is not a file without
+    /// a layout.
+    /// </summary>
+    /// <remarks>
+    /// Replays a Core One+ on 9.2.0 printing a 7 MB <c>.bgcode</c>: started 7 s into the transfer, asked
+    /// 9 s before it ended, and shown as undescribed for the rest of the print. The answers are the
+    /// printer's own, down to <c>read_only</c> staying true after the transfer has ended.
+    /// </remarks>
+    [Fact]
+    public async Task AFileStillArrivingIsAskedAboutAgainOnceItHas()
+    {
+        // Arrange
+        AnswerWithFile(objectsInfo: null, transferId: 687321792);
+        ConnectAnswering();
+
+        await using ServiceProvider services = NewServices();
+        PrinterPlateReader reader = NewReader(services, delay: TimeSpan.Zero);
+        PlateWatch watch = new(reader);
+        LiveStateSnapshot printing = new(PrinterStatus.Printing, null, null, 865, CancellableObjectCount: 2);
+
+        watch.Observed(PrinterId, printing, printing, _clock.GetUtcNow());
+        await WaitUntilAsync(() => Volatile.Read(ref _asked) == 2);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        PlateReading whileArriving = reader.Read(PrinterId, jobId: 865);
+
+        // Act
+        AnswerWithFile(ObjectsInfo, transferId: null);
+        watch.Observed(PrinterId, printing, printing, _clock.GetUtcNow());
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        int askedBeforeTheRetry = Volatile.Read(ref _asked);
+
+        _clock.Advance(PrinterPlateReader.RetryAfter);
+        watch.Observed(PrinterId, printing, printing, _clock.GetUtcNow());
+
+        // Assert
+        whileArriving.Settled.Should().BeFalse("the page would say the file does not describe its objects");
+        askedBeforeTheRetry.Should().Be(2, "telemetry reports every second or so, and must not ask that often");
+        (await ReadSettledAsync(reader, jobId: 865)).Layout!.Objects.Should().HaveCount(2);
+    }
+
+    /// <summary>
+    /// A file that has arrived and carries no layout is settled, though the printer still calls it read
+    /// only - asking again would repeat a large answer for the length of the print.
+    /// </summary>
+    /// <remarks>
+    /// The second case is a transfer of some other file: this one is not read only, so it is whole.
+    /// </remarks>
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, 687321792u)]
+    public async Task AWholeFileWithNoLayoutIsNotAskedAboutAgain(bool readOnly, uint? transferId)
+    {
+        // Arrange
+        AnswerWithFile(objectsInfo: null, transferId, readOnly);
+        ConnectAnswering();
+
+        await using ServiceProvider services = NewServices();
+        PrinterPlateReader reader = NewReader(services, delay: TimeSpan.Zero);
+
+        reader.Request(PrinterId, jobId: 7);
+        PlateReading reading = await ReadSettledAsync(reader, jobId: 7);
+
+        // Act
+        _clock.Advance(PrinterPlateReader.RetryAfter);
+        reader.Request(PrinterId, jobId: 7);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+
+        // Assert
+        reading.Layout.Should().BeNull();
+        Volatile.Read(ref _asked).Should().Be(2);
+    }
+
+    /// <summary>
+    /// A layout the printer did send is used even while it names a transfer - the headers are only there
+    /// once the file is whole, so the transfer is another file's.
+    /// </summary>
+    [Fact]
+    public async Task ALayoutSentDuringATransferIsUsed()
+    {
+        // Arrange
+        AnswerWithFile(ObjectsInfo, transferId: 687321792);
+        ConnectAnswering();
+
+        await using ServiceProvider services = NewServices();
+        PrinterPlateReader reader = NewReader(services, delay: TimeSpan.Zero);
+
+        // Act
+        reader.Request(PrinterId, jobId: 7);
+
+        // Assert
+        (await ReadSettledAsync(reader, jobId: 7)).Layout!.Objects.Should().HaveCount(2);
+    }
+
     // ---- PlateWatch ----
     [Theory]
     [InlineData(PrinterStatus.Printing, 4, 7, true)]
@@ -237,6 +337,31 @@ public sealed class PrinterPlateReaderTests : IDisposable
     }
 
     /// <summary>
+    /// Sets the answering printer's <c>FILE_INFO</c>: firmware's own fields, and the slicer's header
+    /// only when <paramref name="objectsInfo"/> is given.
+    /// </summary>
+    private void AnswerWithFile(string? objectsInfo, uint? transferId, bool readOnly = true)
+    {
+        Dictionary<string, object> file = new()
+        {
+            ["size"] = 7067238,
+            ["m_timestamp"] = 1798090266,
+            ["read_only"] = readOnly,
+            ["display_name"] = "plate.bgcode",
+            ["type"] = "PRINT_FILE",
+            ["path"] = "/usb/PLATE.BGC",
+        };
+
+        if (objectsInfo is not null)
+        {
+            file["objects_info"] = objectsInfo;
+        }
+
+        _transferId = transferId;
+        _fileInfo = JsonSerializer.Serialize(file);
+    }
+
+    /// <summary>
     /// Connects a printer that answers the plate's two questions, counting each one asked.
     /// </summary>
     private void ConnectAnswering()
@@ -251,17 +376,17 @@ public sealed class PrinterPlateReaderTests : IDisposable
                  return Task.FromResult(call.Arg<ISendableCommand>() switch
                  {
                      SendJobInfo => Answered(PrinterEventType.JobInfo, """{"state":"PRINTING","path":"/usb/PLATE.GCO"}"""),
-                     SendPlateInfo => Answered(PrinterEventType.FileInfo, JsonSerializer.Serialize(new { objects_info = ObjectsInfo })),
+                     SendPlateInfo => Answered(PrinterEventType.FileInfo, _fileInfo, _transferId),
                      _ => throw new InvalidOperationException("the plate asks nothing else"),
                  });
              });
         _registry.Register(PrinterId, actor, overPlaintext: false);
     }
 
-    private static CommandSendResult Answered(PrinterEventType eventType, string json)
+    private static CommandSendResult Answered(PrinterEventType eventType, string json, uint? transferId = null)
     {
         return new CommandSendResult(CommandSendOutcome.Completed,
-                                     new CommandOutcome(eventType, null),
+                                     new CommandOutcome(eventType, null) { TransferId = transferId },
                                      JsonSerializer.Deserialize<JsonElement>(json));
     }
 

@@ -2187,8 +2187,8 @@ public class PrinterConnectionActorTests
     /// handed something nobody is waiting for.
     /// </summary>
     /// <remarks>
-    /// The stale return arrives while the next command has been collected, which is the one state in
-    /// which only the command id tells the two apart.
+    /// The stale return arrives when a poll has taken the next command and not yet delivered it, which is
+    /// the one state in which only the command id tells the two apart.
     /// </remarks>
     [Fact]
     public async Task AReturnAfterTheResponseTimeoutParksNothing()
@@ -2205,9 +2205,8 @@ public class PrinterConnectionActorTests
 
         Task<CommandSendResult> next = actor.SendCommandAsync(new PrusaConnect.Commands.ResumePrint(), CancellationToken.None);
 
-        // Everything from the take to the answer is queued behind a held loop, so the response clock the take
-        // starts is not looked at in between.
-        uint nextId = unchecked(stale.CommandId + 1);
+        // The loop is held either side of the take, so everything up to the answer is in the mailbox before it
+        // next looks at the response clock the take starts.
         TaskCompletionSource<PendingCommand?> take = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<bool> delivery = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<PendingCommand?> laterTake = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -2215,18 +2214,20 @@ public class PrinterConnectionActorTests
         await HoldAtNextAsync(actor);
         await WaitUntilAsync(() => sink.IsHeld);
         await actor.PostAsync(new TakePendingCommandMessage(take), CancellationToken.None);
-        await actor.PostAsync(new CommandDeliveredMessage(new PendingCommand(nextId, new PrusaConnect.Commands.ResumePrint()), delivery),
-                              CancellationToken.None);
+        await HoldAtNextAsync(actor);
+        sink.Step();
+        PendingCommand taken = (await Eventually(take.Task))!;
 
-        // Act
+        // Act - ahead of the delivery: a delivered command is never parked again, whatever the return names.
         await actor.PostAsync(new ReturnCollectedCommandMessage(stale), CancellationToken.None);
 
+        await actor.PostAsync(new CommandDeliveredMessage(taken, delivery), CancellationToken.None);
         await actor.PostAsync(new TakePendingCommandMessage(laterTake), CancellationToken.None);
-        await actor.PostAsync(EventAnswering(nextId), CancellationToken.None);
+        await actor.PostAsync(EventAnswering(taken.CommandId), CancellationToken.None);
         sink.Release();
 
         // Assert
-        (await Eventually(take.Task))!.CommandId.Should().Be(nextId);
+        (await Eventually(delivery.Task)).Should().BeTrue("the poll carries the next command");
         (await Eventually(laterTake.Task)).Should().BeNull("the stale command's caller has its answer, and the next one is already delivered");
 
         (await Eventually(next)).Outcome.Should().Be(CommandSendOutcome.Completed);
@@ -2928,6 +2929,7 @@ public class PrinterConnectionActorTests
     /// </summary>
     private static async Task AbortAPollAfterItsTakeAsync(PrinterConnectionActor actor, GatedTelemetrySink sink, TimeSpan heldFor)
     {
+        sink.Hold();
         await HoldAtNextAsync(actor);
         await WaitUntilAsync(() => sink.IsHeld);
 
@@ -2944,6 +2946,8 @@ public class PrinterConnectionActorTests
         sink.Step();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Eventually(poll));
+
+        // Released only once the loop has reached the second hold, or a later Hold could catch it there instead.
         await WaitUntilAsync(() => sink.IsHeld);
         sink.Release();
     }
@@ -2997,8 +3001,9 @@ public class PrinterConnectionActorTests
         /// <summary>True while the loop is parked inside this sink.</summary>
         /// <remarks>
         /// A field rather than a property because it is <c>volatile</c>, and that is load-bearing: the
-        /// actor loop writes it while the test thread reads it. C# has no volatile property, so the
-        /// property SA1401 asks for would silently drop the guarantee this exists to provide.
+        /// actor loop and the test thread both write it, under the lock, and the test reads it without.
+        /// C# has no volatile property, so the property SA1401 asks for would silently drop the
+        /// guarantee this exists to provide.
         /// </remarks>
         [SuppressMessage("Design", "SA1401:Fields should be private",
                          Justification =

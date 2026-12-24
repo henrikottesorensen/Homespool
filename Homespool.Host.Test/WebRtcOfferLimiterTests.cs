@@ -21,7 +21,7 @@ public class WebRtcOfferLimiterTests
     private const long Alice = 1;
     private const long Bob = 2;
 
-    private readonly FakeTimeProvider _clock = new();
+    private readonly SettableClock _clock = new();
     private readonly WebRtcOfferLimiter _limiter;
 
     public WebRtcOfferLimiterTests()
@@ -103,6 +103,21 @@ public class WebRtcOfferLimiterTests
     }
 
     /// <summary>
+    /// The clock being set back, as a time server does to a board that woke up wrong, does not keep an
+    /// account waiting any longer.
+    /// </summary>
+    [Fact]
+    public void SettingTheClockBackDoesNotLengthenTheWait()
+    {
+        Spend(Alice);
+
+        _clock.SetBack = TimeSpan.FromHours(1);
+        _clock.Advance(WebRtcOfferLimiter.Window);
+
+        _limiter.TryAcquire(Alice).Should().BeTrue("a window has passed, whatever the time of day says");
+    }
+
+    /// <summary>
     /// The endpoint caps the request body, which is what bounds the session description in it.
     /// </summary>
     /// <remarks>
@@ -124,5 +139,22 @@ public class WebRtcOfferLimiterTests
     private bool[] Spend(long userId)
     {
         return [.. Enumerable.Range(0, WebRtcOfferLimiter.PermitLimit).Select(_ => _limiter.TryAcquire(userId))];
+    }
+
+    /// <summary>A clock whose time of day can be set back while its timestamps go on, as a real one's do.</summary>
+    private sealed class SettableClock : FakeTimeProvider
+    {
+        public TimeSpan SetBack { get; set; }
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            return base.GetUtcNow() - SetBack;
+        }
+
+        /// <summary>From the clock as it was never set back; the base class reads the time of day above.</summary>
+        public override long GetTimestamp()
+        {
+            return base.GetUtcNow().Ticks;
+        }
     }
 }

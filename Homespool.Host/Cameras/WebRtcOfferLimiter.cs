@@ -25,6 +25,10 @@ namespace Homespool.Host.Cameras;
 /// <para>
 /// <b>A refused offer is not counted.</b> Otherwise a page that kept trying would keep itself refused.
 /// </para>
+/// <para>
+/// <b>Measured by timestamps rather than the time of day</b>, which can be set back: an account at its
+/// limit would then stay refused for as long as the clock had gone back.
+/// </para>
 /// </remarks>
 public sealed class WebRtcOfferLimiter
 {
@@ -39,10 +43,10 @@ public sealed class WebRtcOfferLimiter
     public static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
 
     private readonly TimeProvider _time;
-    private readonly Dictionary<long, Queue<DateTimeOffset>> _offers = [];
+    private readonly Dictionary<long, Queue<long>> _offers = [];
     private readonly Lock _lock = new();
 
-    private DateTimeOffset _nextSweep;
+    private long _sweptAt;
 
     /// <summary>Creates the limiter.</summary>
     /// <param name="time">The clock the window is measured on.</param>
@@ -51,7 +55,7 @@ public sealed class WebRtcOfferLimiter
         ArgumentNullException.ThrowIfNull(time);
 
         _time = time;
-        _nextSweep = time.GetUtcNow() + Window;
+        _sweptAt = time.GetTimestamp();
     }
 
     /// <summary>How many accounts are remembered, which is those that offered lately.</summary>
@@ -74,13 +78,13 @@ public sealed class WebRtcOfferLimiter
     {
         lock (_lock)
         {
-            DateTimeOffset now = _time.GetUtcNow();
+            long now = _time.GetTimestamp();
 
             SweepIfDue(now);
 
-            if (!_offers.TryGetValue(userId, out Queue<DateTimeOffset>? made))
+            if (!_offers.TryGetValue(userId, out Queue<long>? made))
             {
-                made = new Queue<DateTimeOffset>();
+                made = new Queue<long>();
                 _offers.Add(userId, made);
             }
 
@@ -97,9 +101,9 @@ public sealed class WebRtcOfferLimiter
         }
     }
 
-    private static void Forget(Queue<DateTimeOffset> made, DateTimeOffset now)
+    private void Forget(Queue<long> made, long now)
     {
-        while (made.TryPeek(out DateTimeOffset oldest) && now - oldest >= Window)
+        while (made.TryPeek(out long oldest) && _time.GetElapsedTime(oldest, now) >= Window)
         {
             made.Dequeue();
         }
@@ -109,16 +113,16 @@ public sealed class WebRtcOfferLimiter
     /// Drops the accounts with no offer left in the window, so one that once watched does not keep an
     /// entry for the life of the process.
     /// </summary>
-    private void SweepIfDue(DateTimeOffset now)
+    private void SweepIfDue(long now)
     {
-        if (now < _nextSweep)
+        if (_time.GetElapsedTime(_sweptAt, now) < Window)
         {
             return;
         }
 
-        _nextSweep = now + Window;
+        _sweptAt = now;
 
-        foreach (KeyValuePair<long, Queue<DateTimeOffset>> account in _offers)
+        foreach (KeyValuePair<long, Queue<long>> account in _offers)
         {
             Forget(account.Value, now);
 

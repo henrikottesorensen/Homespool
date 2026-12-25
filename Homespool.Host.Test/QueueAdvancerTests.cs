@@ -2192,12 +2192,12 @@ public sealed class QueueAdvancerTests : IDisposable
     }
 
     /// <summary>
-    /// An older copy the printer is using is asked about again on the next pass, and never counts
-    /// against the file or holds the queue.
+    /// An older copy the printer is using is asked about once a minute for as long as that lasts, and
+    /// never counts against the file or holds the queue.
     /// </summary>
     /// <remarks>
-    /// Both end by themselves - a print of the copy finishes, a transfer of it completes - as a busy
-    /// transfer slot frees up, and the queue waits on them the same way.
+    /// Both end by themselves - a print of the copy finishes, a transfer of it completes - so the wait has
+    /// no bound. A print can take a day, though, and a request on every pass of it would be thousands.
     /// </remarks>
     [Theory]
     [InlineData("File is busy")]
@@ -2213,17 +2213,19 @@ public sealed class QueueAdvancerTests : IDisposable
                                                              Answered(PrinterEventType.Rejected, reason) :
                                                              Answered(PrinterEventType.Finished));
         using QueueAdvancer advancer = NewAdvancer();
-        int passes = RefusalRetries.HoldAfter * 2;
+
+        // More asks than would hold the queue if they were counted.
+        int asks = RefusalRetries.HoldAfter + 1;
 
         // Act
-        for (int pass = 0; pass < passes; pass++)
+        for (TimeSpan waited = TimeSpan.Zero; waited < asks * QueueAdvancer.BlockRecheckAfter; waited += QueueAdvancer.PollInterval)
         {
             await advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken);
             _clock.Advance(QueueAdvancer.PollInterval);
         }
 
         // Assert
-        CommandsSent(actor).OfType<DeleteFile>().Should().HaveCount(passes, "asked again every pass, as a busy slot is");
+        CommandsSent(actor).OfType<DeleteFile>().Should().HaveCount(asks, "a pass inside the wait asks nothing");
         OfferedPaths(actor).Should().BeEmpty("the name is still taken");
 
         context.ChangeTracker.Clear();
@@ -2233,6 +2235,71 @@ public sealed class QueueAdvancerTests : IDisposable
         row.HoldReason.Should().BeNull();
         row.Digest.Should().Be(SeededDigest, "the older copy is still there, and still recorded as older");
         (await context.PrintJobs.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+    }
+
+    /// <summary>
+    /// Once the printer has stopped using the older copy, the next ask removes it and the file is sent.
+    /// </summary>
+    [Fact]
+    public async Task AnOlderCopyNoLongerInUseIsReplacedAtTheNextAsk()
+    {
+        // Arrange
+        await using HomespoolDbContext context = await SeedAsync(arrived: true, status: PrinterStatus.Ready);
+        await WriteFileOnDiskAsync("queued.bgcode");
+        await OverwriteSeededFileAsync(context);
+        bool inUse = true;
+        IPrinterConnectionActor actor = ConnectAnswering(command => command is DeleteFile && inUse ?
+                                                             Answered(PrinterEventType.Rejected, "File is busy") :
+                                                             Answered(PrinterEventType.Finished));
+        using QueueAdvancer advancer = NewAdvancer();
+
+        await advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken);
+        inUse = false;
+
+        // Act
+        _clock.Advance(QueueAdvancer.BlockRecheckAfter);
+        await advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken);
+
+        // Assert
+        CommandsSent(actor).OfType<DeleteFile>().Should().HaveCount(2);
+        OfferedPaths(actor).Should().Equal(["/usb/queued.bgcode"]);
+    }
+
+    /// <summary>
+    /// The wait belongs to the entry it was met on: another one at the head is attempted at once.
+    /// </summary>
+    [Fact]
+    public async Task AnotherEntryDoesNotWaitForAnOlderCopyInUse()
+    {
+        // Arrange
+        await using HomespoolDbContext context = await SeedAsync(arrived: true, status: PrinterStatus.Ready);
+        await WriteFileOnDiskAsync("queued.bgcode");
+        await OverwriteSeededFileAsync(context);
+        IPrinterConnectionActor actor = ConnectAnswering(command => command is DeleteFile ?
+                                                             Answered(PrinterEventType.Rejected, "File is busy") :
+                                                             Answered(PrinterEventType.Finished));
+        using QueueAdvancer advancer = NewAdvancer();
+
+        await advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken);
+
+        // Act - cancelled, and the same file queued again
+        context.ChangeTracker.Clear();
+        QueuedPrint first = await context.QueuedPrints.SingleAsync(TestContext.Current.CancellationToken);
+        context.QueuedPrints.Remove(first);
+        context.QueuedPrints.Add(new QueuedPrint
+        {
+            PrinterId = first.PrinterId,
+            FileId = first.FileId,
+            QueuedByUserId = first.QueuedByUserId,
+            QueuedByScope = first.QueuedByScope,
+            Position = first.Position + 1,
+            PrintUuid = Guid.NewGuid(),
+        });
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        await advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken);
+
+        // Assert
+        CommandsSent(actor).OfType<DeleteFile>().Should().HaveCount(2);
     }
 
     /// <summary>

@@ -70,6 +70,12 @@ internal sealed class QueueTransferPolicy : TransferPolicy
     /// </summary>
     public bool ReachedTheOffer { get; private set; }
 
+    /// <summary>
+    /// Whether the printer kept an older copy of the file because it is using it, so that nothing was
+    /// offered and asking again soon would be told the same.
+    /// </summary>
+    public bool OlderCopyInUse { get; private set; }
+
     private QueuedPrint Head => _head ?? throw new InvalidOperationException("The entry is read before anything else is decided.");
 
     /// <inheritdoc />
@@ -166,14 +172,16 @@ internal sealed class QueueTransferPolicy : TransferPolicy
     /// <inheritdoc />
     /// <remarks>
     /// <b>A copy in use is waited for, not counted</b>: a print of it ends and a transfer of it finishes,
-    /// as a busy transfer slot frees up, and like the slot it is asked about again on the next pass. Any
-    /// other refusal is counted as a refused transfer - the file cannot be sent while the copy is there -
+    /// as a busy transfer slot frees up. The advancer asks again after
+    /// <see cref="QueueAdvancer.BlockRecheckAfter"/> - see <see cref="OlderCopyInUse"/>. Any other refusal is counted as a refused transfer - the file cannot be sent while the copy is there -
     /// so a printer that will never delete it holds the queue with its own words after the same bound.
     /// </remarks>
     public override Task CopyKeptAsync(TransferContext context, OutdatedCopyOutcome kept, CancellationToken cancellationToken)
     {
         if (kept.Removal == OutdatedCopyRemoval.InUse)
         {
+            OlderCopyInUse = true;
+
             _logger.LogDebug("[{PrinterId}] the older copy of {FileName} is in use; waiting to replace it",
                              context.PrinterId, Head.File!.Name);
         }

@@ -232,11 +232,22 @@ public sealed class QueueAdvancer : BackgroundService
     private readonly ConcurrentDictionary<int, int> _examinedPanelJobs = [];
 
     /// <summary>
+    /// The entry each printer last kept an older copy of the file for because it was using it, and when
+    /// it said so - so a copy being printed costs one delete per <see cref="BlockRecheckAfter"/>, not one
+    /// per pass for the length of that print.
+    /// </summary>
+    /// <remarks>
+    /// Memory as an optimisation, like <see cref="_examinedPanelJobs"/>: a restart costs one repeated
+    /// delete. Never cleared, because it only speaks for one entry and only until the wait runs out.
+    /// </remarks>
+    private readonly ConcurrentDictionary<int, (long entryId, DateTimeOffset askedAt)> _olderCopyInUse = [];
+
+    /// <summary>
     /// Per printer, the open print this run has seen with its filament odometer still at the opening
     /// reading - the only print whose first rise this run can vouch for.
     /// </summary>
     /// <remarks>
-    /// <b>Unlike the two above, state rather than an optimisation, and losing it is the point.</b> A
+    /// <b>Unlike those above, state rather than an optimisation, and losing it is the point.</b> A
     /// restart forgets it, so a reading that rose while nothing was listening is never written as
     /// <see cref="PrintJob.BegunAt"/> - that would be the moment of the restart, not of the extrusion.
     /// See <see cref="ObserveFilament"/>.
@@ -1789,10 +1800,22 @@ public sealed class QueueAdvancer : BackgroundService
         QueueTransferPolicy policy = new(head.Id, _timeProvider, _logger);
         string fileName = head.File!.Name;
 
+        if (_olderCopyInUse.TryGetValue(printerId, out (long entryId, DateTimeOffset askedAt) kept) &&
+            kept.entryId == head.Id &&
+            _timeProvider.GetUtcNow() - kept.askedAt < BlockRecheckAfter)
+        {
+            return;
+        }
+
         try
         {
             await work.WhilePrinterAnswersAsync(() => _transfers.SendAsync(new TransferRequest(printerId, head.FileId, CallerFor(head), policy),
                                                                            cancellationToken));
+
+            if (policy.OlderCopyInUse)
+            {
+                _olderCopyInUse[printerId] = (head.Id, _timeProvider.GetUtcNow());
+            }
         }
         catch (CommandAlreadyInFlightException) when (!policy.Begun)
         {

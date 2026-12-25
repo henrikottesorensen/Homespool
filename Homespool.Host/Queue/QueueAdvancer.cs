@@ -50,8 +50,8 @@ namespace Homespool.Host.Queue;
 /// </para>
 /// <para>
 /// <b>Everything it needs is persisted, so a tick is stateless.</b> It holds no per-printer memory
-/// between passes beyond the last panel job examined, an optimisation rather than state: losing it
-/// costs a repeated question, not correctness. A
+/// between passes beyond the last panel job examined and the last older copy found in use, both an
+/// optimisation rather than state: losing either costs a repeated question, not correctness. A
 /// restart therefore resumes without ceremony, and the design's "nudged on enqueue and on connect"
 /// is a latency improvement over the timer rather than the mechanism. The one exception is whether
 /// this run has watched the open print's filament before it moved, and a restart forgetting it
@@ -1797,9 +1797,6 @@ public sealed class QueueAdvancer : BackgroundService
     /// </remarks>
     private async Task TransferAsync(QueuePassWork work, int printerId, QueuedPrint head, CancellationToken cancellationToken)
     {
-        QueueTransferPolicy policy = new(head.Id, _timeProvider, _logger);
-        string fileName = head.File!.Name;
-
         if (_olderCopyInUse.TryGetValue(printerId, out (long entryId, DateTimeOffset askedAt) kept) &&
             kept.entryId == head.Id &&
             _timeProvider.GetUtcNow() - kept.askedAt < BlockRecheckAfter)
@@ -1807,12 +1804,15 @@ public sealed class QueueAdvancer : BackgroundService
             return;
         }
 
+        QueueTransferPolicy policy = new(head.Id, _timeProvider, _logger);
+        string fileName = head.File!.Name;
+
         try
         {
-            await work.WhilePrinterAnswersAsync(() => _transfers.SendAsync(new TransferRequest(printerId, head.FileId, CallerFor(head), policy),
-                                                                           cancellationToken));
+            TransferResult result = await work.WhilePrinterAnswersAsync(
+                () => _transfers.SendAsync(new TransferRequest(printerId, head.FileId, CallerFor(head), policy), cancellationToken));
 
-            if (policy.OlderCopyInUse)
+            if (result.Cleared?.Removal == OutdatedCopyRemoval.InUse)
             {
                 _olderCopyInUse[printerId] = (head.Id, _timeProvider.GetUtcNow());
             }

@@ -373,6 +373,37 @@ public sealed class PrinterPlateReaderTests : IDisposable
     }
 
     /// <summary>
+    /// A failure of another kind between lost connections neither counts nor starts the count over: a
+    /// printer that is dropping off is often found offline in between.
+    /// </summary>
+    [Fact]
+    public async Task AFailureBetweenLostConnectionsLeavesTheCountAsItWas()
+    {
+        // Arrange
+        _fileOutcome = CommandSendOutcome.ConnectionLost;
+        ConnectAnswering();
+
+        await using ServiceProvider services = NewServices();
+        PrinterPlateReader reader = NewReader(services, delay: TimeSpan.Zero);
+
+        await RequestUntilAskedAsync(reader, jobId: 7, times: 2);
+        _fileOutcome = CommandSendOutcome.NotConnected;
+        await RequestUntilAskedAsync(reader, jobId: 7, times: 4);
+        _fileOutcome = CommandSendOutcome.ConnectionLost;
+
+        // Act
+        for (int attempt = 2; attempt <= PrinterPlateReader.GiveUpAfter; attempt++)
+        {
+            reader.Read(PrinterId, jobId: 7).Settled.Should().BeFalse();
+            await RequestUntilAskedAsync(reader, jobId: 7, times: 2 * (attempt + 1));
+        }
+
+        // Assert
+        (await ReadSettledAsync(reader, jobId: 7)).Layout.Should().BeNull();
+        Volatile.Read(ref _asked).Should().Be(2 * (PrinterPlateReader.GiveUpAfter + 1));
+    }
+
+    /// <summary>
     /// A question that went unanswered without costing the connection is not counted, and goes on being
     /// asked: the printer may be offline for a while, or busy, and nothing is lost by trying.
     /// </summary>
@@ -471,17 +502,20 @@ public sealed class PrinterPlateReaderTests : IDisposable
         actor.SendCommandAsync(default!, TestContext.Current.CancellationToken)
              .ReturnsForAnyArgs(call =>
              {
-                 Interlocked.Increment(ref _asked);
-
                  FileAnswer file = _file;
-
-                 return Task.FromResult(call.Arg<ISendableCommand>() switch
+                 CommandSendResult answer = call.Arg<ISendableCommand>() switch
                  {
                      SendJobInfo => Answered(PrinterEventType.JobInfo, """{"state":"PRINTING","path":"/usb/PLATE.BGC"}"""),
                      SendPlateInfo when _fileOutcome is not CommandSendOutcome.Completed => new CommandSendResult(_fileOutcome, null),
                      SendPlateInfo => Answered(PrinterEventType.FileInfo, file.Json, file.TransferId),
                      _ => throw new InvalidOperationException("the plate asks nothing else"),
-                 });
+                 };
+
+                 // Counted once the answer is settled: a test that has seen the count goes on to change
+                 // what the next question is told.
+                 Interlocked.Increment(ref _asked);
+
+                 return Task.FromResult(answer);
              });
         _registry.Register(PrinterId, actor, overPlaintext: false);
     }

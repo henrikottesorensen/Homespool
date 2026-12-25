@@ -48,12 +48,27 @@ namespace Homespool.Host.Printing;
 /// small, and says nothing about what the file holds, so it is not kept as one.
 /// </para>
 /// <para>
+/// <b>A question that costs the printer its connection is given up on</b> after <see cref="GiveUpAfter"/>
+/// of them in one print. An answer that is not JSON closes the socket, and firmware sends the same one
+/// for the same file every time, so asking on would drop the printer again and again until the print
+/// ended - for a drawing.
+/// </para>
+/// <para>
 /// <b>Bounded by itself</b>, since nothing waits on it: by the command response timeout on each of
 /// its two questions.
 /// </para>
 /// </remarks>
 public sealed class PrinterPlateReader
 {
+    /// <summary>
+    /// How many connections may be lost over one print's plate before it is no longer asked for.
+    /// </summary>
+    /// <remarks>
+    /// More than one, because a connection can also be lost for a reason of its own while the question is
+    /// out. A question that was only not answered is not counted: that costs the printer nothing.
+    /// </remarks>
+    public const int GiveUpAfter = 3;
+
     /// <summary>
     /// How long a fetch that found no answer - it failed, or the file was still arriving - is remembered
     /// before a request may start another.
@@ -126,7 +141,8 @@ public sealed class PrinterPlateReader
                 return;
             }
 
-            Fetch fetch = new(jobId, _timeProvider.GetUtcNow());
+            int connectionsLost = existing?.JobId == jobId ? existing.ConnectionsLost : 0;
+            Fetch fetch = new(jobId, _timeProvider.GetUtcNow(), connectionsLost);
 
             fetch.Task = FetchAsync(printerId, fetch);
 
@@ -169,12 +185,39 @@ public sealed class PrinterPlateReader
         // wait or the first wire question - Task.Delay of zero would complete synchronously.
         await Task.Yield();
 
-        PlateReading reading = await AskAsync(printerId, fetch.JobId);
+        PlateReading reading;
+
+        try
+        {
+            reading = await AskAsync(printerId, fetch.JobId);
+        }
+        catch (PrinterConnectionLostException)
+        {
+            if (!LostTooMany(fetch))
+            {
+                throw;
+            }
+
+            _logger.LogWarning("[{PrinterId}] lost its connection {Count} times over the plate of firmware job {JobId}; " +
+                               "not asking for it again during this print.",
+                               printerId, GiveUpAfter, fetch.JobId);
+
+            reading = new PlateReading(null, Settled: true);
+        }
 
         lock (_gate)
         {
             fetch.Layout = reading.Layout;
             fetch.Read = reading.Settled;
+        }
+    }
+
+    /// <summary>Counts one more connection lost over this print's plate, and says whether to give up on it.</summary>
+    private bool LostTooMany(Fetch fetch)
+    {
+        lock (_gate)
+        {
+            return ++fetch.ConnectionsLost >= GiveUpAfter;
         }
     }
 
@@ -240,8 +283,8 @@ public sealed class PrinterPlateReader
     }
 
     /// <summary>One printer's fetch: which job it is for, when it started, and what it found.</summary>
-    /// <remarks>Its two results are written and read under <see cref="_gate"/>.</remarks>
-    private sealed class Fetch(int jobId, DateTimeOffset startedAt)
+    /// <remarks>Its results are written and read under <see cref="_gate"/>.</remarks>
+    private sealed class Fetch(int jobId, DateTimeOffset startedAt, int connectionsLost)
     {
         public int JobId { get; } = jobId;
 
@@ -249,7 +292,13 @@ public sealed class PrinterPlateReader
 
         public Task Task { get; set; } = Task.CompletedTask;
 
-        /// <summary>Whether the printer answered for the whole file, so that <see cref="Layout"/> is what it says.</summary>
+        /// <summary>Connections lost over this job's plate, by the fetches before this one as well.</summary>
+        public int ConnectionsLost { get; set; } = connectionsLost;
+
+        /// <summary>
+        /// Whether to stop asking: the printer answered for the whole file, so <see cref="Layout"/> is what
+        /// it says, or asking was given up on.
+        /// </summary>
         public bool Read { get; set; }
 
         public PlateLayout? Layout { get; set; }
@@ -259,7 +308,7 @@ public sealed class PrinterPlateReader
 /// <summary>What <see cref="PrinterPlateReader.Read"/> found.</summary>
 /// <param name="Layout">The plate, or null when there is none to draw.</param>
 /// <param name="Settled">
-/// Whether that null is an answer - the file carries no layout - or only means the answer has not
-/// arrived yet. The page words the two differently.
+/// Whether that null is final - the file carries no layout, or asking for it was given up on - or only
+/// means the answer has not arrived yet. The page words the two differently.
 /// </param>
 public sealed record PlateReading(PlateLayout? Layout, bool Settled);

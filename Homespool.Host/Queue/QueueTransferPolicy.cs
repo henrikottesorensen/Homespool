@@ -166,9 +166,10 @@ internal sealed class QueueTransferPolicy : TransferPolicy
     /// <inheritdoc />
     /// <remarks>
     /// <b>A copy in use is waited for, not counted</b>: a print of it ends and a transfer of it finishes,
-    /// as a busy transfer slot frees up, and like the slot it is asked about again on the next pass. Any
-    /// other refusal is counted as a refused transfer - the file cannot be sent while the copy is there -
-    /// so a printer that will never delete it holds the queue with its own words after the same bound.
+    /// as a busy transfer slot frees up, and the advancer asks again after
+    /// <see cref="QueueAdvancer.BlockRecheckAfter"/>. Any other refusal is counted as a refused transfer -
+    /// the file cannot be sent while the copy is there - so a printer that will never delete it holds the
+    /// queue with its own words after the same bound.
     /// </remarks>
     public override Task CopyKeptAsync(TransferContext context, OutdatedCopyOutcome kept, CancellationToken cancellationToken)
     {

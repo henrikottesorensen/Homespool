@@ -100,15 +100,18 @@ write_sbom() {
             "pkg:oci/\($name)@\($digest | @uri)?arch=\($arch)&repository_url=\($repository | @uri)"
         | .metadata.component.properties += [
             {name: "io.github.henrikottesorensen.homespool.index.digest", value: $index}
-          ]' "$work/sbom.json" > "$file"
+          ]' "$work/sbom.json" > "$work/named.json"
+    # Moved once it is whole, so the directory never holds part of one.
+    mv "$work/named.json" "$file"
     rm -f "$work/sbom.json"
 
     echo "==> $file: $(jq '[.components[] | select(.purl)] | length' "$file") packages in $pinned"
 }
 
-while read -r index repository; do
-    [[ "$index" =~ ^[0-9a-f]{64}$ ]] && [ -n "$repository" ] ||
-        die "$digests has a line that is not a digest and a repository: $index $repository"
+# read fails on a last line with no newline after it, having read it all the same: that line counts too.
+while read -r index repository rest || [ -n "$index" ]; do
+    [[ "$index" =~ ^[0-9a-f]{64}$ ]] && [ -n "${repository##*/}" ] && [ -z "$rest" ] ||
+        die "$digests has a line that is not a digest and a repository: $index $repository${rest:+ $rest}"
 
     docker buildx imagetools inspect --raw "$repository@sha256:$index" > "$work/index.json"
 

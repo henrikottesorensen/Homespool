@@ -230,7 +230,7 @@ if test_case "nothing to take: not relevant, and the verdict is pushed"; then
     assert_equals "$(field .relevant)" "false" "nothing to take is not relevant"
     assert_equals "$(field '.images | length')" "3" "all three images are judged"
     assert_equals "$(field .schema)" "1" "the verdict says which schema it is"
-    assert_contains "$(field .scanner)" "aquasec/trivy:0.74.0@sha256:" "and which scanner, pinned"
+    assert_contains "$(field .scanner)" "$("$repo_root/tools/trivy-image.sh")" "and which scanner, pinned"
     assert_contains "$log" "oras push --artifact-type application/vnd.homespool.verdict.v1+json" \
         "the verdict is pushed as its own artifact type"
     assert_contains "$log" "registry.example.net/homespool-verdict:latest verdict.json:" \

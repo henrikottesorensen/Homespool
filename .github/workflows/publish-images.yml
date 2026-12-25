@@ -34,15 +34,15 @@
 #
 # A package GHCR creates on the first push is private whatever the repository is, and an anonymous
 # pull - every card's - is refused until its visibility is changed in the package's settings, once
-# for each of homespool, homespool-proxy and homespool-go2rtc. Until then the card job fails, and
-# "Re-run failed jobs" builds it once they are public.
+# for each of homespool, homespool-proxy and homespool-go2rtc. Until then the card and sbom jobs fail,
+# and "Re-run failed jobs" makes both once they are public.
 name: publish images
 
 on:
   release:
     types: [released]
 
-# Read-only by default, as in build-and-test.yml; the two jobs that push widen it to packages alone.
+# Read-only by default, as in build-and-test.yml; each job that needs more widens it for itself.
 permissions:
   contents: read
 

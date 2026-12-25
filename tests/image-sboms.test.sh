@@ -163,6 +163,15 @@ if test_case "a file for each image and architecture, from the digests published
         "pkg:deb/ubuntu/proxy-amd64@1.0" "and not another's"
 fi
 
+if test_case "a list whose last line has no newline after it is read to the end"; then
+    printf '%s  %s\n%s  %s' "$app_index" "$registry/homespool" "$proxy_index" "$registry/homespool-proxy" \
+        > "$scratch/digests.txt"
+    sboms amd64
+    assert_status "$status" 0 "the SBOMs are written"
+    assert_equals "$(files)" "homespool-0.1-amd64.cdx.json homespool-proxy-0.1-amd64.cdx.json " \
+        "the last image's too"
+fi
+
 if test_case "each file says which image it describes"; then
     sboms amd64 arm64
     file=homespool-proxy-0.1-arm64.cdx.json
@@ -228,6 +237,16 @@ if test_case "refuses an empty list, a line that is no digest, and one image twi
     assert_status "$status" 1 "a tag is no digest"
     assert_contains "$output" "not a digest and a repository" "and says why"
 
+    printf '%s  %s extra\n' "$app_index" "$registry/homespool" > "$scratch/digests.txt"
+    sboms amd64
+    assert_status "$status" 1 "a third word is refused"
+    assert_contains "$output" "not a digest and a repository" "and says why"
+
+    printf '%s  %s/\n' "$app_index" "$registry" > "$scratch/digests.txt"
+    sboms amd64
+    assert_status "$status" 1 "a repository with no name is refused"
+    assert_contains "$output" "not a digest and a repository" "and says why"
+
     printf '%s  %s\n%s  %s\n' "$app_index" "$registry/homespool" "$proxy_index" "$registry/homespool" \
         > "$scratch/digests.txt"
     sboms amd64
@@ -242,7 +261,11 @@ if test_case "every client library the site serves brings its package.json"; the
         grep -o '<ClientLibraryFile [^>]*>')"
     assert_contains "$lists" 'Library="bootstrap"' "the lists are found"
     while read -r list; do
-        assert_contains "$list" " package.json;" "$(grep -o 'Library="[^"]*"' <<< "$list") names its package.json"
+        # The files as MSBuild splits them, wherever in the list the name stands.
+        served="${list#*Include=\"}"
+        served="${served%%\"*}"
+        assert_contains ";${served// /};" ";package.json;" \
+            "$(grep -o 'Library="[^"]*"' <<< "$list") names its package.json"
     done <<< "$lists"
 fi
 

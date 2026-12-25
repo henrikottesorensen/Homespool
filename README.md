@@ -197,6 +197,19 @@ A Raspberry Pi card has no checkout to update; see
 update-check reports once a day whether newer images are published and what they would bring. It only
 reports, and for images built here with `build.sh` it has nothing to compare.
 
+### What is in the images
+
+From the release after 0.1.1, each [release](https://github.com/henrikottesorensen/Homespool/releases)
+carries an SBOM for every image and architecture: a CycloneDX file, such as
+`homespool-<version>-amd64.cdx.json`, listing the packages in it and their versions. Any scanner that
+reads CycloneDX can check one against new advisories without pulling the image. To check that a file
+you downloaded was made by the release workflow:
+
+```bash
+gh attestation verify homespool-<version>-amd64.cdx.json --repo henrikottesorensen/Homespool \
+    --signer-workflow henrikottesorensen/Homespool/.github/workflows/publish-images.yml
+```
+
 ### Backups
 
 Back up two things, and keep them apart:

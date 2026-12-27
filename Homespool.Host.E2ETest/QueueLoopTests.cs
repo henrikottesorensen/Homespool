@@ -1071,6 +1071,11 @@ public sealed class QueueLoopTests : IAsyncLifetime
             Policy = new LosesTheConnectionOverFileInfoPolicy(new FirmwareFaithfulPolicy(identity, TimeProvider.System), unparseable),
         };
 
+        // The hosted loop would make an attempt of its own once a wait ran out during a slow reconnect.
+        // Stopped while the queue is empty: queueing wakes it, and a pass stopped in the middle of the
+        // question loses the connection without counting the attempt.
+        await StopTheLoopAsync();
+
         await using FakePrinterClient fake = new(identity, TimeProvider.System, options) { Token = token };
         fake.Device.Storage.AddFile("/usb/stuck.bgcode", size: 1234, modified: 0);
 
@@ -1078,9 +1083,6 @@ public sealed class QueueLoopTests : IAsyncLifetime
         await fake.ConnectAsync(ConnectAsync, TestContext.Current.CancellationToken);
         Task run = fake.RunAsync(TestContext.Current.CancellationToken);
         await EnqueueAsync(printerId, userId, "stuck.bgcode", PrintOnly);
-
-        // The hosted loop would make an attempt of its own once a wait ran out during a slow reconnect.
-        await StopTheLoopAsync();
 
         // Act - every attempt ends the connection, and the printer comes back
         for (int attempt = 1; attempt <= RefusalRetries.HoldAfter; attempt++)
@@ -1578,12 +1580,16 @@ public sealed class QueueLoopTests : IAsyncLifetime
     /// Moves the last counted attempt to <paramref name="at"/>: long ago, so the next pass makes another
     /// instead of the test waiting out its turn, or now, so its wait begins again.
     /// </summary>
+    /// <remarks>
+    /// Only an attempt the server dated. Dating one it had not would give it the wait a test is there
+    /// to see.
+    /// </remarks>
     private async Task DateRefusalAsync(int printerId, DateTimeOffset at)
     {
         using IServiceScope scope = _factory.Services.CreateScope();
 
         await scope.ServiceProvider.GetRequiredService<HomespoolDbContext>()
-                   .FilesOnPrinters.Where(row => row.PrinterId == printerId)
+                   .FilesOnPrinters.Where(row => row.PrinterId == printerId && row.TransferRefusedAt != null)
                    .ExecuteUpdateAsync(set => set.SetProperty(row => row.TransferRefusedAt, at),
                                        TestContext.Current.CancellationToken);
     }

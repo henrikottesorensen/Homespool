@@ -29,9 +29,9 @@ byte.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- pkg/mjpeg/writer.go      | 12 +++++-
- pkg/mjpeg/writer_test.go | 89 ++++++++++++++++++++++++++++++++++++++++
- 2 files changed, 99 insertions(+), 2 deletions(-)
+ pkg/mjpeg/writer.go      |  12 ++++-
+ pkg/mjpeg/writer_test.go | 112 +++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 122 insertions(+), 2 deletions(-)
  create mode 100644 pkg/mjpeg/writer_test.go
 
 diff --git a/pkg/mjpeg/writer.go b/pkg/mjpeg/writer.go
@@ -61,10 +61,10 @@ index 8845bf2..50a5ba2 100644
  	// Chrome bug: mjpeg image always shows the second to last image
 diff --git a/pkg/mjpeg/writer_test.go b/pkg/mjpeg/writer_test.go
 new file mode 100644
-index 0000000..c1dc171
+index 0000000..ee228e1
 --- /dev/null
 +++ b/pkg/mjpeg/writer_test.go
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,112 @@
 +package mjpeg
 +
 +import (
@@ -75,8 +75,6 @@ index 0000000..c1dc171
 +	"net/http/httptest"
 +	"strconv"
 +	"testing"
-+
-+	"github.com/stretchr/testify/require"
 +)
 +
 +// A frame as a USB camera sends it: a baseline JPEG with its DHT segments left out.
@@ -91,12 +89,16 @@ index 0000000..c1dc171
 +	}
 +
 +	var buf bytes.Buffer
-+	require.NoError(t, jpeg.Encode(&buf, img, nil))
++	if err := jpeg.Encode(&buf, img, nil); err != nil {
++		t.Fatal(err)
++	}
 +
 +	b := buf.Bytes()
 +	out := append([]byte{}, b[:2]...) // SOI
 +	for i := 2; i < len(b); {
-+		require.Equal(t, byte(0xFF), b[i])
++		if b[i] != 0xFF {
++			t.Fatalf("no marker at %d: %#x", i, b[i])
++		}
 +		if b[i+1] == markerSOS {
 +			out = append(out, b[i:]...)
 +			break
@@ -108,8 +110,9 @@ index 0000000..c1dc171
 +		i += size
 +	}
 +
-+	_, err := jpeg.Decode(bytes.NewReader(out))
-+	require.Error(t, err, "the frame must lack its tables, or its repair proves nothing")
++	if _, err := jpeg.Decode(bytes.NewReader(out)); err == nil {
++		t.Fatal("the frame must lack its tables, or its repair proves nothing")
++	}
 +
 +	return out
 +}
@@ -118,20 +121,30 @@ index 0000000..c1dc171
 +func writeOnePart(t *testing.T, frame []byte) (body []byte, declared int) {
 +	rec := httptest.NewRecorder()
 +	_, err := NewWriter(rec).Write(frame)
-+	require.NoError(t, err)
++	if err != nil {
++		t.Fatal(err)
++	}
 +
 +	part := rec.Body.Bytes()
-+	require.True(t, bytes.HasPrefix(part, []byte(header)))
++	if !bytes.HasPrefix(part, []byte(header)) {
++		t.Fatalf("part does not start with the header: %q", part[:min(len(part), len(header))])
++	}
 +
 +	rest := part[len(header):]
 +	end := bytes.Index(rest, []byte("\r\n\r\n"))
-+	require.Positive(t, end)
++	if end <= 0 {
++		t.Fatal("no end of the part's headers")
++	}
 +
 +	declared, err = strconv.Atoi(string(rest[:end]))
-+	require.NoError(t, err)
++	if err != nil {
++		t.Fatal(err)
++	}
 +
 +	body = rest[end+4:]
-+	require.True(t, bytes.HasSuffix(body, []byte("\r\n")))
++	if !bytes.HasSuffix(body, []byte("\r\n")) {
++		t.Fatal("part does not end with a line break")
++	}
 +
 +	return body[:len(body)-2], declared
 +}
@@ -139,11 +152,17 @@ index 0000000..c1dc171
 +func TestWriterAddsMissingTables(t *testing.T) {
 +	body, declared := writeOnePart(t, frameWithoutDHT(t))
 +
-+	require.Equal(t, len(body), declared, "Content-Length must count the tables added")
++	if declared != len(body) {
++		t.Fatalf("Content-Length must count the tables added: %d, want %d", declared, len(body))
++	}
 +
 +	img, err := jpeg.Decode(bytes.NewReader(body))
-+	require.NoError(t, err, "the frame a viewer receives must decode")
-+	require.Equal(t, image.Rect(0, 0, 32, 24), img.Bounds())
++	if err != nil {
++		t.Fatalf("the frame a viewer receives must decode: %v", err)
++	}
++	if want := image.Rect(0, 0, 32, 24); img.Bounds() != want {
++		t.Fatalf("bounds = %v, want %v", img.Bounds(), want)
++	}
 +}
 +
 +func TestWriterLeavesACompleteFrameAlone(t *testing.T) {
@@ -151,6 +170,10 @@ index 0000000..c1dc171
 +
 +	body, declared := writeOnePart(t, complete)
 +
-+	require.Equal(t, complete, body)
-+	require.Equal(t, len(complete), declared)
++	if !bytes.Equal(body, complete) {
++		t.Fatal("a complete frame must come out byte for byte")
++	}
++	if declared != len(complete) {
++		t.Fatalf("Content-Length = %d, want %d", declared, len(complete))
++	}
 +}

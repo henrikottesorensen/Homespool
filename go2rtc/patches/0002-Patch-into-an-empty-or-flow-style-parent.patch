@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Henrik=20O=2E=20S=C3=B8rensen?= <henrik.sorensen@gmail.com>
 Date: Sun, 27 Sep 2026 14:17:51 +0200
-Subject: [PATCH] Patch into an empty or flow-style parent without breaking the
- config
+Subject: [PATCH] Patch into an empty or flow-style parent without breaking
+ the config
 
 Patch inserts a new key by splicing text below its parent, which assumes the
 parent is a block mapping. A parent written as `streams: {}` or `streams: null`
@@ -25,7 +25,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 81 insertions(+)
 
 diff --git a/pkg/yaml/yaml.go b/pkg/yaml/yaml.go
-index 4672cb4..20c0459 100644
+index 1ba8d3f..b9ae9e7 100644
 --- a/pkg/yaml/yaml.go
 +++ b/pkg/yaml/yaml.go
 @@ -66,6 +66,14 @@ func patch(in []byte, path []string, value any) ([]byte, error) {
@@ -82,10 +82,10 @@ index 4672cb4..20c0459 100644
  	for i, name := range keys {
  		for j := 0; j < len(nodes); j += 2 {
 diff --git a/pkg/yaml/yaml_test.go b/pkg/yaml/yaml_test.go
-index 264546a..7abc450 100644
+index fd6bcd6..bb221fa 100644
 --- a/pkg/yaml/yaml_test.go
 +++ b/pkg/yaml/yaml_test.go
-@@ -98,6 +98,48 @@ func TestPatch(t *testing.T) {
+@@ -96,6 +96,48 @@ func TestPatch(t *testing.T) {
  			value:  []string{"val1"},
  			expect: "streams:\n  camera1: url1\nhomekit:\n  camera1:\n    name: dummy\n    pairings:\n      - val1\n",
  		},

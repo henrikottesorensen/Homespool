@@ -367,6 +367,16 @@ public sealed class CameraSourcePolicy
             return CameraSourceCheck.Refused("Cameras_SourceScheme", uri.Scheme);
         }
 
+        // go2rtc reads an rtsp: source without a literal // as the name of a stream it already holds,
+        // which may be anybody's camera. Uri takes \\ for // and finds a host in it, so the delimiter
+        // is checked as written; CameraSourceDisplay looks for the same one to split a password out.
+        // Ahead of the address switch because it is not a question about where an address points.
+        if (!trimmed.StartsWith(uri.Scheme + Uri.SchemeDelimiter, StringComparison.OrdinalIgnoreCase) ||
+            string.IsNullOrEmpty(uri.Host))
+        {
+            return CameraSourceCheck.Refused("Cameras_SourceIncomplete");
+        }
+
         // What follows '#' is not part of the address this check resolves, but the sidecar reads it
         // as options - and one of them, transport=, holds an address it dials instead of the host
         // checked here, carrying the credential with it. So a fragment naming an address defeats

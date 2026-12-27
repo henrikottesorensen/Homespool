@@ -117,18 +117,22 @@ go2rtc sidecar. Three things about it are not obvious, and the patch's message h
   DTLS 1.2 the client's curve list also says which curves a certificate may be on, so a client
   offering P-384 alone is refused by a browser whose own certificate is P-256. Only the server
   gets to choose.
-- **It needs pion/dtls 3.1.11 or later**, which go2rtc 1.10.0 pins (3.1.16); the 3.0.10 that
+- **It needs pion/dtls 3.1.11 or later**, which go2rtc 1.11.0 pins (3.1.16); the 3.0.10 that
   1.9.14 pinned ignores the server's list. The patch's own test fails the build on an older one.
 - **It was tested against Chromium 158**, on 1.9.14 with pion/dtls taken newer and again on
   1.10.0 as released, with the handshake read off the wire: P-384 agreed, a P-384 certificate
   accepted, video playing. Unpatched 1.10.0 agrees X25519 and presents P-256 to the same browser.
   As the server, go2rtc also picks the SRTP profile, and Chromium then lands on AEAD_AES_256_GCM
-  rather than AES128_CM_HMAC_SHA1_80. **Firefox and Safari have not been tried.** A browser
+  rather than AES128_CM_HMAC_SHA1_80. On 1.11.0 live view was played in Chromium 156, with
+  go2rtc on the server's side and the same SRTP profile; that the curve is P-384 there rests on
+  the patch's own test, not on a capture. **Firefox and Safari have not been tried.** A browser
   that will not agree P-384 gets no live view and keeps the still picture, which is the fallback
   for every other failure too.
 
-There is no post-quantum option here yet. Chromium offers `X25519MLKEM768` in this handshake and
-pion cannot take it up; when it can, that group belongs in front of P-384, as on the TLS listeners.
+There is no post-quantum option here yet. Chromium offers `X25519MLKEM768` in this handshake, and
+pion/dtls takes it up from version 4, over DTLS 1.3 only. go2rtc 1.11.0 is on version 3, and gets to
+version 4 by moving to pion/webrtc 5, which is still a release candidate. Once it has, that group
+belongs in front of P-384, as on the TLS listeners.
 
 ### What stays on a 256-bit curve, because the other end decides
 

@@ -19,21 +19,22 @@ what takes the consumer off the stream.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
- internal/webrtc/exchange_test.go | 89 ++++++++++++++++++++++++++++++++
- internal/webrtc/webrtc.go        |  2 +
- 2 files changed, 91 insertions(+)
+ internal/webrtc/exchange_test.go | 114 +++++++++++++++++++++++++++++++++++++++
+ internal/webrtc/webrtc.go        |   2 +
+ 2 files changed, 116 insertions(+)
  create mode 100644 internal/webrtc/exchange_test.go
 
 diff --git a/internal/webrtc/exchange_test.go b/internal/webrtc/exchange_test.go
 new file mode 100644
-index 0000000..187ffd2
+index 0000000..ce605b3
 --- /dev/null
 +++ b/internal/webrtc/exchange_test.go
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,114 @@
 +package webrtc
 +
 +import (
 +	"encoding/json"
++	"strings"
 +	"testing"
 +	"time"
 +
@@ -41,7 +42,6 @@ index 0000000..187ffd2
 +	"github.com/AlexxIT/go2rtc/pkg/core"
 +	"github.com/AlexxIT/go2rtc/pkg/webrtc"
 +	pion "github.com/pion/webrtc/v4"
-+	"github.com/stretchr/testify/require"
 +)
 +
 +// A camera sending H264, which is all an offer needs to be matched with.
@@ -56,8 +56,12 @@ index 0000000..187ffd2
 +// Offers sdp to a stream and returns the connection that was made to answer it,
 +// the stream, and the error the offer was refused with.
 +func refuse(t *testing.T, sdp string) (*pion.PeerConnection, *streams.Stream, error) {
++	t.Helper()
++
 +	api, err := webrtc.NewServerAPI("", "", &webrtc.Filters{Loopback: true})
-+	require.Nil(t, err)
++	if err != nil {
++		t.Fatal(err)
++	}
 +
 +	var pc *pion.PeerConnection
 +	previous := PeerConnection
@@ -75,7 +79,9 @@ index 0000000..187ffd2
 +	}}}})
 +
 +	_, err = ExchangeSDP(stream, sdp, "test", "")
-+	require.NotNil(t, pc)
++	if pc == nil {
++		t.Fatal("no peer connection was made")
++	}
 +	t.Cleanup(func() { _ = pc.Close() })
 +
 +	return pc, stream, err
@@ -83,29 +89,46 @@ index 0000000..187ffd2
 +
 +// How many viewers the stream says it has, as api/streams would.
 +func consumers(t *testing.T, stream *streams.Stream) int {
++	t.Helper()
++
 +	b, err := json.Marshal(stream)
-+	require.Nil(t, err)
++	if err != nil {
++		t.Fatal(err)
++	}
 +
 +	var info struct {
 +		Consumers []json.RawMessage `json:"consumers"`
 +	}
-+	require.Nil(t, json.Unmarshal(b, &info))
++	if err = json.Unmarshal(b, &info); err != nil {
++		t.Fatal(err)
++	}
 +
 +	return len(info.Consumers)
 +}
 +
 +func requireReleased(t *testing.T, pc *pion.PeerConnection, stream *streams.Stream) {
-+	require.Equal(t, pion.PeerConnectionStateClosed, pc.ConnectionState())
++	t.Helper()
++
++	if state := pc.ConnectionState(); state != pion.PeerConnectionStateClosed {
++		t.Fatalf("the connection is %s, not closed", state)
++	}
 +
 +	// The stream lets go when it hears the connection has closed, which pion
 +	// tells it from another goroutine.
-+	require.Eventually(t, func() bool { return consumers(t, stream) == 0 }, 5*time.Second, 10*time.Millisecond)
++	for deadline := time.Now().Add(5 * time.Second); consumers(t, stream) != 0; {
++		if time.Now().After(deadline) {
++			t.Fatal("the stream still has a consumer")
++		}
++		time.Sleep(10 * time.Millisecond)
++	}
 +}
 +
 +func TestUnreadableOfferIsReleased(t *testing.T) {
 +	pc, stream, err := refuse(t, "m=video 9 X 96\r\na=recvonly\r\n")
 +
-+	require.ErrorContains(t, err, "sdp: syntax error")
++	if err == nil || !strings.Contains(err.Error(), "sdp: syntax error") {
++		t.Fatalf("refused with %v", err)
++	}
 +	requireReleased(t, pc, stream)
 +}
 +
@@ -116,11 +139,13 @@ index 0000000..187ffd2
 +		"m=video 9 UDP/TLS/RTP/SAVPF 96\r\nc=IN IP4 0.0.0.0\r\na=mid:0\r\n"+
 +		"a=rtpmap:96 H264/90000\r\na=recvonly\r\n")
 +
-+	require.ErrorContains(t, err, "ice-ufrag")
++	if err == nil || !strings.Contains(err.Error(), "ice-ufrag") {
++		t.Fatalf("refused with %v", err)
++	}
 +	requireReleased(t, pc, stream)
 +}
 diff --git a/internal/webrtc/webrtc.go b/internal/webrtc/webrtc.go
-index 0f98e39..8e9978f 100644
+index b1fe71b..ab1b24c 100644
 --- a/internal/webrtc/webrtc.go
 +++ b/internal/webrtc/webrtc.go
 @@ -329,6 +329,7 @@ func ExchangeSDP(stream *streams.Stream, offer, desc, userAgent string) (answer

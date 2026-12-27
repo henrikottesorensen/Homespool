@@ -26,13 +26,13 @@ Co-Authored-By: Claude <noreply@anthropic.com>
  internal/webrtc/webrtc.go      |   6 +-
  pkg/webrtc/api.go              |  11 +++
  pkg/webrtc/certificate.go      |  31 +++++++
- pkg/webrtc/certificate_test.go | 154 +++++++++++++++++++++++++++++++++
- 4 files changed, 199 insertions(+), 3 deletions(-)
+ pkg/webrtc/certificate_test.go | 193 +++++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 238 insertions(+), 3 deletions(-)
  create mode 100644 pkg/webrtc/certificate.go
  create mode 100644 pkg/webrtc/certificate_test.go
 
 diff --git a/internal/webrtc/webrtc.go b/internal/webrtc/webrtc.go
-index 90d4f79..0f98e39 100644
+index eaa95c1..b1fe71b 100644
 --- a/internal/webrtc/webrtc.go
 +++ b/internal/webrtc/webrtc.go
 @@ -92,9 +92,9 @@ func Init() {
@@ -57,18 +57,18 @@ index 90d4f79..0f98e39 100644
  	if err != nil {
  		log.Error().Err(err).Caller().Send()
 diff --git a/pkg/webrtc/api.go b/pkg/webrtc/api.go
-index 53b4419..52caeaa 100644
+index fc6ce8e..5288947 100644
 --- a/pkg/webrtc/api.go
 +++ b/pkg/webrtc/api.go
-@@ -6,6 +6,7 @@ import (
+@@ -5,6 +5,7 @@ import (
+ 	"net"
  	"slices"
  
- 	"github.com/AlexxIT/go2rtc/pkg/core"
 +	dtlsElliptic "github.com/pion/dtls/v3/pkg/crypto/elliptic"
  	"github.com/pion/ice/v4"
  	"github.com/pion/interceptor"
  	"github.com/pion/interceptor/pkg/nack"
-@@ -135,6 +136,16 @@ func NewServerAPI(network, address string, filters *Filters) (*webrtc.API, error
+@@ -134,6 +135,16 @@ func NewServerAPI(network, address string, filters *Filters) (*webrtc.API, error
  	// fix https://github.com/pion/webrtc/pull/2407
  	s.SetDTLSInsecureSkipHelloVerify(true)
  
@@ -124,10 +124,10 @@ index 0000000..6240656
 +}
 diff --git a/pkg/webrtc/certificate_test.go b/pkg/webrtc/certificate_test.go
 new file mode 100644
-index 0000000..34734b8
+index 0000000..f291f27
 --- /dev/null
 +++ b/pkg/webrtc/certificate_test.go
-@@ -0,0 +1,154 @@
+@@ -0,0 +1,193 @@
 +package webrtc
 +
 +import (
@@ -136,13 +136,13 @@ index 0000000..34734b8
 +	"crypto/x509"
 +	"encoding/binary"
 +	"net"
++	"strings"
 +	"sync"
 +	"testing"
 +	"time"
 +
 +	dtlsElliptic "github.com/pion/dtls/v3/pkg/crypto/elliptic"
 +	"github.com/pion/webrtc/v4"
-+	"github.com/stretchr/testify/require"
 +)
 +
 +// The viewer's socket, keeping the curve of every DTLS ServerKeyExchange that
@@ -184,7 +184,9 @@ index 0000000..34734b8
 +// server chose, and the certificate it presented.
 +func handshake(t *testing.T, curves ...dtlsElliptic.Curve) (webrtc.PeerConnectionState, []dtlsElliptic.Curve, []byte) {
 +	socket, err := net.ListenPacket("udp4", "127.0.0.1:0")
-+	require.Nil(t, err)
++	if err != nil {
++		t.Fatal(err)
++	}
 +	recorder := &curveRecorder{PacketConn: socket}
 +
 +	s := webrtc.SettingEngine{}
@@ -194,17 +196,25 @@ index 0000000..34734b8
 +		s.SetDTLSEllipticCurves(curves...)
 +	}
 +	viewer, err := webrtc.NewAPI(webrtc.WithSettingEngine(s)).NewPeerConnection(webrtc.Configuration{})
-+	require.Nil(t, err)
++	if err != nil {
++		t.Fatal(err)
++	}
 +	t.Cleanup(func() { _ = viewer.Close() })
 +
 +	api, err := NewServerAPI("", "", &Filters{Loopback: true})
-+	require.Nil(t, err)
++	if err != nil {
++		t.Fatal(err)
++	}
 +	server, err := NewPeerConnection(api, webrtc.Configuration{})
-+	require.Nil(t, err)
++	if err != nil {
++		t.Fatal(err)
++	}
 +	t.Cleanup(func() { _ = server.Close() })
 +
 +	_, err = viewer.CreateDataChannel("test", nil)
-+	require.Nil(t, err)
++	if err != nil {
++		t.Fatal(err)
++	}
 +
 +	// Connected is the viewer's to say, since it is the last to finish and
 +	// the one asked for the certificate afterwards. A refused handshake is
@@ -228,27 +238,40 @@ index 0000000..34734b8
 +	})
 +
 +	offer, err := viewer.CreateOffer(nil)
-+	require.Nil(t, err)
++	if err != nil {
++		t.Fatal(err)
++	}
 +	gathered := webrtc.GatheringCompletePromise(viewer)
-+	require.Nil(t, viewer.SetLocalDescription(offer))
++	if err = viewer.SetLocalDescription(offer); err != nil {
++		t.Fatal(err)
++	}
 +	<-gathered
 +
-+	require.Nil(t, server.SetRemoteDescription(*viewer.LocalDescription()))
++	if err = server.SetRemoteDescription(*viewer.LocalDescription()); err != nil {
++		t.Fatal(err)
++	}
 +	answer, err := server.CreateAnswer(nil)
-+	require.Nil(t, err)
++	if err != nil {
++		t.Fatal(err)
++	}
 +	gathered = webrtc.GatheringCompletePromise(server)
-+	require.Nil(t, server.SetLocalDescription(answer))
++	if err = server.SetLocalDescription(answer); err != nil {
++		t.Fatal(err)
++	}
 +	<-gathered
 +
-+	require.Contains(t, server.LocalDescription().SDP, "a=setup:passive",
-+		"the answer has to take the server's side, or the curve list decides nothing")
-+	require.Nil(t, viewer.SetRemoteDescription(*server.LocalDescription()))
++	if !strings.Contains(server.LocalDescription().SDP, "a=setup:passive") {
++		t.Fatal("the answer has to take the server's side, or the curve list decides nothing")
++	}
++	if err = viewer.SetRemoteDescription(*server.LocalDescription()); err != nil {
++		t.Fatal(err)
++	}
 +
 +	var state webrtc.PeerConnectionState
 +	select {
 +	case state = <-settled:
 +	case <-time.After(30 * time.Second):
-+		require.Fail(t, "the handshake neither completed nor failed")
++		t.Fatal("the handshake neither completed nor failed")
 +	}
 +
 +	recorder.mu.Lock()
@@ -260,25 +283,41 @@ index 0000000..34734b8
 +// A viewer with pion's defaults puts X25519 first, as browsers do.
 +func TestHandshakeIsOnP384(t *testing.T) {
 +	state, agreed, der := handshake(t)
-+	require.Equal(t, webrtc.PeerConnectionStateConnected, state)
++	if state != webrtc.PeerConnectionStateConnected {
++		t.Fatalf("connection %v, want connected", state)
++	}
 +
 +	// The key agreement.
-+	require.NotEmpty(t, agreed, "no ServerKeyExchange reached the viewer")
++	if len(agreed) == 0 {
++		t.Fatal("no ServerKeyExchange reached the viewer")
++	}
 +	for _, curve := range agreed {
-+		require.Equal(t, dtlsElliptic.P384, curve)
++		if curve != dtlsElliptic.P384 {
++			t.Fatalf("agreed on %v, want P-384", curve)
++		}
 +	}
 +
 +	// The signature: the certificate the server presented.
 +	cert, err := x509.ParseCertificate(der)
-+	require.Nil(t, err)
++	if err != nil {
++		t.Fatal(err)
++	}
 +	key, ok := cert.PublicKey.(*ecdsa.PublicKey)
-+	require.True(t, ok)
-+	require.Equal(t, elliptic.P384(), key.Curve)
++	if !ok {
++		t.Fatalf("certificate key is a %T, not ECDSA", cert.PublicKey)
++	}
++	if key.Curve != elliptic.P384() {
++		t.Fatalf("certificate key is on %s, not P-384", key.Curve.Params().Name)
++	}
 +}
 +
 +func TestHandshakeRefuses256BitCurves(t *testing.T) {
 +	state, agreed, _ := handshake(t, dtlsElliptic.X25519, dtlsElliptic.P256)
 +
-+	require.Equal(t, webrtc.PeerConnectionStateFailed, state)
-+	require.Empty(t, agreed)
++	if state != webrtc.PeerConnectionStateFailed {
++		t.Fatalf("connection %v, want failed", state)
++	}
++	if len(agreed) != 0 {
++		t.Fatalf("agreed on %v, want nothing", agreed)
++	}
 +}

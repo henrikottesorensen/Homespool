@@ -342,7 +342,7 @@ public sealed class UserAdministration
         IQueryable<IdentityUserPasskey<long>> passkey = _dbContext.Set<IdentityUserPasskey<long>>()
                                                                   .Where(p => p.UserId == userId && p.CredentialId == credentialId);
 
-        string? name = (await passkey.AsNoTracking().SingleOrDefaultAsync(cancellationToken))?.Data.Name;
+        string? name = await passkey.Select(p => p.Data.Name).SingleOrDefaultAsync(cancellationToken);
 
         int revoked = await passkey.ExecuteDeleteAsync(cancellationToken);
 

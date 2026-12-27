@@ -94,15 +94,22 @@
         // or hide beyond the step itself.
         function showStep(name) {
             content.querySelectorAll("[data-drop-step]").forEach(function (step) {
-                step.classList.toggle("d-none", step.dataset.dropStep !== name);
-            });
+                const onShow = step.dataset.dropStep === name;
 
-            // The bed-clear step carries a camera view, and it arrived with this dialog rather than
-            // with the page - so camera.js has already done its binding pass and knows nothing about
-            // it. Attaching on show also means nothing polls a camera nobody has opened.
-            if (window.homespoolCameras) {
-                window.homespoolCameras.attachWithin(content);
-            }
+                step.classList.toggle("d-none", !onShow);
+
+                // The bed-clear step carries a camera view, and it arrived with this dialog rather than
+                // with the page - so camera.js has already done its binding pass and knows nothing about
+                // it. Attaching on show also means nothing polls a camera nobody has opened, and
+                // parking it when the step is left means nothing goes on polling one.
+                if (onShow && window.homespoolCameras) {
+                    window.homespoolCameras.attachWithin(step);
+                }
+
+                step.querySelectorAll("[data-camera-frame]").forEach(function (view) {
+                    view.dispatchEvent(new CustomEvent(onShow ? "camera-unparked" : "camera-parked"));
+                });
+            });
         }
 
         content.addEventListener("click", function (event) {

@@ -70,7 +70,17 @@
         return Date.now() - age;
     }
 
+    // The views already bound. The drop dialog asks again whenever its camera step is shown, and a
+    // second binding would poll beside the first.
+    const attached = new WeakSet();
+
     function attach(view) {
+        if (attached.has(view)) {
+            return;
+        }
+
+        attached.add(view);
+
         const url = view.dataset.cameraFrame;
         const image = view.querySelector(".camera-image");
         const status = view.querySelector(".camera-status");
@@ -218,8 +228,9 @@
                     // A poll already in flight when the live view took over would otherwise finish
                     // here and write its own caption over the live one - and its stale branch removes
                     // the img's src, which is the live stream's source. That is how a picture came to
-                    // sit under "Camera not answering" beside "live".
-                    if (yielded) {
+                    // sit under "Camera not answering" beside "live". A parked view has nothing to say
+                    // either, and unparking it starts the next poll.
+                    if (yielded || parked) {
                         return;
                     }
 
@@ -246,6 +257,9 @@
                 });
         }
 
+        // Ends the listeners that are not on the view itself, once the view has left the page.
+        const removed = new AbortController();
+
         // Polling carries on while the tab is hidden, so a page left open has a picture the moment
         // anybody looks at it. The browser throttles a background tab's timers, though, so the frame
         // on screen can be well over a minute old by then: its age is corrected at once rather than
@@ -255,7 +269,7 @@
                 showAge();
                 resume();
             }
-        });
+        }, { signal: removed.signal });
 
         // Live video has taken over this panel. The last frame is deliberately left where it is
         // rather than blanked: the live view puts its own picture over the top, and if it never
@@ -278,6 +292,21 @@
                 window.clearTimeout(timer);
                 timer = null;
             }
+
+            // With no caption to give its age the picture goes too: the dialogs ask whether the sheet
+            // is clear, and coming back to this one would answer with the past.
+            if (!age) {
+                lastFrameAt = 0;
+                image.classList.add("d-none");
+                image.removeAttribute("src");
+
+                if (objectUrl) {
+                    URL.revokeObjectURL(objectUrl);
+                    objectUrl = null;
+                }
+
+                show(view.dataset.labelCapturing);
+            }
         }
 
         view.addEventListener("camera-parked", park);
@@ -298,21 +327,16 @@
 
         if (dialog) {
             dialog.addEventListener("show.bs.modal", function () {
-                // The front page's drop dialog replaces its content on every drop, and the view that
+                // The drop dialog stays while its content is replaced on every drop, and the view that
                 // was in it is then nobody's.
                 if (view.isConnected) {
                     unpark();
+                } else {
+                    removed.abort();
                 }
-            });
+            }, { signal: removed.signal });
 
-            // The picture goes too. The dialog asks whether the sheet is clear, and opening on the one
-            // it was closed with would answer with the past.
-            dialog.addEventListener("hidden.bs.modal", function () {
-                park();
-                lastFrameAt = 0;
-                image.classList.add("d-none");
-                show(view.dataset.labelCapturing);
-            });
+            dialog.addEventListener("hidden.bs.modal", park, { signal: removed.signal });
         }
 
         poll();

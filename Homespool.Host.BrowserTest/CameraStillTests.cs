@@ -1,5 +1,6 @@
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 
 using AwesomeAssertions;
@@ -131,11 +132,105 @@ public sealed class CameraStillTests(Browsers browsers)
         await dialog.Locator(".btn-close").ClickAsync();
         await Expect(dialog).ToBeHiddenAsync();
         (await FramesAskedForAsync(scenario)).Should().Be(0, "the dialog is closed again");
-        await Expect(picture).ToHaveClassAsync(new Regex(@"\bd-none\b"));
+        (await picture.GetAttributeAsync("src")).Should().BeNull("an old frame kept anywhere is one that can come back");
 
         await OpenAsync(scenario, dialog);
         await Expect(picture).ToBeVisibleAsync(new() { Timeout = 15_000 });
         await Expect(picture).Not.ToHaveAttributeAsync("src", closedOn!);
+    }
+
+    /// <summary>
+    /// The drop dialog's camera is asked for pictures only while its step is on show, and once at a
+    /// time however often the step is come back to.
+    /// </summary>
+    /// <remarks>
+    /// The dialog's content is written here, in the shape of <c>_TileDrop.cshtml</c>: the server offers
+    /// the camera's step only for a printer that is connected.
+    /// </remarks>
+    [Theory]
+    [InlineData(Browsers.Chromium)]
+    [InlineData(Browsers.WebKit)]
+    public async Task TheDropDialogAsksForPicturesOnlyOnItsCameraStep(string engine)
+    {
+        await using CameraScenario scenario = await CameraScenario.OpenAsync(browsers, engine, "still-drop", FakeCamera.Jpeg);
+
+        IPage page = scenario.Page;
+        string? frame = await scenario.View.GetAttributeAsync("data-camera-frame");
+
+        await page.RouteAsync("**/*handler=Conflicts*", route => route.FulfillAsync(new()
+        {
+            ContentType = "text/html",
+            Body = $"""
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                <div data-drop-step="action"><button type="button" data-drop-goto="ready">Ready</button></div>
+                <div data-drop-step="ready" class="d-none">
+                    <div class="camera-view" data-camera-frame="{frame}" data-label-capturing="Capturing">
+                        <img class="camera-image d-none" alt="" /><div class="camera-status"></div>
+                    </div>
+                    <button type="button" data-drop-goto="action">Back</button>
+                </div>
+                """,
+        }));
+
+        await page.GotoAsync("/");
+
+        int asked = 0;
+        page.Request += (_, request) =>
+        {
+            if (request.Url.EndsWith("/frame", System.StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref asked);
+            }
+        };
+
+        ILocator dialog = page.Locator("[data-drop-dialog]");
+        ILocator picture = dialog.Locator(".camera-image");
+
+        await DropAsync();
+        (await AskedAsync()).Should().Be(0, "the camera's step has not been shown");
+
+        await dialog.Locator("[data-drop-goto=ready]").ClickAsync();
+        await Expect(picture).ToBeVisibleAsync(new() { Timeout = 15_000 });
+
+        await dialog.Locator("[data-drop-goto=action]").ClickAsync();
+        (await AskedAsync()).Should().Be(0, "the camera's step has been left");
+        (await picture.GetAttributeAsync("src")).Should().BeNull("an old frame kept anywhere is one that can come back");
+
+        await dialog.Locator("[data-drop-goto=ready]").ClickAsync();
+        await Expect(picture).ToBeVisibleAsync(new() { Timeout = 15_000 });
+        (await AskedAsync()).Should().BeInRange(1, 3, "one poll every two seconds is at most three");
+
+        await dialog.Locator(".btn-close").ClickAsync();
+        await Expect(dialog).ToBeHiddenAsync();
+        (await AskedAsync()).Should().Be(0, "the dialog is closed");
+
+        // The next drop brings a new view, and the one before it stays quiet.
+        await DropAsync();
+        (await AskedAsync()).Should().Be(0, "the new camera's step has not been shown");
+
+        async Task DropAsync()
+        {
+            IJSHandle files = await page.EvaluateHandleAsync("""
+                () => {
+                    const transfer = new DataTransfer();
+                    transfer.items.add(new File(["G28"], "part.gcode"));
+                    return transfer;
+                }
+                """);
+
+            await page.Locator("[data-drop-target]").First.DispatchEventAsync("drop", new { dataTransfer = files });
+            await Expect(dialog.Locator("[data-drop-goto=ready]")).ToBeVisibleAsync();
+        }
+
+        // Over a little more than two polls' time, after a moment for one already on its way.
+        async Task<int> AskedAsync()
+        {
+            await Task.Delay(500);
+            int before = Volatile.Read(ref asked);
+            await Task.Delay(4500);
+
+            return Volatile.Read(ref asked) - before;
+        }
     }
 
     /// <summary>

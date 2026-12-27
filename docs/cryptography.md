@@ -51,7 +51,7 @@ They age differently, and that decides what is urgent.
 
 | Where | Was | Is now |
 |---|---|---|
-| Key agreement on every people-facing TLS listener (`nginx/homespool-http.conf`) | `X25519MLKEM768`, then X25519, P-256, P-384 | `X25519MLKEM768`, then P-384 or X448 |
+| Key agreement on every people-facing TLS listener (`nginx/homespool-http.conf`) | `X25519MLKEM768`, then X25519, P-256, P-384 | `X25519MLKEM768`, then P-384, then X448, in our order |
 | Key agreement on the connections the application opens itself: mail servers, push services, identity providers and Prusa (`Homespool.Host/openssl-groups.cnf`) | X25519, P-256, then larger curves | `X25519MLKEM768`, then P-384, X448 and P-521, with X25519 and P-256 last |
 | The SSH key the Pi image's documentation tells people to make | ed25519 | ECDSA P-384 |
 | Key agreement for live camera view (`go2rtc/patches/0006`) | X25519 | P-384 |
@@ -66,7 +66,9 @@ which is one, has P-384.
 X448 is beside P-384 as its equal, not its fallback. It is not a 256-bit curve, and that the advisory
 is not reported to name it says little, since the NSA's list never had it. Few servers or clients have
 it. The ones that do are mostly OpenSSL, whose versions before 3.5 have no hybrid and rank X448 above
-P-384, so to nginx those now agree X448.
+P-384. nginx takes P-384 from those all the same, because it goes by its own order: that is set for the
+cipher, ChaCha20-Poly1305 first for the sake of a CPU without AES instructions, and covers the curve too.
+It also means a client that offers the hybrid gets it, wherever in its list it stands.
 
 On the application's own connections the 256-bit curves stay, as a last resort, because there the other
 end is a server somebody else runs. One that has nothing larger would refuse the connection, and so

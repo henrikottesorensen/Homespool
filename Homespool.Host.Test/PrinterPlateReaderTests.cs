@@ -197,14 +197,17 @@ public sealed class PrinterPlateReaderTests : IDisposable
 
         // Act
         _clock.Advance(PrinterPlateReader.RetryAfter + TimeSpan.FromSeconds(1));
-        await Task.Delay(100, TestContext.Current.CancellationToken);
 
-        PlateReading afterGivingUp = reader.Read(PrinterId, jobId: 7);
-        reader.Request(PrinterId, jobId: 7);
+        // Assert - requested as telemetry does, over and over: a request made while the first question
+        // is still being given up on does nothing, and only one made after it asks again.
+        await WaitUntilAsync(() =>
+        {
+            reader.Request(PrinterId, jobId: 7);
 
-        // Assert
-        afterGivingUp.Settled.Should().BeFalse();
-        await WaitUntilAsync(() => Volatile.Read(ref asked) == 2);
+            return Volatile.Read(ref asked) == 2;
+        });
+
+        reader.Read(PrinterId, jobId: 7).Settled.Should().BeFalse("giving up is not an answer");
     }
 
     /// <summary>

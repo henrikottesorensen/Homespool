@@ -972,6 +972,11 @@ public sealed class FakePrinterIntegrationTests : IAsyncLifetime
     /// the server serves the new transfer rather than the abandoned one. The dropped transfer's file
     /// handle dies with the connection.
     /// </summary>
+    /// <remarks>
+    /// <b>The first printer stops taking chunks, which is what makes the drop mid-transfer.</b> Left to
+    /// itself it can have the whole file before the connection closes; the server then releases the
+    /// offer, as it should, and the second transfer is refused.
+    /// </remarks>
     [Fact]
     public async Task ATransferSurvivesTheConnectionDroppingUnderIt()
     {
@@ -987,7 +992,9 @@ public sealed class FakePrinterIntegrationTests : IAsyncLifetime
             OriginalSize = content.Length,
         };
 
-        await using (FakePrinterClient dropped = new(identity, TimeProvider.System))
+        StopsTakingChunksPolicy stalling = new(new FirmwareFaithfulPolicy(identity, TimeProvider.System), taken: 2);
+
+        await using (FakePrinterClient dropped = new(identity, TimeProvider.System, new FakePrinterOptions { Policy = stalling }))
         {
             dropped.Token = token;
             await dropped.ConnectAsync(ConnectViaTestServerAsync, TestContext.Current.CancellationToken);
@@ -995,6 +1002,11 @@ public sealed class FakePrinterIntegrationTests : IAsyncLifetime
             await WaitUntilConnectedAsync(printerId);
 
             await SendCommandAsync(printerId, userId, command);
+            await stalling.Stalled.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+            dropped.Device.Transfer.Should().NotBeNull("the connection has to drop while the transfer is still open");
+            dropped.Device.Transfer!.ValidSize.Should().BeInRange(1, content.Length - 1);
+
             await dropped.CloseAsync(TestContext.Current.CancellationToken);
             await droppedRun.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         }
@@ -1013,6 +1025,32 @@ public sealed class FakePrinterIntegrationTests : IAsyncLifetime
         transfer.Content.ToArray().Should().Equal(content);
 
         await EndRunAsync(reconnected, run);
+    }
+
+    /// <summary>
+    /// A printer that takes the first chunks of a transfer and then no more, so the transfer is part way
+    /// through for as long as a test needs it to be.
+    /// </summary>
+    private sealed class StopsTakingChunksPolicy(CommandAnswerPolicy inner, int taken) : CommandAnswerPolicy
+    {
+        private readonly TaskCompletionSource _stalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _chunks;
+
+        /// <summary>Completes when the first chunk it does not take has arrived.</summary>
+        public Task Stalled => _stalled.Task;
+
+        /// <inheritdoc/>
+        public override IReadOnlyList<PlannedReply> Answer(ServerCommandFrame frame, FakeDevice device)
+        {
+            if (frame.Kind is not ServerCommandKind.TransferChunk || _chunks++ < taken)
+            {
+                return inner.Answer(frame, device);
+            }
+
+            _stalled.TrySetResult();
+
+            return [];
+        }
     }
 
     private static byte[] Content(int length)

@@ -9,9 +9,10 @@
 # No test framework, for the reason tests/setup-env.test.sh gives at length.
 #
 # curl is a stub on PATH that answers from files: releases.json for the list and <tag>.h for a
-# release's header, with 404 for a file that is not there and 503 for one named <file>.unavailable. jq is real, because picking the releases is jq. The listener's configuration is
-# written here, except in the one test that reads the real one, so that no test turns on which
-# ciphersuites are deployed.
+# release's header, with 404 for a file that is not there and 503 for one named <file>.unavailable. As
+# GitHub does, it wraps a header in JSON unless asked for the raw file. jq is real, because picking
+# the releases is jq. The listener's configuration is written here, except in the one test that reads
+# the real one, so that no test turns on which ciphersuites are deployed.
 set -uo pipefail
 
 tests_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -72,9 +73,11 @@ test_case() {
 #!/bin/sh
 printf '%s\n' "$*" >> "$STUB_DIR/curl.log"
 output=""
+accept=""
 while [ $# -gt 0 ]; do
     case "$1" in
         -o) output="$2"; shift ;;
+        -H) accept="$2"; shift ;;
         --config) cat >> "$STUB_DIR/config.log"; shift ;;
         https://*) url="$1" ;;
     esac
@@ -90,7 +93,11 @@ esac
 [ ! -f "$source.unavailable" ] || { printf 503; exit 22; }
 [ -f "$source" ] || { printf 404; exit 22; }
 printf 200
-cat "$source" > "$output"
+case "$url $accept" in
+    */contents/*" Accept: application/vnd.github.raw+json") cat "$source" > "$output" ;;
+    */contents/*) printf '{"encoding": "base64", "content": "I3ByYWdtYSBvbmNlCg=="}\n' > "$output" ;;
+    *) cat "$source" > "$output" ;;
+esac
 STUB
     chmod 755 "$scratch/bin/curl"
 

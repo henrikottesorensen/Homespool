@@ -1319,31 +1319,17 @@ public class PrinterConnectionActorTests
     [Fact]
     public async Task AnUnconfirmedHeaterChangeOfOursGivesWayToTheLastReportAfterTheWindow()
     {
-        // Arrange
-        List<byte[]> sentFrames = [];
-        List<ISendableCommand> sent = [];
-        RecordingTelemetrySink sink = new();
-
-        // Two seconds, so the half that has to land inside it does on a loaded machine too.
-        TimeSpan window = TimeSpan.FromSeconds(2);
-        PrinterConnectionActor actor = NewActor(RecordingConnection(sentFrames, sent), sink,
-                                                responseTimeout: TimeSpan.FromSeconds(30), heaterWindow: window);
-
-        await ReportAsync(actor, sink, nozzle: 0f);
-        await FinishAsync(actor, sent, sentFrames, new SetNozzleTemperature(215));
+        // Arrange - a window each, one that cannot pass during the test and one that is waited out, so
+        // a slow machine can only make each half surer
+        TimeSpan passing = TimeSpan.FromMilliseconds(50);
 
         // Act
-        ISendableCommand withinWindow = await SendAndForgetAsync(actor, sent, sentFrames);
-
-        await Task.Delay(window * 2, TestContext.Current.CancellationToken);
-        ISendableCommand afterWindow = await SendAndForgetAsync(actor, sent, sentFrames);
+        ISendableCommand withinWindow = await UnloadAfterOurHeaterChangeAsync(window: TimeSpan.FromHours(1), wait: TimeSpan.Zero);
+        ISendableCommand afterWindow = await UnloadAfterOurHeaterChangeAsync(window: passing, wait: passing * 2);
 
         // Assert
         withinWindow.Should().BeOfType<UnloadFilamentAt>().Which.NozzleAfterwards.Should().Be(215, "our own change, not yet reported");
         afterWindow.Should().BeOfType<UnloadFilamentAt>().Which.NozzleAfterwards.Should().Be(0, "nothing confirmed it, so the printer's last word stands");
-
-        actor.Complete();
-        await Eventually(actor.Completion);
     }
 
     /// <summary>
@@ -1502,6 +1488,30 @@ public class PrinterConnectionActorTests
 
         await actor.PostAsync(TelemetryTargeting(nozzle, bed: 0f), CancellationToken.None);
         await WaitUntilAsync(() => sink.TelemetryCalls.Count == before + 1);
+    }
+
+    /// <summary>
+    /// Sets the nozzle to 215 on a printer that last reported 0, unloads after <paramref name="wait"/>
+    /// with no report between, and returns the unload as it went out.
+    /// </summary>
+    private static async Task<ISendableCommand> UnloadAfterOurHeaterChangeAsync(TimeSpan window, TimeSpan wait)
+    {
+        List<byte[]> sentFrames = [];
+        List<ISendableCommand> sent = [];
+        RecordingTelemetrySink sink = new();
+        PrinterConnectionActor actor = NewActor(RecordingConnection(sentFrames, sent), sink,
+                                                responseTimeout: TimeSpan.FromSeconds(30), heaterWindow: window);
+
+        await ReportAsync(actor, sink, nozzle: 0f);
+        await FinishAsync(actor, sent, sentFrames, new SetNozzleTemperature(215));
+        await Task.Delay(wait, TestContext.Current.CancellationToken);
+
+        ISendableCommand unload = await SendAndForgetAsync(actor, sent, sentFrames);
+
+        actor.Complete();
+        await Eventually(actor.Completion);
+
+        return unload;
     }
 
     /// <summary>Sends <paramref name="command"/> and has the printer finish it.</summary>

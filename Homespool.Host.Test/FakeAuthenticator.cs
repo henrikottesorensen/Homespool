@@ -13,7 +13,7 @@ using System.Text.Json;
 namespace Homespool.Host.Test;
 
 /// <summary>
-/// A WebAuthn authenticator in a class: one ES256 key pair, one credential id, and the two ceremonies
+/// A WebAuthn authenticator in a class: one key pair, one credential id, and the two ceremonies
 /// a browser would run on its behalf. It takes the options JSON the server produced and answers with
 /// the credential JSON the server expects back, which is what lets the whole passkey path be driven
 /// in-process with no browser and no hardware.
@@ -26,21 +26,57 @@ namespace Homespool.Host.Test;
 /// and says which step it expects to fail.
 /// </para>
 /// <para>
-/// <b>Only ES256</b>, the algorithm every platform authenticator offers first. The engine's own test
-/// suite covers the other algorithms; what this project's tests need is a credential that verifies,
-/// not coverage of the key-decoding table.
+/// <b>ES256 on P-256 unless told otherwise</b>, which is what most platform authenticators have. The
+/// algorithm and the size of the key are given separately, so a key can be given an algorithm that
+/// does not go with it.
 /// </para>
 /// </remarks>
 internal sealed class FakeAuthenticator : IDisposable
 {
-    private const int CoseAlgorithmEs256 = -7;
+    private const int Es256 = -7;
+    private const int Es384 = -35;
+    private const int Es512 = -36;
+    private const int Ps384 = -38;
+    private const int Rs256 = -257;
+    private const int Rs384 = -258;
 
     private static readonly byte[] Aaguid = new byte[16];
 
     // An empty CBOR map: the "none" attestation format carries no statement.
     private static readonly byte[] EmptyAttestationStatement = [0xA0];
 
-    private readonly ECDsa _key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+    private readonly int _algorithm;
+    private readonly ECDsa? _ecdsa;
+    private readonly RSA? _rsa;
+
+    /// <summary>An authenticator holding one new key.</summary>
+    /// <param name="algorithm">
+    /// The COSE algorithm the credential names, one of the six a new passkey may use. PS384, RS256 and
+    /// RS384 get an RSA key and the rest an elliptic-curve one.
+    /// </param>
+    /// <param name="keyBits">The size of the key it really has: 256, 384 or 521 for a curve, the modulus for RSA.</param>
+    public FakeAuthenticator(int algorithm = Es256, int keyBits = 256)
+    {
+        _algorithm = algorithm;
+
+        switch (algorithm)
+        {
+            case Ps384 or Rs256 or Rs384:
+                _rsa = RSA.Create(keyBits);
+                break;
+            case Es256 or Es384 or Es512:
+                _ecdsa = ECDsa.Create(keyBits switch
+                {
+                    256 => ECCurve.NamedCurves.nistP256,
+                    384 => ECCurve.NamedCurves.nistP384,
+                    521 => ECCurve.NamedCurves.nistP521,
+                    _ => throw new ArgumentOutOfRangeException(nameof(keyBits), keyBits, "Not a curve."),
+                });
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(algorithm), algorithm, "Not an algorithm this authenticator has.");
+        }
+    }
 
     /// <summary>The credential id: what the server files the public key under.</summary>
     public byte[] CredentialId { get; } = RandomNumberGenerator.GetBytes(16);
@@ -122,7 +158,7 @@ internal sealed class FakeAuthenticator : IDisposable
         byte[] clientDataJson = MakeClientDataJson("webauthn.get", challenge);
         byte[] clientDataHash = SHA256.HashData(clientDataJson);
         byte[] signed = [.. authenticatorData, .. clientDataHash];
-        byte[] signature = _key.SignData(signed, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+        byte[] signature = Sign(signed);
 
         string userHandleJson = userHandle is null ?
             "null" :
@@ -147,7 +183,22 @@ internal sealed class FakeAuthenticator : IDisposable
 
     public void Dispose()
     {
-        _key.Dispose();
+        _ecdsa?.Dispose();
+        _rsa?.Dispose();
+    }
+
+    private byte[] Sign(byte[] data)
+    {
+        HashAlgorithmName hash = _algorithm switch
+        {
+            Es256 or Rs256 => HashAlgorithmName.SHA256,
+            Es384 or Ps384 or Rs384 => HashAlgorithmName.SHA384,
+            _ => HashAlgorithmName.SHA512,
+        };
+
+        return _rsa is null ?
+            _ecdsa!.SignData(data, hash, DSASignatureFormat.Rfc3279DerSequence) :
+            _rsa.SignData(data, hash, _algorithm == Ps384 ? RSASignaturePadding.Pss : RSASignaturePadding.Pkcs1);
     }
 
     private byte[] MakeClientDataJson(string type, string challenge)
@@ -220,23 +271,44 @@ internal sealed class FakeAuthenticator : IDisposable
         return writer.Encode();
     }
 
-    /// <summary>A COSE_Key for an EC2 P-256 public key: kty, alg, crv, x, y, in canonical order.</summary>
+    /// <summary>
+    /// The public key as a COSE_Key, in canonical order: kty, alg, crv, x, y for a curve, and kty, alg,
+    /// n, e for RSA.
+    /// </summary>
     private byte[] EncodeCosePublicKey()
     {
         const int KeyTypeEc2 = 2;
-        const int CurveP256 = 1;
-
-        ECParameters parameters = _key.ExportParameters(includePrivateParameters: false);
+        const int KeyTypeRsa = 3;
 
         CborWriter writer = new(CborConformanceMode.Ctap2Canonical);
+
+        if (_rsa is not null)
+        {
+            RSAParameters rsa = _rsa.ExportParameters(includePrivateParameters: false);
+
+            writer.WriteStartMap(4);
+            writer.WriteInt32(1);
+            writer.WriteInt32(KeyTypeRsa);
+            writer.WriteInt32(3);
+            writer.WriteInt32(_algorithm);
+            writer.WriteInt32(-1);
+            writer.WriteByteString(rsa.Modulus!);
+            writer.WriteInt32(-2);
+            writer.WriteByteString(rsa.Exponent!);
+            writer.WriteEndMap();
+
+            return writer.Encode();
+        }
+
+        ECParameters parameters = _ecdsa!.ExportParameters(includePrivateParameters: false);
 
         writer.WriteStartMap(5);
         writer.WriteInt32(1);
         writer.WriteInt32(KeyTypeEc2);
         writer.WriteInt32(3);
-        writer.WriteInt32(CoseAlgorithmEs256);
+        writer.WriteInt32(_algorithm);
         writer.WriteInt32(-1);
-        writer.WriteInt32(CurveP256);
+        writer.WriteInt32(_ecdsa.KeySize switch { 256 => 1, 384 => 2, _ => 3 });
         writer.WriteInt32(-2);
         writer.WriteByteString(parameters.Q.X!);
         writer.WriteInt32(-3);

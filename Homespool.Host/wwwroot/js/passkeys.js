@@ -44,19 +44,20 @@
     }
 
     // The algorithms an authenticator is asked for, in the order it is asked: COSE's ES512
-    // (P-521), ES384 (P-384), PS384 and RS384 (RSA under SHA-384), and last ES256 (P-256). It
-    // takes the first it can do, so a security key that has a larger curve uses it, one that has
-    // RSA and no larger curve uses that, and everything else lands on P-256 as before.
+    // (P-521), ES384 (P-384), PS384 and RS384 (RSA under SHA-384), RS256 (RSA under SHA-256), and
+    // last ES256 (P-256). It takes the first it can do, so a security key that has a larger curve
+    // uses it, one that has RSA and no larger curve uses that - Windows Hello among them, whose RSA
+    // is RS256 alone - and everything else lands on P-256.
     //
     // THE ORDER IS DECIDED HERE, BECAUSE THE SERVER CANNOT. Which algorithms are allowed is the
-    // server's rule - IdentityConfiguration.PasskeyAlgorithms, the same five - and it sends only
+    // server's rule - IdentityConfiguration.PasskeyAlgorithms, the same six - and it sends only
     // those. But the framework sends them in an order of its own, P-256 first, with nothing that
     // moves an entry, and it checks a new credential's algorithm against the set and not against
     // the order. So the order is the page's to choose. An algorithm the server did not send is
     // never added: it would make a passkey the server then refuses.
     //
     // docs/cryptography.md has why a 256-bit curve is the last resort and not simply gone.
-    const OFFERED_ALGORITHMS = [-36, -35, -38, -258, -7];
+    const OFFERED_ALGORITHMS = [-36, -35, -38, -258, -257, -7];
 
     function offered(parameters) {
         return parameters.filter(function (parameter) {

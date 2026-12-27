@@ -68,8 +68,8 @@ public sealed record PasskeyPublicKey
     };
 
     /// <summary>
-    /// Reads the key out of <paramref name="coseKey"/>, or returns null for something that is neither
-    /// an elliptic-curve nor an RSA key.
+    /// Reads the key out of <paramref name="coseKey"/>, or returns null for something that is not one
+    /// elliptic-curve or RSA key and nothing more.
     /// </summary>
     public static PasskeyPublicKey? Read(ReadOnlyMemory<byte> coseKey)
     {
@@ -94,7 +94,7 @@ public sealed record PasskeyPublicKey
                         algorithm = reader.ReadInt32();
                         break;
                     case CurveOrModulusLabel when reader.PeekState() == CborReaderState.ByteString:
-                        rsaBits = (int)new BigInteger(reader.ReadByteString(), isUnsigned: true, isBigEndian: true).GetBitLength();
+                        rsaBits = checked((int)new BigInteger(reader.ReadByteString(), isUnsigned: true, isBigEndian: true).GetBitLength());
                         break;
                     case CurveOrModulusLabel:
                         curve = reader.ReadInt32();
@@ -103,6 +103,13 @@ public sealed record PasskeyPublicKey
                         reader.SkipValue();
                         break;
                 }
+            }
+
+            reader.ReadEndMap();
+
+            if (reader.BytesRemaining != 0)
+            {
+                return null;
             }
         }
         catch (Exception malformed) when (malformed is CborContentException or InvalidOperationException or OverflowException)

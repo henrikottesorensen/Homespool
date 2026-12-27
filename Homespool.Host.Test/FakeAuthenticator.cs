@@ -34,6 +34,8 @@ namespace Homespool.Host.Test;
 internal sealed class FakeAuthenticator : IDisposable
 {
     private const int Es256 = -7;
+    private const int Es384 = -35;
+    private const int Es512 = -36;
     private const int Ps384 = -38;
     private const int Rs256 = -257;
     private const int Rs384 = -258;
@@ -48,25 +50,31 @@ internal sealed class FakeAuthenticator : IDisposable
     private readonly RSA? _rsa;
 
     /// <summary>An authenticator holding one new key.</summary>
-    /// <param name="algorithm">The COSE algorithm the credential names. An RSA one gets an RSA key.</param>
+    /// <param name="algorithm">
+    /// The COSE algorithm the credential names, one of the six a new passkey may use. PS384, RS256 and
+    /// RS384 get an RSA key and the rest an elliptic-curve one.
+    /// </param>
     /// <param name="keyBits">The size of the key it really has: 256, 384 or 521 for a curve, the modulus for RSA.</param>
     public FakeAuthenticator(int algorithm = Es256, int keyBits = 256)
     {
         _algorithm = algorithm;
 
-        if (algorithm is Ps384 or Rs256 or Rs384)
+        switch (algorithm)
         {
-            _rsa = RSA.Create(keyBits);
-        }
-        else
-        {
-            _ecdsa = ECDsa.Create(keyBits switch
-            {
-                256 => ECCurve.NamedCurves.nistP256,
-                384 => ECCurve.NamedCurves.nistP384,
-                521 => ECCurve.NamedCurves.nistP521,
-                _ => throw new ArgumentOutOfRangeException(nameof(keyBits), keyBits, "Not a curve."),
-            });
+            case Ps384 or Rs256 or Rs384:
+                _rsa = RSA.Create(keyBits);
+                break;
+            case Es256 or Es384 or Es512:
+                _ecdsa = ECDsa.Create(keyBits switch
+                {
+                    256 => ECCurve.NamedCurves.nistP256,
+                    384 => ECCurve.NamedCurves.nistP384,
+                    521 => ECCurve.NamedCurves.nistP521,
+                    _ => throw new ArgumentOutOfRangeException(nameof(keyBits), keyBits, "Not a curve."),
+                });
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(algorithm), algorithm, "Not an algorithm this authenticator has.");
         }
     }
 
@@ -184,8 +192,8 @@ internal sealed class FakeAuthenticator : IDisposable
         HashAlgorithmName hash = _algorithm switch
         {
             Es256 or Rs256 => HashAlgorithmName.SHA256,
-            -36 => HashAlgorithmName.SHA512,
-            _ => HashAlgorithmName.SHA384,
+            Es384 or Ps384 or Rs384 => HashAlgorithmName.SHA384,
+            _ => HashAlgorithmName.SHA512,
         };
 
         return _rsa is null ?

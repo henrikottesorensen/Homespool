@@ -157,6 +157,35 @@ public sealed class PasskeysPageTests : IDisposable
               .Which.StructuredState.Should().Contain(property => property.Key == "Reason" && property.Value == reason);
     }
 
+    /// <summary>
+    /// A ceremony answered from another account's session is the more serious of the two refusals, so it
+    /// is the one logged when the key would have been refused as well.
+    /// </summary>
+    [Fact]
+    public async Task ACeremonyForAnotherAccountIsWarnedAboutWhateverTheKeyIs()
+    {
+        // Arrange
+        await using Rig rig = await Rig.CreateAsync(this);
+        HSUser owner = await rig.AddUserAsync("owner@example.com");
+        HSUser other = await rig.AddUserAsync("other@example.com");
+        using FakeAuthenticator authenticator = new(-36, 256);
+        FakeLogger<PasskeysModel> logger = new();
+
+        (PasskeysModel begin, DefaultHttpContext beginRequest) = rig.NewModel(owner);
+        ContentResult options = (await begin.OnPostBeginRegistrationAsync(CancellationToken.None)).Should().BeOfType<ContentResult>().Subject;
+        (PasskeysModel register, _) = rig.NewModel(other, cookie: Rig.CookieOf(beginRequest), logger: logger);
+
+        // Act
+        IActionResult result = await register.OnPostRegisterAsync(authenticator.Attest(options.Content!));
+
+        // Assert
+        result.Should().BeOfType<PageResult>();
+        (await rig.Users.GetPasskeysAsync(other)).Should().BeEmpty();
+        FakeLogRecord refusal = logger.Collector.GetSnapshot().Should().ContainSingle().Subject;
+        refusal.Level.Should().Be(LogLevel.Warning);
+        refusal.StructuredState.Should().Contain(property => property.Key == "CeremonyUserId" && property.Value == owner.Id.ToString(CultureInfo.InvariantCulture));
+    }
+
     [Fact]
     public async Task RegisteringMailsTheOwnerWithoutThePasskeysName()
     {

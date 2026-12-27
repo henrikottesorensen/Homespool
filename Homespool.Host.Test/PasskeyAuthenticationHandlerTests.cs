@@ -656,8 +656,8 @@ public sealed class PasskeyAuthenticationHandlerTests : IDisposable
 
     /// <summary>
     /// A credential on an algorithm that is not allowed is refused at registration, whatever the page
-    /// asked the authenticator for. Shown with the fake authenticator's own ES256 taken off the list,
-    /// since ES256 is the one algorithm it has.
+    /// asked the authenticator for. Shown with ES256 taken off the list, which is what the fake
+    /// authenticator uses unless told otherwise.
     /// </summary>
     [Fact]
     public async Task ACredentialOnAnAlgorithmThatIsNotAllowedIsNotRegistered()

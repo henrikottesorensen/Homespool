@@ -268,18 +268,6 @@ public class PasskeysModel : StatusMessagePageModel
             return Refused();
         }
 
-        // The engine has checked which algorithm the key names, and not what the key is.
-        PasskeyPublicKey? key = PasskeyPublicKey.Read(attested.Passkey!.PublicKey);
-
-        if (key is null || key.Refusal is not null)
-        {
-            _logger.LogInformation("Passkey registration refused for user {UserId}: {Reason}.",
-                                   user.Id,
-                                   key is null ? "the public key could not be read" : key.Refusal);
-
-            return Refused();
-        }
-
         // The ceremony was started for this account and the cookie is bound to this browser, so the
         // entity the engine hands back can only be this account's. Checked anyway: a mismatch here
         // would mean the ceremony state was not ours, and storing a credential under the wrong
@@ -289,6 +277,18 @@ public class PasskeysModel : StatusMessagePageModel
             _logger.LogWarning("Passkey registration refused: the ceremony named user {CeremonyUserId}, the session is user {UserId}.",
                                attested.UserEntity.Id,
                                user.Id);
+
+            return Refused();
+        }
+
+        // The engine has checked which algorithm the key names, and not what the key is.
+        PasskeyPublicKey? key = PasskeyPublicKey.Read(attested.Passkey!.PublicKey);
+
+        if (key is null || key.Refusal is not null)
+        {
+            _logger.LogInformation("Passkey registration refused for user {UserId}: {Reason}.",
+                                   user.Id,
+                                   key is null ? "the public key could not be read" : key.Refusal);
 
             return Refused();
         }

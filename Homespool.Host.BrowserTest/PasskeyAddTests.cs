@@ -96,8 +96,8 @@ public sealed class PasskeyAddTests(Browsers browsers)
     }
 
     /// <summary>
-    /// The authenticator is asked for the larger curves first, then RSA under SHA-384, and P-256
-    /// last - and for nothing else, whatever the server listed and in whatever order.
+    /// The authenticator is asked for the larger curves first, then RSA under SHA-384 and
+    /// SHA-256, and P-256 last - and for nothing else, whatever the server listed and in whatever order.
     /// </summary>
     /// <remarks>
     /// The framework lists P-256 first and has no option that moves it, so the page narrows and

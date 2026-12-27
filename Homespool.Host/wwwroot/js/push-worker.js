@@ -7,25 +7,27 @@
 (function () {
     "use strict";
 
-    const home = new URL("/", self.location.origin).href;
+    const worker = /** @type {ServiceWorkerGlobalScope} */ (/** @type {unknown} */ (self));
+    const home = new URL("/", worker.location.origin).href;
 
     // Only somewhere on this deployment. The payload is ours and encrypted to this browser, but a
     // notification is not the place to find out otherwise.
+    /** @param {unknown} url */
     function onThisSite(url) {
         if (typeof url !== "string") {
             return home;
         }
 
         try {
-            const resolved = new URL(url, self.location.origin);
+            const resolved = new URL(url, worker.location.origin);
 
-            return resolved.origin === self.location.origin ? resolved.href : home;
+            return resolved.origin === worker.location.origin ? resolved.href : home;
         } catch {
             return home;
         }
     }
 
-    self.addEventListener("push", function (event) {
+    worker.addEventListener("push", function (event) {
         let message;
 
         try {
@@ -35,6 +37,7 @@
         }
 
         const title = typeof message.title === "string" && message.title.length > 0 ? message.title : "Homespool";
+        /** @type {NotificationOptions} */
         const options = {
             body: typeof message.body === "string" ? message.body : "",
             icon: "/img/apple-touch-icon.png",
@@ -47,21 +50,21 @@
 
         // Always shown: a push that shows nothing is one the browser holds against the site, and may
         // end the subscription for.
-        event.waitUntil(self.registration.showNotification(title, options));
+        event.waitUntil(worker.registration.showNotification(title, options));
     });
 
-    self.addEventListener("notificationclick", function (event) {
+    worker.addEventListener("notificationclick", function (event) {
         const url = event.notification.data && event.notification.data.url ? event.notification.data.url : home;
 
         event.notification.close();
 
-        event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true })
+        event.waitUntil(worker.clients.matchAll({ type: "window", includeUncontrolled: true })
             .then(function (windows) {
                 const open = windows.find(function (client) {
                     return client.url === url && "focus" in client;
                 });
 
-                return open ? open.focus() : self.clients.openWindow(url);
+                return open ? open.focus() : worker.clients.openWindow(url);
             }));
     });
 })();

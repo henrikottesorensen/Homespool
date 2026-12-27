@@ -21,6 +21,7 @@
     const OPEN_BODY_CLASS = "camera-maximised-open";
     const OPEN_VIEW_CLASS = "camera-view-maximised";
 
+    /** @param {() => void} fn */
     function ready(fn) {
         if (document.readyState !== "loading") {
             fn();
@@ -29,7 +30,9 @@
         }
     }
 
+    /** @param {HTMLElement} view */
     function attach(view) {
+        /** @type {HTMLButtonElement & { dataset: { labelMaximise: string, labelRestore: string } } | null} */
         const button = view.querySelector(".camera-maximise");
 
         if (!button) {
@@ -40,19 +43,19 @@
         button.hidden = false;
         button.classList.remove("d-none");
 
-        function open() {
+        const open = function () {
             view.classList.add(OPEN_VIEW_CLASS);
             document.body.classList.add(OPEN_BODY_CLASS);
             button.setAttribute("aria-label", button.dataset.labelRestore);
             button.title = button.dataset.labelRestore;
-        }
+        };
 
-        function close() {
+        const close = function () {
             view.classList.remove(OPEN_VIEW_CLASS);
             document.body.classList.remove(OPEN_BODY_CLASS);
             button.setAttribute("aria-label", button.dataset.labelMaximise);
             button.title = button.dataset.labelMaximise;
-        }
+        };
 
         function isOpen() {
             return view.classList.contains(OPEN_VIEW_CLASS);
@@ -98,6 +101,7 @@
     }
 
     ready(function () {
+        /** @type {NodeListOf<HTMLElement>} */
         const views = document.querySelectorAll("[data-camera-frame]");
 
         for (let i = 0; i < views.length; i++) {

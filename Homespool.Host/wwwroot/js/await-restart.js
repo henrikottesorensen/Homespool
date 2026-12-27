@@ -17,8 +17,8 @@
         return;
     }
 
-    const probe = status.getAttribute("data-await-restart");
-    const destination = status.getAttribute("data-await-restart-then");
+    const probe = /** @type {string} */ (status.getAttribute("data-await-restart"));
+    const destination = /** @type {string} */ (status.getAttribute("data-await-restart-then"));
     const interval = 2000;
     let wentDown = false;
 

@@ -27,6 +27,7 @@
 (function () {
     "use strict";
 
+    /** @param {() => void} fn */
     function ready(fn) {
         if (document.readyState !== "loading") {
             fn();
@@ -35,22 +36,24 @@
         }
     }
 
-    ready(function () {
-        const form = document.querySelector("[data-drop-form]");
-        const dialog = document.querySelector("[data-drop-dialog]");
-
-        if (!form || !dialog || !window.bootstrap) {
-            return;
-        }
-
-        const content = dialog.querySelector("[data-drop-dialog-content]");
-        const modal = new window.bootstrap.Modal(dialog);
+    /**
+     * @param {HTMLFormElement} form
+     * @param {Element} content
+     * @param {{ show(): void, hide(): void }} modal
+     */
+    function attach(form, content, modal) {
+        const chosenFiles = /** @type {HTMLInputElement} */ (form.querySelector("[data-drop-form-files]"));
+        const chosenUuid = /** @type {HTMLInputElement} */ (form.querySelector("[data-drop-form-uuid]"));
+        const chosenAction = /** @type {HTMLInputElement} */ (form.querySelector("[data-drop-form-action]"));
+        const replace = /** @type {HTMLElement} */ (form.querySelector("[data-drop-form-replace]"));
 
         // The drop that is currently being asked about. Held here rather than on the form, because
         // the form only learns about it once every question has an answer.
+        /** @type {{ uuid: string, files: File[] } | null} */
         let pending = null;
 
         function token() {
+            /** @type {HTMLInputElement | null} */
             const input = form.querySelector('input[name="__RequestVerificationToken"]');
 
             return input ? input.value : null;
@@ -58,23 +61,30 @@
 
         // Files land in the form's own input rather than being posted by hand, so the browser builds
         // the multipart body. DataTransfer is the only way to write a FileList.
+        /** @param {string} action */
         function submit(action) {
+            if (!pending) {
+                return;
+            }
+
             const transfer = new DataTransfer();
 
-            Array.prototype.forEach.call(pending.files, function (file) {
+            pending.files.forEach(function (file) {
                 transfer.items.add(file);
             });
 
-            form.querySelector("[data-drop-form-files]").files = transfer.files;
-            form.querySelector("[data-drop-form-uuid]").value = pending.uuid;
-            form.querySelector("[data-drop-form-action]").value = action;
+            chosenFiles.files = transfer.files;
+            chosenUuid.value = pending.uuid;
+            chosenAction.value = action;
 
             // One hidden input per file the reader chose to replace. Absent means keep, which is the
             // default the dialog renders and the safe answer.
-            const replace = form.querySelector("[data-drop-form-replace]");
             replace.innerHTML = "";
 
-            content.querySelectorAll('input[type="radio"]:checked').forEach(function (radio) {
+            /** @type {NodeListOf<HTMLInputElement>} */
+            const answers = content.querySelectorAll('input[type="radio"]:checked');
+
+            answers.forEach(function (radio) {
                 if (radio.value !== "replace") {
                     return;
                 }
@@ -92,8 +102,12 @@
 
         // One step visible at a time. Each step carries its own buttons, so there is nothing to show
         // or hide beyond the step itself.
+        /** @param {string} name */
         function showStep(name) {
-            content.querySelectorAll("[data-drop-step]").forEach(function (step) {
+            /** @type {NodeListOf<HTMLElement>} */
+            const steps = content.querySelectorAll("[data-drop-step]");
+
+            steps.forEach(function (step) {
                 const onShow = step.dataset.dropStep === name;
 
                 step.classList.toggle("d-none", !onShow);
@@ -113,7 +127,9 @@
         }
 
         content.addEventListener("click", function (event) {
-            const goto = event.target.closest("[data-drop-goto]");
+            const pressed = /** @type {Element} */ (event.target);
+            /** @type {HTMLElement & { dataset: { dropGoto: string } } | null} */
+            const goto = pressed.closest("[data-drop-goto]");
 
             if (goto) {
                 showStep(goto.dataset.dropGoto);
@@ -121,18 +137,23 @@
                 return;
             }
 
-            const chosen = event.target.closest("[data-drop-action]");
+            /** @type {HTMLElement & { dataset: { dropAction: string } } | null} */
+            const chosen = pressed.closest("[data-drop-action]");
 
             if (chosen) {
                 submit(chosen.dataset.dropAction);
             }
         });
 
+        /**
+         * @param {string} uuid
+         * @param {File[]} files
+         */
         function ask(uuid, files) {
             const body = new FormData();
             body.append("uuid", uuid);
 
-            Array.prototype.forEach.call(files, function (file) {
+            files.forEach(function (file) {
                 body.append("names", file.name);
             });
 
@@ -177,10 +198,15 @@
         //
         // _PrinterStatus.cshtml already records this lesson about the Set ready button surviving a
         // two-second refresh, because Bootstrap delegates from the document. So does this now.
+        /**
+         * @param {Event} event
+         * @returns {(HTMLElement & { dataset: { dropUuid: string } }) | null}
+         */
         function tileFor(event) {
             return event.target instanceof Element ? event.target.closest("[data-drop-target]") : null;
         }
 
+        /** @param {Element | null} tile */
         function highlight(tile) {
             document.querySelectorAll(".printer-shortcut-drop").forEach(function (lit) {
                 if (lit !== tile) {
@@ -239,5 +265,19 @@
             // and had drifted from the server's list in both directions.
             ask(tile.dataset.dropUuid, [event.dataTransfer.files[0]]);
         });
+    }
+
+    ready(function () {
+        /** @type {HTMLFormElement | null} */
+        const form = document.querySelector("[data-drop-form]");
+        const dialog = document.querySelector("[data-drop-dialog]");
+
+        if (!form || !dialog || !window.bootstrap) {
+            return;
+        }
+
+        const content = /** @type {Element} */ (dialog.querySelector("[data-drop-dialog-content]"));
+
+        attach(form, content, new window.bootstrap.Modal(dialog));
     });
 })();

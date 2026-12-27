@@ -13,10 +13,12 @@
 (function () {
     "use strict";
 
+    /** @returns {NodeListOf<HTMLDetailsElement>} */
     function popouts() {
         return document.querySelectorAll("details[data-popout][open]");
     }
 
+    /** @param {HTMLDetailsElement} popout */
     function reset(popout) {
         const forms = popout.querySelectorAll("form");
 
@@ -37,6 +39,7 @@
     // ends well before the window does, and a panel hanging out into the margin looks dropped there.
     // Measured with the panel back at the left, so a panel flipped once is not judged by where the
     // flip put it.
+    /** @param {HTMLDetailsElement} popout */
     function align(popout) {
         const panel = popout.querySelector(".printer-popout-panel");
 
@@ -80,7 +83,7 @@
             // Focus goes back to the button, rather than being left on a slider that has just been
             // hidden - which a browser answers by dropping it on the page's body.
             if (popout.contains(document.activeElement)) {
-                popout.querySelector("summary").focus();
+                /** @type {HTMLElement} */ (popout.querySelector("summary")).focus();
             }
 
             popout.open = false;
@@ -91,7 +94,7 @@
         const open = popouts();
 
         for (let index = 0; index < open.length; index++) {
-            if (!open[index].contains(event.target)) {
+            if (!open[index].contains(/** @type {Node} */ (event.target))) {
                 open[index].open = false;
             }
         }

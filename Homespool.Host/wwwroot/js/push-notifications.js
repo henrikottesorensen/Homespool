@@ -9,24 +9,40 @@
 (function () {
     "use strict";
 
-    const root = document.getElementById("notifications");
-    const form = document.getElementById("notifications-subscribe-form");
+    // What the page renders: its sentences and the deployment's key on the root, and the form's fields.
+    /**
+     * @typedef {HTMLElement & {
+     *     dataset: {
+     *         applicationServerKey: string, worker: string, textInsecure: string, textUnsupported: string,
+     *         textBlocked: string, textFailed: string, textEnabledHere: string
+     *     }
+     * }} NotificationsRoot
+     */
+    /**
+     * @typedef {HTMLFormElement & {
+     *     elements: { endpoint: HTMLInputElement, p256dh: HTMLInputElement, auth: HTMLInputElement }
+     * }} SubscribeForm
+     */
+    const root = /** @type {NotificationsRoot | null} */ (document.getElementById("notifications"));
+    const form = /** @type {SubscribeForm | null} */ (document.getElementById("notifications-subscribe-form"));
     const state = document.getElementById("notifications-state");
 
     // Absent until the person has given a recent proof: then the page only reports on this browser.
-    const button = document.getElementById("notifications-enable");
+    const button = /** @type {HTMLButtonElement | null} */ (document.getElementById("notifications-enable"));
     const confirmFirst = document.getElementById("notifications-confirm-first");
 
     if (!root || !form || !state) {
         return;
     }
 
-    function show(message) {
+    /** @param {string} message */
+    const show = function (message) {
         state.textContent = message;
         state.hidden = false;
-    }
+    };
 
     // For a browser that cannot be subscribed at all, where proving yourself first would lead nowhere.
+    /** @param {string} message */
     function cannot(message) {
         show(message);
 
@@ -58,6 +74,7 @@
         return;
     }
 
+    /** @param {string} text */
     function fromBase64Url(text) {
         const base64 = text.replace(/-/g, "+").replace(/_/g, "/");
         const padded = base64 + "===".slice((base64.length + 3) % 4);
@@ -71,6 +88,7 @@
         return bytes;
     }
 
+    /** @param {ArrayBuffer} buffer */
     function toBase64Url(buffer) {
         const bytes = new Uint8Array(buffer);
         let binary = "";
@@ -84,6 +102,7 @@
 
     const serverKey = fromBase64Url(root.dataset.applicationServerKey);
 
+    /** @param {PushSubscription} subscription */
     function madeWithServerKey(subscription) {
         const key = subscription.options && subscription.options.applicationServerKey;
 
@@ -99,6 +118,7 @@
     }
 
     // What the server renders on each row instead of the endpoint itself: the start of its SHA-256.
+    /** @param {string} endpoint */
     function endpointHash(endpoint) {
         return window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(endpoint))
             .then(function (digest) {
@@ -106,14 +126,21 @@
             });
     }
 
+    /** @param {string} hash */
     function rowFor(hash) {
         return document.querySelector('tr[data-endpoint-hash="' + hash + '"]');
     }
 
     // This browser's row, if it has one: marked, and its Remove made to unsubscribe here as well, so
     // the browser stops asking its push service for messages nobody will send.
+    /**
+     * @param {PushSubscription} subscription
+     * @param {Element} row
+     */
     function markThisBrowser(subscription, row) {
+        /** @type {HTMLElement | null} */
         const badge = row.querySelector("[data-this-browser]");
+        /** @type {HTMLFormElement | null} */
         const remove = row.querySelector("form[data-remove-destination]");
 
         if (badge) {
@@ -134,6 +161,7 @@
         }
     }
 
+    /** @param {PushSubscription} subscription */
     function reusable(subscription) {
         if (!madeWithServerKey(subscription)) {
             return Promise.resolve(false);
@@ -144,19 +172,24 @@
         });
     }
 
-    function submitSubscription(subscription) {
-        const json = subscription.toJSON();
+    /** @param {PushSubscription} subscription */
+    const submitSubscription = function (subscription) {
+        const json = /** @type {{ endpoint: string, keys: { p256dh: string, auth: string } }} */ (subscription.toJSON());
 
         form.elements.endpoint.value = json.endpoint;
         form.elements.p256dh.value = json.keys.p256dh;
         form.elements.auth.value = json.keys.auth;
 
         HTMLFormElement.prototype.submit.call(form);
-    }
+    };
 
     // The registration once its worker is active, which subscribing needs. Not
     // navigator.serviceWorker.ready: that waits for a worker controlling this page, and this one is
     // scoped to its own directory and controls no page at all, so it would wait for ever.
+    /**
+     * @param {ServiceWorkerRegistration} registration
+     * @returns {Promise<ServiceWorkerRegistration>}
+     */
     function whenActive(registration) {
         if (registration.active) {
             return Promise.resolve(registration);

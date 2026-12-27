@@ -9,18 +9,27 @@
 (function () {
     "use strict";
 
+    // The firmware page leaves out uploadConfirmBatch, since its cap of one means it is never asked, and
+    // the files page leaves out uploadMax.
+    /**
+     * @type {HTMLElement & {
+     *     dataset: { uploadProgress: string, uploadTooMany: string, uploadConfirmBatch: string, uploadMax?: string }
+     * } | null}
+     */
     const zone = document.querySelector("[data-upload-dropzone]");
 
     if (!zone) {
         return;
     }
 
+    /** @type {HTMLInputElement | null} */
     const input = zone.querySelector("input[type=file]");
 
     if (!input) {
         return;
     }
 
+    /** @param {Event} event */
     function suppress(event) {
         // Without both of these the browser navigates to the dropped file, and the page is gone.
         event.preventDefault();
@@ -31,13 +40,15 @@
     // same placeholder syntax IStringLocalizer itself uses server-side, so a translator sees one
     // convention rather than two. The count or name being placed is only known once a drop happens,
     // which is after the page has already rendered.
-    function format(template) {
-        const args = arguments;
-
+    /**
+     * @param {string} template
+     * @param {...(string | number)} values
+     */
+    function format(template, ...values) {
         return template.replace(/\{(\d+)\}/g, function (match, index) {
-            const value = args[Number(index) + 1];
+            const value = values[Number(index)];
 
-            return value === undefined ? match : value;
+            return value === undefined ? match : String(value);
         });
     }
 
@@ -82,7 +93,9 @@
     const MAX_DROPPED_FILES = 16;
     const maxFiles = Number(zone.dataset.uploadMax) || MAX_DROPPED_FILES;
 
-    function uploadDropped(files) {
+    /** @param {FileList} files */
+    const uploadDropped = function (files) {
+        const form = /** @type {HTMLFormElement} */ (input.form);
         const status = document.createElement("p");
 
         status.className = "text-body-secondary small mb-0 mt-2";
@@ -90,7 +103,7 @@
 
         let index = 0;
 
-        function next() {
+        const next = function () {
             if (index >= files.length) {
                 // Reloading rather than patching the table in place is what lets the redirect this
                 // POST already produces - the file list, the flash message, a held conflict waiting
@@ -108,7 +121,7 @@
             // Built from the real form so the antiforgery field and the route values it already
             // carries - sort, printer, handler - travel with it unchanged; only the file differs
             // from what a native submit would have sent.
-            const body = new FormData(input.form);
+            const body = new FormData(form);
 
             body.set("file", file);
 
@@ -118,15 +131,15 @@
             // leave the reload with nothing to show. Not following it leaves the TempData cookie (set
             // on the redirect response itself) for the reload to read. With several files, the last
             // file's message is the one shown.
-            fetch(input.form.action, { method: "POST", body: body, credentials: "same-origin", redirect: "manual" })
+            fetch(form.action, { method: "POST", body: body, credentials: "same-origin", redirect: "manual" })
                 .catch(function () {
                     // One file failing to reach the server is not a reason to abandon the rest.
                 })
                 .then(next, next);
-        }
+        };
 
         next();
-    }
+    };
 
     zone.addEventListener("drop", function (event) {
         if (!event.dataTransfer || event.dataTransfer.files.length === 0) {
@@ -210,6 +223,7 @@
 (function () {
     "use strict";
 
+    /** @type {HTMLFormElement | null} */
     const form = document.querySelector("[data-printer-select]");
 
     if (!form) {
@@ -222,6 +236,7 @@
         return;
     }
 
+    /** @type {HTMLElement | null} */
     const save = form.querySelector("[data-printer-select-submit]");
 
     if (save) {
@@ -237,6 +252,10 @@
     // building URLs by string surgery is how a file name with an ampersand in it becomes two
     // parameters. Put back as a path, not as the absolute URL the parser hands over: these came out
     // of the markup relative, and a rendered origin is a thing to get wrong later for no gain.
+    /**
+     * @param {string} url
+     * @param {string} value
+     */
     function repoint(url, value) {
         const parsed = new URL(url, window.location.href);
 
@@ -245,25 +264,29 @@
         return parsed.pathname + parsed.search;
     }
 
+    /** @param {string} value */
     function retarget(value) {
-        document.querySelectorAll("form[data-printer-target]").forEach(function (target) {
+        /** @type {NodeListOf<HTMLFormElement>} */
+        const targets = document.querySelectorAll("form[data-printer-target]");
+
+        targets.forEach(function (target) {
             target.action = repoint(target.action, value);
 
             // A second submit on the same form emits its own formaction, which overrides the form's -
             // so the buttons carry their own copy of the printer and each needs repointing too.
             target.querySelectorAll("[formaction]").forEach(function (button) {
-                button.setAttribute("formaction", repoint(button.getAttribute("formaction"), value));
+                button.setAttribute("formaction", repoint(/** @type {string} */ (button.getAttribute("formaction")), value));
             });
         });
     }
 
-    function submit() {
+    const submit = function () {
         if (form.requestSubmit) {
             form.requestSubmit();
         } else {
             form.submit();
         }
-    }
+    };
 
     select.addEventListener("change", function () {
         if (parameter && select.value) {
@@ -327,7 +350,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     const fields = document.querySelectorAll("[data-select-on-click]");
 
-    Array.prototype.forEach.call(fields, function (field) {
+    Array.prototype.forEach.call(fields, function (/** @type {HTMLInputElement | HTMLTextAreaElement} */ field) {
         field.addEventListener("click", function () {
             field.select();
         });
@@ -345,7 +368,13 @@ document.addEventListener("DOMContentLoaded", function () {
         return;
     }
 
-    Array.prototype.forEach.call(groups, function (group) {
+    /**
+     * @typedef {HTMLElement & {
+     *     dataset: { labelCopied: string, labelCopiedStatus: string, labelSelected: string, labelSelectedMac: string }
+     * }} CopyGroup
+     */
+    Array.prototype.forEach.call(groups, function (/** @type {CopyGroup} */ group) {
+        /** @type {HTMLInputElement | null} */
         const source = group.querySelector("[data-copy-source]");
         const button = group.querySelector("[data-copy-button]");
 
@@ -354,11 +383,16 @@ document.addEventListener("DOMContentLoaded", function () {
         }
 
         // The status line lives outside the group so the layout does not move when it fills.
-        const status = group.parentNode.querySelector("[data-copy-status]");
+        const status = /** @type {ParentNode} */ (group.parentNode).querySelector("[data-copy-status]");
         const original = button.textContent;
+        /** @type {number | undefined} */
         let revert;
 
-        function say(message, copied) {
+        /**
+         * @param {string} message
+         * @param {boolean} copied
+         */
+        const say = function (message, copied) {
             button.textContent = copied ? group.dataset.labelCopied : original;
 
             if (status) {
@@ -374,7 +408,7 @@ document.addEventListener("DOMContentLoaded", function () {
                     status.textContent = "";
                 }
             }, 2000);
-        }
+        };
 
         // The keyboard fallback names one key, not both: a Mac copies with Cmd and everything else
         // with Ctrl. Operating-system family is one thing user-agent reduction left in place - it froze
@@ -392,10 +426,10 @@ document.addEventListener("DOMContentLoaded", function () {
         // Selecting first is not decoration: it is the fallback. Where the clipboard API is absent
         // the text is left selected and ready for the keyboard, so the button still advances the
         // user rather than failing silently.
-        function select() {
+        const select = function () {
             source.focus();
             source.setSelectionRange(0, source.value.length);
-        }
+        };
 
         button.addEventListener("click", function () {
             select();

@@ -29,6 +29,7 @@
     // nothing about it is single-use.
     const TOKEN_INPUT = /<input[^>]*__RequestVerificationToken[^>]*>/g;
 
+    /** @param {string} html */
     function comparable(html) {
         return html.replace(TOKEN_INPUT, function (tag) {
             return tag.replace(/value="[^"]*"/, 'value=""');
@@ -45,8 +46,14 @@
     //
     // What each target is showing, compared as comparable() compares, and anything still waiting for
     // somebody to leave it.
+    /** @typedef {{ shown: string, pending: string | null }} Carried */
+    /** @type {WeakMap<Element, Carried>} */
     const carried = new WeakMap();
 
+    /**
+     * @param {HTMLElement} target
+     * @param {Carried} state
+     */
     function place(target, state) {
         if (state.pending === null || target.contains(document.activeElement)) {
             return;
@@ -54,7 +61,9 @@
 
         // A filament chosen and not yet sent is the reader's, not the page's: carried across by id,
         // where the new strip still offers it.
+        /** @type {Map<string, string>} */
         const chosen = new Map();
+        /** @type {NodeListOf<HTMLSelectElement>} */
         const before = target.querySelectorAll("select[id]");
 
         for (let index = 0; index < before.length; index++) {
@@ -64,7 +73,9 @@
         // So is a slider moved and not yet sent - but only one that has been moved. Its value
         // attribute is the printer's last report, and carrying an untouched slider across would
         // keep a newer report from ever showing.
+        /** @type {Map<string, string>} */
         const moved = new Map();
+        /** @type {NodeListOf<HTMLInputElement>} */
         const sliders = target.querySelectorAll("input[type=range][id]");
 
         for (let index = 0; index < sliders.length; index++) {
@@ -76,6 +87,7 @@
         // And a panel somebody has opened stays open: the new strip is drawn with every panel shut,
         // and a light's panel closing under a reader because a print moved on is the page acting on
         // its own.
+        /** @type {Set<string>} */
         const open = new Set();
         const panels = target.querySelectorAll("details[id][open]");
 
@@ -95,13 +107,14 @@
             }
         });
 
+        /** @type {NodeListOf<HTMLSelectElement>} */
         const after = target.querySelectorAll("select[id]");
 
         for (let index = 0; index < after.length; index++) {
             const select = after[index];
             const value = chosen.get(select.id);
 
-            if (value !== undefined && Array.prototype.some.call(select.options, function (option) {
+            if (value !== undefined && Array.from(select.options).some(function (option) {
                 return option.value === value;
             })) {
                 select.value = value;
@@ -109,7 +122,7 @@
         }
 
         moved.forEach(function (value, id) {
-            const slider = document.getElementById(id);
+            const slider = /** @type {HTMLInputElement | null} */ (document.getElementById(id));
 
             if (slider && target.contains(slider)) {
                 slider.value = value;
@@ -120,6 +133,10 @@
         });
     }
 
+    /**
+     * @param {HTMLTemplateElement} template
+     * @returns {HTMLElement | null}
+     */
     function targetOf(template) {
         return document.querySelector('[data-live-target="' + template.dataset.liveFor + '"]');
     }
@@ -127,7 +144,9 @@
     // On the first render, what the region carries and what the target shows were drawn by one request
     // and say the same thing - but not in the same characters, since the target's markup is wrapped in
     // the page's own indentation. So the template is what is remembered, not the target.
+    /** @param {HTMLElement} region */
     function remember(region) {
+        /** @type {NodeListOf<HTMLTemplateElement>} */
         const templates = region.querySelectorAll("template[data-live-for]");
 
         for (let index = 0; index < templates.length; index++) {
@@ -137,6 +156,7 @@
                 continue;
             }
 
+            /** @type {Carried} */
             const state = { shown: comparable(templates[index].innerHTML), pending: null };
 
             carried.set(target, state);
@@ -151,16 +171,18 @@
         }
     }
 
+    /** @param {HTMLElement} region */
     function carry(region) {
         remember(region);
 
+        /** @type {NodeListOf<HTMLTemplateElement>} */
         const templates = region.querySelectorAll("template[data-live-for]");
 
         for (let index = 0; index < templates.length; index++) {
             const target = targetOf(templates[index]);
             const state = target ? carried.get(target) : null;
 
-            if (!state) {
+            if (!target || !state) {
                 continue;
             }
 
@@ -173,6 +195,7 @@
         }
     }
 
+    /** @param {() => void} fn */
     function ready(fn) {
         if (document.readyState !== "loading") {
             fn();
@@ -181,18 +204,21 @@
         }
     }
 
+    /** @param {HTMLElement} region */
     function attach(region) {
-        const url = region.dataset.liveUrl;
-        const interval = parseInt(region.dataset.liveInterval, 10);
+        const url = region.dataset.liveUrl || "";
+        const interval = parseInt(region.dataset.liveInterval || "", 10);
 
         if (!url || !(interval > 0)) {
             return;
         }
 
+        /** @type {number | null} */
         let timer = null;
         let lastGoodAt = Date.now();
 
         // What is on screen, so an unchanged answer can be recognised without touching the DOM.
+        /** @type {string | null} */
         let lastHtml = null;
 
         function schedule() {
@@ -280,6 +306,7 @@
     }
 
     ready(function () {
+        /** @type {NodeListOf<HTMLElement>} */
         const regions = document.querySelectorAll("[data-live-region]");
 
         for (let index = 0; index < regions.length; index++) {

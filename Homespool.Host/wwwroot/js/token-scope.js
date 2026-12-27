@@ -18,7 +18,7 @@
         return;
     }
 
-    Array.prototype.forEach.call(buttons, function (button) {
+    Array.prototype.forEach.call(buttons, function (/** @type {HTMLButtonElement} */ button) {
         const form = button.form;
 
         if (!form) {
@@ -44,7 +44,7 @@
 
             event.preventDefault();
 
-            Array.prototype.forEach.call(boxes, function (box) {
+            Array.prototype.forEach.call(boxes, function (/** @type {HTMLInputElement} */ box) {
                 if (box.checked === ticking) {
                     return;
                 }

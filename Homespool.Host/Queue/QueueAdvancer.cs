@@ -517,7 +517,12 @@ public sealed class QueueAdvancer : BackgroundService
     }
 
     /// <summary>Works out what one printer needs and does it.</summary>
-    public async Task AdvanceAsync(int printerId, CancellationToken cancellationToken)
+    /// <returns>
+    /// Whether this call ran a pass. False when one was already running, which may have read the
+    /// printer's state before whatever the caller is asking about - so a caller that needs a pass from
+    /// now on has to ask again.
+    /// </returns>
+    public async Task<bool> AdvanceAsync(int printerId, CancellationToken cancellationToken)
     {
         SemaphoreSlim gate = _perPrinter.GetOrAdd(printerId, _ => new SemaphoreSlim(1, 1));
 
@@ -525,12 +530,14 @@ public sealed class QueueAdvancer : BackgroundService
         {
             _logger.LogDebug("[{PrinterId}] a pass is already running; leaving it to that one", printerId);
 
-            return;
+            return false;
         }
 
         try
         {
             await AdvanceOnceAsync(printerId, cancellationToken);
+
+            return true;
         }
         finally
         {

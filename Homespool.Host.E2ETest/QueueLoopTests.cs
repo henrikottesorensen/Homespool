@@ -728,6 +728,8 @@ public sealed class QueueLoopTests : IAsyncLifetime
         await AdvanceAsync(printerId);
         (await WaitUntilAsync(async () => await ArrivedAsync(printerId), TimeSpan.FromSeconds(30))).Should().BeTrue();
 
+        await StopTheLoopAsync();
+
         fake.Device.TrySetReady().Should().BeTrue();
         (await WaitUntilAsync(() => StatusIsAsync(printerId, PrinterStatus.Ready), TimeSpan.FromSeconds(30)))
             .Should().BeTrue();
@@ -823,6 +825,8 @@ public sealed class QueueLoopTests : IAsyncLifetime
 
         await AdvanceAsync(printerId);
         (await WaitUntilAsync(async () => await ArrivedAsync(printerId), TimeSpan.FromSeconds(30))).Should().BeTrue();
+
+        await StopTheLoopAsync();
 
         fake.Device.TrySetReady().Should().BeTrue();
         (await WaitUntilAsync(() => StatusIsAsync(printerId, PrinterStatus.Ready), TimeSpan.FromSeconds(30)))
@@ -991,10 +995,6 @@ public sealed class QueueLoopTests : IAsyncLifetime
         await EnqueueAsync(printerId, userId, "toobig.bgcode", PrintOnly);
 
         // Act - the loop asks, is told there is no room, and holds.
-        //
-        // Polled rather than asserted after one call: a pass skips when the hosted timer already holds
-        // this printer's gate, which is deliberate - the running pass reads the same state. So an
-        // explicit AdvanceAsync is a request for a pass, not a guarantee of one.
         (await WaitUntilAsync(async () =>
         {
             await AdvanceAsync(printerId);
@@ -1079,6 +1079,9 @@ public sealed class QueueLoopTests : IAsyncLifetime
         Task run = fake.RunAsync(TestContext.Current.CancellationToken);
         await EnqueueAsync(printerId, userId, "stuck.bgcode", PrintOnly);
 
+        // The hosted loop would make an attempt of its own once a wait ran out during a slow reconnect.
+        await StopTheLoopAsync();
+
         // Act - every attempt ends the connection, and the printer comes back
         for (int attempt = 1; attempt <= RefusalRetries.HoldAfter; attempt++)
         {
@@ -1099,13 +1102,19 @@ public sealed class QueueLoopTests : IAsyncLifetime
 
             if (attempt == 1)
             {
-                (await WaitUntilAsync(async () => (await DecideAsync(printerId)).Reason == QueueWaitReason.TransferRetrying,
-                                      TimeSpan.FromSeconds(5))).Should().BeTrue("the next attempt waits its turn");
+                // The wait is begun again before each look, so one that comes late is only made again.
+                (await WaitUntilAsync(async () =>
+                                      {
+                                          await DateRefusalAsync(printerId, DateTimeOffset.UtcNow);
+
+                                          return (await DecideAsync(printerId)).Reason == QueueWaitReason.TransferRetrying;
+                                      },
+                                      TimeSpan.FromSeconds(30))).Should().BeTrue("the next attempt waits its turn");
             }
 
             if (attempt < RefusalRetries.HoldAfter)
             {
-                await AgeRefusalAsync(printerId);
+                await DateRefusalAsync(printerId, DateTimeOffset.UnixEpoch);
             }
         }
 
@@ -1149,6 +1158,8 @@ public sealed class QueueLoopTests : IAsyncLifetime
 
         await EndRunAsync(fake, run);
     }
+
+    private QueueAdvancer Advancer => _factory.Services.GetRequiredService<QueueAdvancer>();
 
     private Printing.PrinterConnectionRegistry Registry =>
         _factory.Services.GetRequiredService<Printing.PrinterConnectionRegistry>();
@@ -1264,11 +1275,32 @@ public sealed class QueueLoopTests : IAsyncLifetime
         return await client.ConnectAsync(PrinterListener.WebSocketUri(_factory), cancellationToken);
     }
 
-    /// <summary>Drives exactly one pass, rather than waiting out the advancer's poll interval.</summary>
+    /// <summary>
+    /// Runs one whole pass, begun after this is called, rather than waiting out the poll interval.
+    /// </summary>
+    /// <remarks>
+    /// The hosted loop runs passes of its own, and a call made during one of them does nothing. That
+    /// pass may have read the printer before the change a test is asking about, so it is waited out and
+    /// another is run.
+    /// </remarks>
     private async Task AdvanceAsync(int printerId)
     {
-        await _factory.Services.GetRequiredService<QueueAdvancer>()
-                      .AdvanceAsync(printerId, TestContext.Current.CancellationToken);
+        bool ran = await WaitUntilAsync(() => Advancer.AdvanceAsync(printerId, TestContext.Current.CancellationToken),
+                                        TimeSpan.FromSeconds(60));
+
+        ran.Should().BeTrue("the loop's own pass should have ended by now");
+    }
+
+    /// <summary>
+    /// Stops the hosted loop, so the only passes from here on are the ones the test runs.
+    /// </summary>
+    /// <remarks>
+    /// For a test that looks at a state the very next pass moves on from: the loop's own could come
+    /// between the test's pass and its look.
+    /// </remarks>
+    private Task StopTheLoopAsync()
+    {
+        return Advancer.StopAsync(TestContext.Current.CancellationToken);
     }
 
     /// <summary>
@@ -1542,14 +1574,17 @@ public sealed class QueueLoopTests : IAsyncLifetime
                           .SingleOrDefaultAsync(TestContext.Current.CancellationToken) ?? 0;
     }
 
-    /// <summary>Ages the last counted attempt so the next pass makes another, instead of the test waiting out its turn.</summary>
-    private async Task AgeRefusalAsync(int printerId)
+    /// <summary>
+    /// Moves the last counted attempt to <paramref name="at"/>: long ago, so the next pass makes another
+    /// instead of the test waiting out its turn, or now, so its wait begins again.
+    /// </summary>
+    private async Task DateRefusalAsync(int printerId, DateTimeOffset at)
     {
         using IServiceScope scope = _factory.Services.CreateScope();
 
         await scope.ServiceProvider.GetRequiredService<HomespoolDbContext>()
                    .FilesOnPrinters.Where(row => row.PrinterId == printerId)
-                   .ExecuteUpdateAsync(set => set.SetProperty(row => row.TransferRefusedAt, DateTimeOffset.UnixEpoch),
+                   .ExecuteUpdateAsync(set => set.SetProperty(row => row.TransferRefusedAt, at),
                                        TestContext.Current.CancellationToken);
     }
 

@@ -5619,6 +5619,39 @@ public sealed class QueueAdvancerTests : IDisposable
         actor.ReceivedCalls().Should().NotBeEmpty("the print was started once a permit was free");
     }
 
+    /// <summary>
+    /// A call made during a printer's pass runs none and says so, and the pass under way says it ran.
+    /// </summary>
+    /// <remarks>
+    /// The running pass may have read the printer before whatever the caller is asking about, so a
+    /// caller told nothing would take that pass for its own.
+    /// </remarks>
+    [Fact]
+    public async Task ACallDuringAPassSaysItRanNone()
+    {
+        // Arrange - a pass held at the budget, whose only permit is taken
+        await using HomespoolDbContext context = await SeedAsync(arrived: true, status: PrinterStatus.Ready);
+        using QueueWorkBudget budget = new(1);
+        using QueuePassWork holder = new(budget);
+        await holder.BeginAsync(TestContext.Current.CancellationToken);
+        ConnectAccepting();
+        using QueueAdvancer advancer = NewAdvancer(budget: budget);
+        Task<bool> underWay = advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken);
+
+        // Act
+        bool during = await advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken)
+                                    .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        holder.Dispose();
+        bool first = await underWay.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        bool after = await advancer.AdvanceAsync(PrinterId, TestContext.Current.CancellationToken);
+
+        // Assert
+        during.Should().BeFalse("the pass under way held the printer");
+        first.Should().BeTrue();
+        after.Should().BeTrue("nothing held the printer any more");
+    }
+
     /// <summary>The first printer never answers until told to; the second answers once the first has been asked.</summary>
     private SilentFirstPrinter ConnectSilentFirstPrinter()
     {

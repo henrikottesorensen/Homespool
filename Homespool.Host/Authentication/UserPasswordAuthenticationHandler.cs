@@ -204,11 +204,11 @@ public sealed class UserPasswordAuthenticationHandler : AuthenticationHandler<Au
         }
 
         // The framework's quirk, kept: while a second factor is still owed, the failed count stands
-        // until the code is right, unless this browser was remembered after one - so only this
-        // attempt is given back.
-        bool resetCount = !await _users.GetTwoFactorEnabledAsync(user) || await _rules.IsTwoFactorClientRememberedAsync(Context, user);
+        // until the code is right - so only this attempt is given back. Asked the way the login page
+        // asks it, so the count never waits for a code nobody is going to be asked for.
+        bool owesSecondFactor = await _rules.OwesSecondFactorAsync(Context, user);
 
-        await _rules.AttemptPassedAsync(user, attempt, resetCount);
+        await _rules.AttemptPassedAsync(user, attempt, resetCount: !owesSecondFactor);
 
         ClaimsPrincipal principal = await _claimsFactory.CreateAsync(user);
 

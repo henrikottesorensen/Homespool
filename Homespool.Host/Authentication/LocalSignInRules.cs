@@ -26,9 +26,9 @@ namespace Homespool.Host.Authentication;
 /// <remarks>
 /// <para>
 /// <b>Transcribed from the framework's <c>SignInManager</c> at v10.0.11</b> - <c>CanSignInAsync</c>,
-/// <c>IsLockedOut</c>, <c>StoreTwoFactorInfo</c>, <c>RetrieveTwoFactorInfoAsync</c> and
-/// <c>IsTwoFactorClientRememberedAsync</c> - with the generics resolved and the state machine left
-/// behind. The schemes that call these compose them; nothing here decides what a verified credential
+/// <c>IsLockedOut</c>, <c>StoreTwoFactorInfo</c>, <c>RetrieveTwoFactorInfoAsync</c>,
+/// <c>IsTwoFactorEnabledAsync</c> and <c>IsTwoFactorClientRememberedAsync</c> - with the generics
+/// resolved and the state machine left behind. The schemes that call these compose them; nothing here decides what a verified credential
 /// is worth.
 /// </para>
 /// <para>
@@ -329,5 +329,28 @@ public sealed class LocalSignInRules
         AuthenticateResult remembered = await context.AuthenticateAsync(IdentityConstants.TwoFactorRememberMeScheme);
 
         return remembered.Principal?.FindFirstValue(JwtClaimTypes.Subject) == user.Id.ToString(CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="user"/> still owes a second factor on this browser: two-factor is on,
+    /// the account has a provider to answer with, and this browser was not remembered after one.
+    /// </summary>
+    /// <remarks>
+    /// The one definition of it, for the pages that ask for the code and for the password scheme, which
+    /// leaves the failed count standing while a code is owed.
+    /// </remarks>
+    public async Task<bool> OwesSecondFactorAsync(HttpContext context, HSUser user)
+    {
+        if (!_users.SupportsUserTwoFactor || !await _users.GetTwoFactorEnabledAsync(user))
+        {
+            return false;
+        }
+
+        if ((await _users.GetValidTwoFactorProvidersAsync(user)).Count == 0)
+        {
+            return false;
+        }
+
+        return !await IsTwoFactorClientRememberedAsync(context, user);
     }
 }

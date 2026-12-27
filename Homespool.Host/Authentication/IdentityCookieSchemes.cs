@@ -26,10 +26,11 @@ namespace Homespool.Host.Authentication;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>The registrations are the framework's, line for line</b>, but for one event. Each method below is
-/// the corresponding <c>Microsoft.AspNetCore.Identity</c> extension with nothing removed, and the
-/// application cookie adds <c>OnCheckSlidingExpiration</c> so that its session row slides with it.
-/// Anything this deployment wants different is set afterwards through <c>ConfigureApplicationCookie</c>
+/// <b>The registrations are the framework's, but for two of the cookies.</b> Each method below is the
+/// corresponding <c>Microsoft.AspNetCore.Identity</c> extension with nothing removed. The application
+/// cookie adds <c>OnCheckSlidingExpiration</c>, so that its session row slides with it. The pending
+/// two-factor cookie adds a security stamp check and does not slide;
+/// <see cref="AddTwoFactorUserIdCookieScheme"/> says why. Anything this deployment wants different is set afterwards through <c>ConfigureApplicationCookie</c>
 /// and its siblings, exactly as it was when the framework did the registering. <b>What the events resolve is
 /// not the framework's any more</b>: the two validators are <see cref="SessionStampValidator"/>, which
 /// holds the application cookie to a live session row on every request, and
@@ -84,8 +85,8 @@ public static class IdentityCookieSchemes
             {
                 OnValidatePrincipal = SecurityStampValidator.ValidatePrincipalAsync,
 
-                // The one addition to the framework's registration: the session row follows the
-                // cookie when it slides. See SessionStampValidator.
+                // The one addition to the framework's registration of this cookie: the session row
+                // follows it when it slides. See SessionStampValidator.
                 OnCheckSlidingExpiration = SessionStampValidator.CheckSlidingExpirationAsync,
             };
         });

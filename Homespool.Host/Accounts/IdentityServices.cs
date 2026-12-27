@@ -34,10 +34,12 @@ namespace Homespool.Host.Accounts;
 /// </para>
 /// <para>
 /// <b>Same registrations, same order, same lifetimes, with three marked departures</b>:
-/// <see cref="UsernameValidator"/> runs beside the framework's user validator, the user store is
-/// <see cref="HSUserStore"/>, and the user manager is <see cref="HSUserManager"/> - each commented
+/// <see cref="UsernameValidator"/> and <see cref="EmailAddressValidator"/> run beside the framework's
+/// user validator, the user store is <see cref="HSUserStore"/>, and the user manager is <see cref="HSUserManager"/> - each commented
 /// where it is added, and
-/// all here rather than in <c>Program</c> because the test harness must apply the same rules. The one thing the framework does that this cannot is walk the
+/// all here rather than in <c>Program</c> because the test harness must apply the same rules.
+/// <c>AddHttpContextAccessor</c> is left out: of what <c>AddIdentity</c> registers, only
+/// <c>SignInManager</c> reads the accessor, and the helpers that replace it are handed the request's context. The one thing the framework does that this cannot is walk the
 /// type hierarchy to pick a store: <c>AddEntityFrameworkStores</c> reflects over the context to find
 /// the six framework entity types, where <see cref="AddHomespoolStores"/> simply names the ones
 /// <see cref="HomespoolDbContext"/> inherits. A change to that base class therefore has to be
@@ -109,9 +111,9 @@ public static class IdentityServices
 
         services.Configure(configure);
 
-        // The first departure: a validator of this application's own, run after Identity's. It is
-        // registered here rather than in Program because it decides what a username may BE, which
-        // the test harness must agree with - the same reason IdentityConfiguration is shared.
+        // The first departure: two validators of this application's own, run after Identity's. They are
+        // registered here rather than in Program because they decide what a username and an address may
+        // BE, which the test harness must agree with - the same reason IdentityConfiguration is shared.
         IdentityBuilder builder = new(typeof(HSUser), typeof(IdentityRole<long>), services);
 
         return builder.AddUserValidator<UsernameValidator>()

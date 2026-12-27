@@ -49,9 +49,10 @@ public sealed class PrinterCertificateAuthorityTests : IDisposable
     /// Both the authority and the leaf use ECDSA on P-256.
     /// </summary>
     /// <remarks>
-    /// The firmware compiles exactly one ciphersuite, <c>ECDHE-ECDSA-AES128-GCM-SHA256</c>, with one
-    /// curve. An RSA certificate shares no ciphersuite with it, so the handshake dies before
-    /// validation is even reached - reported to the screen as a bare "TLS error".
+    /// The firmware compiles exactly one ciphersuite, <c>ECDHE-ECDSA-AES128-GCM-SHA256</c> or, from
+    /// 9.0.0 on, <c>ECDHE-ECDSA-CHACHA20-POLY1305</c>, with one curve. An RSA certificate shares no
+    /// ciphersuite with either, so the handshake dies before validation is even reached - reported to
+    /// the screen as a bare "TLS error".
     /// </remarks>
     [Fact]
     public void TheAuthorityAndLeafAreEcdsaP256()

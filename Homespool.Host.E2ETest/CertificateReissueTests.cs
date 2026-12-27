@@ -135,7 +135,7 @@ public sealed class CertificateReissueTests : IAsyncLifetime
                                           "an operator about to drop a name their printers may still be using has to be told before pressing, " +
                                           "not after a printer stops connecting");
         page.Should().Contain("an-old-address.lan", "and the warning has to name which names go");
-        page.Should().ContainEquivalentOf("USB visit",
+        page.Should().ContainEquivalentOf("USB stick",
                                           "the cost of getting it wrong is what makes the warning worth reading");
 
         // By evidence, not by inference: a name that resolves to nothing is the only kind the page may

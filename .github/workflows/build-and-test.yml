@@ -46,7 +46,7 @@ jobs:
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          # `global.json` sets a floor - 10.0.302, rolling forward to the newest feature band a
+          # `global.json` sets a floor - 10.0.402, rolling forward to the newest feature band a
           # machine has - because Roslyn ships inside the SDK, so an older band silently enforces
           # fewer analysers than this repo thinks it enforces. Keeping the newest 10.0 here
           # satisfies that floor. Deliberately *not* `global-json-file`: that installs the floor
@@ -288,8 +288,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # setup-env.sh, on GNU tools. The macOS job below is the half that matters more; this one is
-      # here because it costs a second and the Linux route parsing has to work somewhere real.
+      # setup-env.sh, on GNU tools. test-setup-env-on-macos.yml is the half that matters more; this one
+      # is here because it costs a second and the Linux route parsing has to work somewhere real.
       - name: Test setup-env.sh
         run: ./tests/setup-env.test.sh
 
@@ -359,6 +359,11 @@ jobs:
       - name: Test the build context trees and their wiring
         run: ./tests/context-tree.test.sh
 
+      # The version an image's application reports. The build cannot read the git tag, and one that was
+      # not told its version still builds and starts, calling itself 0.0.0-dev.
+      - name: Test the application's version and its wiring
+        run: ./tests/app-version.test.sh
+
       # The base digest every image build records, read the way every buildx answers it. This runner's
       # buildx is recent, so the build above cannot show that an older one - Debian's and Ubuntu's -
       # still gets a digest rather than its human-readable summary. docker is a stub.
@@ -398,6 +403,12 @@ jobs:
       - name: Test the image scanning script
         run: ./tests/scan-images.test.sh
 
+      # That a release's SBOMs are made from the digests published, one per architecture, that each says
+      # which image it describes, and that one listing nothing is refused. docker is a stub, Trivy with
+      # it; jq is real, because naming the image is jq.
+      - name: Test the image SBOM script
+        run: ./tests/image-sboms.test.sh
+
       # What the host's daily check calls newer and what it says a pull would bring - fixes counted
       # along the ancestry rather than the list's date order, a runtime security release, a rebuild -
       # that an older release under the tag is no update, and that an unreachable source leaves the
@@ -406,24 +417,8 @@ jobs:
       - name: Test the host's image check
         run: ./tests/update-check.test.sh
 
-  # setup-env.sh is the one thing here an operator runs BEFORE anything is built, on their own
-  # machine, with whatever their operating system ships - so it is the one thing that has to be
-  # tested somewhere other than Linux.
-  #
-  # Two differences make this a real job rather than duplication. Apple's /bin/bash is 3.2, from
-  # 2007, and Homebrew's 5.x hides every incompatibility on a developer's Mac. And macOS ships BSD
-  # userland: BWK awk rejects a bare ternary inside `print` that gawk accepts silently, which was a
-  # live bug in this script. The suite strips PATH to /usr/bin and /bin itself, so a runner's
-  # Homebrew cannot creep back in.
-  #
-  # No Docker on the runner and none needed - every docker call in the suite is stubbed, and the
-  # script's own behaviour when the daemon cannot be reached is one of the things under test.
-  setup-env-on-macos:
-    runs-on: macos-latest
-    timeout-minutes: 10
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Test setup-env.sh on Apple's bash 3.2
-        run: /bin/bash tests/setup-env.test.sh
+      # What the daily firmware check reports - a ciphersuite, curve or protocol the printer listener
+      # does not accept, a record buffer smaller than its caps - and that a header it cannot fetch or
+      # no longer read is an error rather than a pass. curl is a stub; jq is real.
+      - name: Test the firmware TLS check
+        run: ./tests/check-firmware-tls.test.sh

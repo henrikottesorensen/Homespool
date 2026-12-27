@@ -37,7 +37,7 @@ public class EnumNamePinTests
         ["Homespool.Host.Accounts.CredentialChange"] =
         [
             "Undefined", "ProviderLinked", "ProviderRemoved", "ProviderSwappedForPassword", "PasskeyAdded",
-            "PasskeyRemoved", "PasskeyRevoked", "ApiTokenIssued",
+            "PasskeyRemoved", "PasskeyRevoked", "ApiTokenIssued", "PasswordChanged",
         ],
         ["Homespool.Host.Accounts.UserAdminRefusal"] =
         [
@@ -131,7 +131,7 @@ public class EnumNamePinTests
         ["Homespool.Host.Printing.CommandSendOutcome"] =
         [
             "Undefined", "Completed", "Dispatched", "NotConnected", "AlreadyInFlight", "ResponseTimedOut",
-            "SendTimedOut",
+            "SendTimedOut", "ConnectionLost",
         ],
         ["Homespool.Host.Printing.OutdatedCopyRemoval"] =
         [
@@ -196,7 +196,7 @@ public class EnumNamePinTests
         [
             "Undefined", "ClaimPrinter", "RemovePrinter", "DisableTwoFactor", "SendPasswordResetEmail",
             "SendConfirmationEmail", "AddPasskey", "StepUp", "ChangeEmail", "SendVerificationEmail",
-            "ChangeSignIn",
+            "ChangeSignIn", "ChangePassword",
         ],
         ["Homespool.Model.NotificationChannelKind"] = ["Undefined", "WebPush"],
         ["Homespool.Model.NotificationKind"] =

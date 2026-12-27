@@ -174,7 +174,7 @@ public sealed partial class NotificationsPageTests : IAsyncLifetime
             (await StoredAsync()).Should().BeEmpty();
 
             string page = await client.GetStringAsync("/Account/Manage/Notifications", TestContext.Current.CancellationToken);
-            page.Should().Contain("push service isn’t one Homespool sends to");
+            page.Should().Contain("push service is not supported by Homespool");
         }
     }
 

@@ -10,7 +10,8 @@ namespace Homespool.Host.Accounts;
 
 /// <summary>
 /// How often the ways into one account may be changed: a provider linked or removed, a passkey added
-/// or removed, or an API token minted - once, then a <see cref="Cooldown"/> before the next.
+/// or removed, or an API token minted - once, then a <see cref="Cooldown"/> before the next. The
+/// password is held to the same wait on its own.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -25,6 +26,11 @@ namespace Homespool.Host.Accounts;
 /// the account's backoffs. One member for all of the changes, so alternating a passkey with a provider
 /// does not double the allowance. The administrator's passkey revoke is outside it: an administrator
 /// acting on somebody else's account, from a page with its own guards.
+/// </para>
+/// <para>
+/// <b>The password waits on a row of its own</b>, <see cref="LimitedAction.ChangePassword"/>. Changing it
+/// is what an owner does about a change they did not make, and on a shared row whoever made that change
+/// could keep the cooldown running and hold them off it.
 /// </para>
 /// <para>
 /// <b>Not the framework's rate limiter.</b> Its middleware runs before authentication, so a policy
@@ -72,9 +78,30 @@ public sealed class CredentialChangeLimit
     /// Started before the change is written, so an attempt spends the wait whether or not it then
     /// succeeds, and a burst of posts cannot all pass the check while the first is being saved.
     /// </remarks>
-    public async Task<bool> TryStartAsync(long userId, CancellationToken cancellationToken)
+    public Task<bool> TryStartAsync(long userId, CancellationToken cancellationToken)
     {
-        if (await _attempts.TryStartCooldownAsync(userId, LimitedAction.ChangeSignIn, _time.GetUtcNow(), Cooldown, cancellationToken) is TimeSpan remaining)
+        return TryStartAsync(userId, LimitedAction.ChangeSignIn, cancellationToken);
+    }
+
+    /// <summary>As <see cref="TryStartAsync(long, CancellationToken)"/>, for a change of password.</summary>
+    public Task<bool> TryStartPasswordAsync(long userId, CancellationToken cancellationToken)
+    {
+        return TryStartAsync(userId, LimitedAction.ChangePassword, cancellationToken);
+    }
+
+    /// <summary>
+    /// Ends the cooldown <see cref="TryStartPasswordAsync"/> started, for a new password that was refused.
+    /// Nothing changed and nobody was mailed, and a password the rules turn down is one the person is
+    /// about to correct.
+    /// </summary>
+    public Task ReturnPasswordAsync(long userId, CancellationToken cancellationToken)
+    {
+        return _attempts.ResetAsync(userId, LimitedAction.ChangePassword, cancellationToken);
+    }
+
+    private async Task<bool> TryStartAsync(long userId, LimitedAction action, CancellationToken cancellationToken)
+    {
+        if (await _attempts.TryStartCooldownAsync(userId, action, _time.GetUtcNow(), Cooldown, cancellationToken) is TimeSpan remaining)
         {
             LogRefusal(userId, remaining);
 

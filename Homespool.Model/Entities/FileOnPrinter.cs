@@ -171,6 +171,12 @@ public class FileOnPrinter
     /// a timeout, a dropped connection. Those say nothing about this file, and a long transfer of
     /// somebody else's would otherwise trip the hold on a queue that only had to wait.
     /// </para>
+    /// <para>
+    /// <b>One question is counted here too</b>: what the file already on the drive under this name is,
+    /// asked after a <c>FILE_EXISTS</c> refusal, when the printer had it and did not answer. It is
+    /// recorded as that code with no text, and at the same bound the queue holds with
+    /// <see cref="PrintHoldReason.FileExistsUnknownSize"/>.
+    /// </para>
     /// </remarks>
     public int? TransferRefusalCount { get; set; }
 

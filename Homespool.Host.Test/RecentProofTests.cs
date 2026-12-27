@@ -54,6 +54,23 @@ public sealed class RecentProofTests
         rig.Proof.IsProved(rig.Next(granting), Account).Should().BeTrue();
     }
 
+    /// <summary>A page that insists on one credential is not satisfied by another, nor by the right one once it has lapsed.</summary>
+    [Fact]
+    public void AProofIsByTheMethodThatEarnedItAndNoLongerThanTheWindow()
+    {
+        Rig rig = new();
+        DefaultHttpContext granting = Rig.Request();
+        rig.Proof.Grant(granting, Account, "passkey");
+        DefaultHttpContext next = rig.Next(granting);
+
+        rig.Proof.IsProvedBy(next, Account, "passkey").Should().BeTrue();
+        rig.Proof.IsProvedBy(next, Account, "pwd").Should().BeFalse();
+
+        rig.Time.Advance(RecentProof.Window + TimeSpan.FromSeconds(1));
+
+        rig.Proof.IsProvedBy(next, Account, "passkey").Should().BeFalse();
+    }
+
     [Fact]
     public void NoCookieIsNoProof()
     {

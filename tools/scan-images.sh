@@ -21,11 +21,9 @@
 # security release, or Homespool has a fix since the image's revision. A republished base is
 # recorded but is not by itself a reason: a newer base is only worth taking for what it fixes.
 #
-# TRIVY IS PINNED BY DIGEST AND HANDED NOTHING BUT A SAVED IMAGE. Its release channel was hijacked in
-# March 2026 - a malicious v0.69.4 binary and image, and v0.69.5 and v0.69.6 on Docker Hub - so it
-# runs from a tag and digest checked against its own release, never a floating tag or its GitHub
-# Action, and it never sees the registry's login: this script pulls, saves the image to a file, and
-# Trivy reads the file. Telemetry and its version check are off.
+# TRIVY IS PINNED BY DIGEST AND HANDED NOTHING BUT A SAVED IMAGE. tools/trivy-image.sh says which one,
+# and why it is pinned; and it never sees the registry's login: this script pulls, saves the image to
+# a file, and Trivy reads the file. Telemetry and its version check are off.
 #
 # FAILS, AND PUSHES NOTHING, WHEN ANY SOURCE FAILS. A verdict built from part of the evidence would
 # say "nothing relevant" for the part it could not see, so the previous verdict stays, with its older
@@ -41,9 +39,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 compose=(docker compose -f "$repo_root/compose.yaml")
 services=(homespool proxy go2rtc)
 
-# Checked against https://github.com/aquasecurity/trivy/releases/tag/v0.74.0 (2026-08-14), after the
-# versions GHSA-69fq-xp46-6x23 lists as compromised. Move tag and digest together.
-trivy_image="aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969"
+trivy_image="$("$repo_root/tools/trivy-image.sh")"
 trivy_cache="${HOMESPOOL_TRIVY_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/homespool-trivy}"
 dotnet_index="https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json"
 artifact_type="application/vnd.homespool.verdict.v1+json"

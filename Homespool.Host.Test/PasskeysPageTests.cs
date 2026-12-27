@@ -88,6 +88,104 @@ public sealed class PasskeysPageTests : IDisposable
         register.StatusMessage.Should().Be("Passkey added.");
     }
 
+    /// <summary>
+    /// Every algorithm on the allowed list is accepted on the key it is meant to have, and the log says
+    /// which key it was: nothing else shows how many passkeys are on what.
+    /// </summary>
+    [Theory]
+    [InlineData(-36, 521, "ES512 on P-521")]
+    [InlineData(-35, 384, "ES384 on P-384")]
+    [InlineData(-38, 2048, "PS384 with RSA 2048")]
+    [InlineData(-258, 2048, "RS384 with RSA 2048")]
+    [InlineData(-257, 2048, "RS256 with RSA 2048")]
+    [InlineData(-7, 256, "ES256 on P-256")]
+    public async Task RegisteringLogsTheKeyThePasskeyHas(int algorithm, int keyBits, string expected)
+    {
+        // Arrange
+        await using Rig rig = await Rig.CreateAsync(this);
+        HSUser user = await rig.AddUserAsync("owner@example.com");
+        using FakeAuthenticator authenticator = new(algorithm, keyBits);
+        FakeLogger<PasskeysModel> logger = new();
+
+        (PasskeysModel begin, DefaultHttpContext beginRequest) = rig.NewModel(user);
+        ContentResult options = (await begin.OnPostBeginRegistrationAsync(CancellationToken.None)).Should().BeOfType<ContentResult>().Subject;
+        (PasskeysModel register, _) = rig.NewModel(user, cookie: Rig.CookieOf(beginRequest), logger: logger);
+
+        // Act
+        IActionResult result = await register.OnPostRegisterAsync(authenticator.Attest(options.Content!));
+
+        // Assert
+        result.Should().BeOfType<RedirectToPageResult>();
+        (await rig.Users.GetPasskeysAsync(user)).Should().ContainSingle();
+        logger.Collector.GetSnapshot().Should().ContainSingle(record => record.Level == LogLevel.Information)
+              .Which.StructuredState.Should().Contain(property => property.Key == "PasskeyKey" && property.Value == expected);
+    }
+
+    /// <summary>
+    /// A key that is not what its algorithm promises - a curve that is not the algorithm's own, or RSA
+    /// too short to be worth having - is refused, though the algorithm is on the list and the framework
+    /// accepts it.
+    /// </summary>
+    [Theory]
+    [InlineData(-36, 256, "ES512 on P-256 is not a key this algorithm may have")]
+    [InlineData(-36, 384, "ES512 on P-384 is not a key this algorithm may have")]
+    [InlineData(-35, 256, "ES384 on P-256 is not a key this algorithm may have")]
+    [InlineData(-7, 384, "ES256 on P-384 is not a key this algorithm may have")]
+    [InlineData(-38, 1024, "PS384 with RSA 1024 is shorter than 2048 bits")]
+    [InlineData(-258, 1024, "RS384 with RSA 1024 is shorter than 2048 bits")]
+    [InlineData(-257, 1024, "RS256 with RSA 1024 is shorter than 2048 bits")]
+    public async Task AKeyThatIsNotWhatItsAlgorithmPromisesIsRefused(int algorithm, int keyBits, string reason)
+    {
+        // Arrange
+        await using Rig rig = await Rig.CreateAsync(this);
+        HSUser user = await rig.AddUserAsync("owner@example.com");
+        using FakeAuthenticator authenticator = new(algorithm, keyBits);
+        FakeLogger<PasskeysModel> logger = new();
+
+        (PasskeysModel begin, DefaultHttpContext beginRequest) = rig.NewModel(user);
+        ContentResult options = (await begin.OnPostBeginRegistrationAsync(CancellationToken.None)).Should().BeOfType<ContentResult>().Subject;
+        (PasskeysModel register, _) = rig.NewModel(user, cookie: Rig.CookieOf(beginRequest), logger: logger);
+
+        // Act
+        IActionResult result = await register.OnPostRegisterAsync(authenticator.Attest(options.Content!));
+
+        // Assert
+        result.Should().BeOfType<PageResult>();
+        (await rig.Users.GetPasskeysAsync(user)).Should().BeEmpty();
+        rig.Mail.SentEmails.Should().BeEmpty();
+        logger.Collector.GetSnapshot().Should().ContainSingle()
+              .Which.StructuredState.Should().Contain(property => property.Key == "Reason" && property.Value == reason);
+    }
+
+    /// <summary>
+    /// A ceremony answered from another account's session is the more serious of the two refusals, so it
+    /// is the one logged when the key would have been refused as well.
+    /// </summary>
+    [Fact]
+    public async Task ACeremonyForAnotherAccountIsWarnedAboutWhateverTheKeyIs()
+    {
+        // Arrange
+        await using Rig rig = await Rig.CreateAsync(this);
+        HSUser owner = await rig.AddUserAsync("owner@example.com");
+        HSUser other = await rig.AddUserAsync("other@example.com");
+        using FakeAuthenticator authenticator = new(-36, 256);
+        FakeLogger<PasskeysModel> logger = new();
+
+        (PasskeysModel begin, DefaultHttpContext beginRequest) = rig.NewModel(owner);
+        ContentResult options = (await begin.OnPostBeginRegistrationAsync(CancellationToken.None)).Should().BeOfType<ContentResult>().Subject;
+        (PasskeysModel register, _) = rig.NewModel(other, cookie: Rig.CookieOf(beginRequest), logger: logger);
+
+        // Act
+        IActionResult result = await register.OnPostRegisterAsync(authenticator.Attest(options.Content!));
+
+        // Assert
+        result.Should().BeOfType<PageResult>();
+        (await rig.Users.GetPasskeysAsync(other)).Should().BeEmpty();
+        FakeLogRecord refusal = logger.Collector.GetSnapshot().Should().ContainSingle().Subject;
+        refusal.Level.Should().Be(LogLevel.Warning);
+        refusal.StructuredState.Should().Contain(property => property.Key == "CeremonyUserId" && property.Value == owner.Id.ToString(CultureInfo.InvariantCulture));
+    }
+
     [Fact]
     public async Task RegisteringMailsTheOwnerWithoutThePasskeysName()
     {

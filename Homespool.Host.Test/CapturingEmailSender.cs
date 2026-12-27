@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Homespool.Host.Accounts;
@@ -41,5 +43,11 @@ internal sealed class CapturingEmailSender : IEmailSender, IDeferredEmailSender
     public CredentialNotices Notices()
     {
         return new CredentialNotices(this, TestLocaliser.Shared(), NullLogger<CredentialNotices>.Instance);
+    }
+
+    /// <summary>The limit on what those notices tell of, over <paramref name="services"/>' database.</summary>
+    public static CredentialChangeLimit Limit(IServiceProvider services)
+    {
+        return new CredentialChangeLimit(services.GetRequiredService<AttemptLimiter>(), TimeProvider.System, NullLogger<CredentialChangeLimit>.Instance);
     }
 }

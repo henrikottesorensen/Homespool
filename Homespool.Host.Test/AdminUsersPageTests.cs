@@ -111,7 +111,7 @@ public sealed class AdminUsersPageTests : IDisposable
         HSUser admin = await AddUserAsync(users, "admin@example.com");
         await IdentityTestHarness.MakeAdministratorAsync(provider, users, admin);
         HSUser subject = await AddUserAsync(users, "subject@example.com");
-        await SeedPasskeyAsync(users, subject, "phone");
+        UserPasskeyInfo phone = await SeedPasskeyAsync(users, subject, "phone");
         await new ApiTokenService(context, TimeProvider.System).CreateAsync(subject.Id, "laptop", [Capability.Print], CancellationToken.None);
         await new TeamService(context).AddDefaultTeamAsync(subject.Id, DateTimeOffset.UtcNow, CancellationToken.None);
 
@@ -124,7 +124,11 @@ public sealed class AdminUsersPageTests : IDisposable
         result.Should().BeOfType<PageResult>();
         model.UserName.Should().Be("subject");
         model.HasPassword.Should().BeTrue();
-        model.Passkeys.Should().ContainSingle().Which.Name.Should().Be("phone");
+        DetailModel.PasskeyRow row = model.Passkeys.Should().ContainSingle().Which;
+        row.Id.Should().Be(Base64Url.EncodeToString(phone.CredentialId));
+        row.Name.Should().Be("phone");
+        row.CreatedAt.ToUnixTimeMilliseconds().Should().Be(phone.CreatedAt.ToUnixTimeMilliseconds(), "it is read out of the JSON on its own, and stored to the millisecond");
+        row.Synced.Should().BeTrue();
         model.Tokens.Should().ContainSingle().Which.Name.Should().Be("laptop");
         model.Teams.Should().ContainSingle().Which.IsDefault.Should().BeTrue();
         model.IsSelf.Should().BeFalse();
@@ -454,7 +458,7 @@ public sealed class AdminUsersPageTests : IDisposable
             signCount: 0,
             transports: null,
             isUserVerified: true,
-            isBackupEligible: false,
+            isBackupEligible: true,
             isBackedUp: false,
             attestationObject: [],
             clientDataJson: [])

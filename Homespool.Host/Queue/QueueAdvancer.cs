@@ -50,8 +50,8 @@ namespace Homespool.Host.Queue;
 /// </para>
 /// <para>
 /// <b>Everything it needs is persisted, so a tick is stateless.</b> It holds no per-printer memory
-/// between passes beyond the last panel job examined, an optimisation rather than state: losing it
-/// costs a repeated question, not correctness. A
+/// between passes beyond the last panel job examined and the last older copy found in use, both an
+/// optimisation rather than state: losing either costs a repeated question, not correctness. A
 /// restart therefore resumes without ceremony, and the design's "nudged on enqueue and on connect"
 /// is a latency improvement over the timer rather than the mechanism. The one exception is whether
 /// this run has watched the open print's filament before it moved, and a restart forgetting it
@@ -232,11 +232,22 @@ public sealed class QueueAdvancer : BackgroundService
     private readonly ConcurrentDictionary<int, int> _examinedPanelJobs = [];
 
     /// <summary>
+    /// The entry each printer last kept an older copy of the file for because it was using it, and when
+    /// it said so - so a copy being printed costs one delete per <see cref="BlockRecheckAfter"/>, not one
+    /// per pass for the length of that print.
+    /// </summary>
+    /// <remarks>
+    /// Memory as an optimisation, like <see cref="_examinedPanelJobs"/>: a restart costs one repeated
+    /// delete. Never cleared, because it only speaks for one entry and only until the wait runs out.
+    /// </remarks>
+    private readonly ConcurrentDictionary<int, (long entryId, DateTimeOffset askedAt)> _olderCopyInUse = [];
+
+    /// <summary>
     /// Per printer, the open print this run has seen with its filament odometer still at the opening
     /// reading - the only print whose first rise this run can vouch for.
     /// </summary>
     /// <remarks>
-    /// <b>Unlike the two above, state rather than an optimisation, and losing it is the point.</b> A
+    /// <b>Unlike those above, state rather than an optimisation, and losing it is the point.</b> A
     /// restart forgets it, so a reading that rose while nothing was listening is never written as
     /// <see cref="PrintJob.BegunAt"/> - that would be the moment of the restart, not of the extrusion.
     /// See <see cref="ObserveFilament"/>.
@@ -506,7 +517,12 @@ public sealed class QueueAdvancer : BackgroundService
     }
 
     /// <summary>Works out what one printer needs and does it.</summary>
-    public async Task AdvanceAsync(int printerId, CancellationToken cancellationToken)
+    /// <returns>
+    /// Whether this call ran a pass. False when one was already running, which may have read the
+    /// printer's state before whatever the caller is asking about - so a caller that needs a pass from
+    /// now on has to ask again.
+    /// </returns>
+    public async Task<bool> AdvanceAsync(int printerId, CancellationToken cancellationToken)
     {
         SemaphoreSlim gate = _perPrinter.GetOrAdd(printerId, _ => new SemaphoreSlim(1, 1));
 
@@ -514,12 +530,14 @@ public sealed class QueueAdvancer : BackgroundService
         {
             _logger.LogDebug("[{PrinterId}] a pass is already running; leaving it to that one", printerId);
 
-            return;
+            return false;
         }
 
         try
         {
             await AdvanceOnceAsync(printerId, cancellationToken);
+
+            return true;
         }
         finally
         {
@@ -1668,9 +1686,9 @@ public sealed class QueueAdvancer : BackgroundService
     /// </para>
     /// <para>
     /// <b><c>File not found</c> is the drive correcting us</b>, as it is for a refused start: the
-    /// belief is cleared and the file sent again. Anything else that is not a name - no answer in time,
-    /// one that could not be read, a refusal nobody has read, an answer without a path - is counted,
-    /// and asked again after <see cref="BlockRecheckAfter"/>.
+    /// belief is cleared and the file sent again. Anything else that is not a name - no answer in time or
+    /// before the connection ended, one that could not be read, a refusal nobody has read, an answer
+    /// without a path - is counted, and asked again after <see cref="BlockRecheckAfter"/>.
     /// </para>
     /// <para>
     /// <b>The count and the time of the last ask are stored on the row</b>, so a pass decides from
@@ -1717,20 +1735,23 @@ public sealed class QueueAdvancer : BackgroundService
                                                                             CallerFor(head),
                                                                             cancellationToken));
         }
+        catch (Exception e) when (e is PrinterConnectionLostException or CommandResponseTimedOutException or
+                                      CommandAnswerUnreadableException)
+        {
+            // Asked, and told nothing usable: counted below like any other answer without a name. A lost
+            // connection above all, because the answer may be what ended it. Ahead of the next one, which
+            // catches its base type.
+            _logger.LogDebug(e, "[{PrinterId}] asked what {FileName} is called on the drive, and had no answer to read",
+                             printerId, driveName);
+        }
         catch (Exception e) when (e is PrinterNotConnectedException or CommandAlreadyInFlightException or
                                       CommandSendTimedOutException or TeamAccessDeniedException or
                                       CredentialScopeDeniedException)
         {
-            // Never reached the printer, so it has not been asked, and nothing is counted.
+            // Not known to have reached the printer, so nothing is counted.
             _logger.LogDebug(e, "[{PrinterId}] could not ask what {FileName} is called on the drive", printerId, driveName);
 
             return;
-        }
-        catch (Exception e) when (e is CommandResponseTimedOutException or CommandAnswerUnreadableException)
-        {
-            // Asked, and told nothing usable: counted below like any other answer without a name.
-            _logger.LogDebug(e, "[{PrinterId}] asked what {FileName} is called on the drive, and had no answer to read",
-                             printerId, driveName);
         }
 
         bool refused = answer?.EventType is PrinterEventType.Rejected or PrinterEventType.Failed;
@@ -1783,13 +1804,25 @@ public sealed class QueueAdvancer : BackgroundService
     /// </remarks>
     private async Task TransferAsync(QueuePassWork work, int printerId, QueuedPrint head, CancellationToken cancellationToken)
     {
+        if (_olderCopyInUse.TryGetValue(printerId, out (long entryId, DateTimeOffset askedAt) kept) &&
+            kept.entryId == head.Id &&
+            _timeProvider.GetUtcNow() - kept.askedAt < BlockRecheckAfter)
+        {
+            return;
+        }
+
         QueueTransferPolicy policy = new(head.Id, _timeProvider, _logger);
         string fileName = head.File!.Name;
 
         try
         {
-            await work.WhilePrinterAnswersAsync(() => _transfers.SendAsync(new TransferRequest(printerId, head.FileId, CallerFor(head), policy),
-                                                                           cancellationToken));
+            TransferResult result = await work.WhilePrinterAnswersAsync(
+                () => _transfers.SendAsync(new TransferRequest(printerId, head.FileId, CallerFor(head), policy), cancellationToken));
+
+            if (result.Cleared?.Removal == OutdatedCopyRemoval.InUse)
+            {
+                _olderCopyInUse[printerId] = (head.Id, _timeProvider.GetUtcNow());
+            }
         }
         catch (CommandAlreadyInFlightException) when (!policy.Begun)
         {
@@ -1952,11 +1985,11 @@ public sealed class QueueAdvancer : BackgroundService
         catch (Exception e) when (e is CommandResponseTimedOutException or CommandSendTimedOutException or
                                       PrinterNotConnectedException)
         {
-            // Unknown, and the row stays Unconfirmed to say so. None of these three can claim the
-            // command was not acted on: a response timeout is the printer being slow, a send timeout
-            // is a write that may still be on the wire, and NotConnected covers a command that was
-            // written and left pending when the connection died as well as one never sent at all
-            // (PrinterConnectionActor's read-loop finally, against its pre-send checks).
+            // Unknown, and the row stays Unconfirmed to say so. A response timeout is the printer
+            // being slow, a send timeout is a write that may still be on the wire, and a lost
+            // connection - PrinterNotConnectedException's derived type - is a command the printer had
+            // when the link died. A plain PrinterNotConnectedException does say the command never left,
+            // and is settled the same way, which costs that one a question.
             //
             // ReconcilePrintAsync resolves it by asking the printer, which is the only thing that
             // can. Logged at Warning rather than Information: this is a print in an unknown state,

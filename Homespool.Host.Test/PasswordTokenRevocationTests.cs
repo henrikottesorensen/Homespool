@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 using Homespool.Data;
 using Homespool.Host.Accounts;
@@ -120,6 +121,10 @@ public sealed class PasswordTokenRevocationTests : IDisposable
         ChangePasswordModel model = new(users, signIn,
                                         httpContext.RequestServices.GetRequiredService<StepUpGate>(),
                                         new StepUpText(TestLocaliser.Shared()),
+                                        httpContext.RequestServices.GetRequiredService<RecentProof>(),
+                                        new CapturingEmailSender().Notices(),
+                                        CapturingEmailSender.Limit(httpContext.RequestServices),
+                                        httpContext.RequestServices.GetRequiredService<IOptionsMonitor<PasskeyAuthenticationOptions>>(),
                                         TestLocaliser.Shared(),
                                         NullLogger<ChangePasswordModel>.Instance)
         {
@@ -168,6 +173,10 @@ public sealed class PasswordTokenRevocationTests : IDisposable
         ChangePasswordModel model = new(users, signIn,
                                         httpContext.RequestServices.GetRequiredService<StepUpGate>(),
                                         new StepUpText(TestLocaliser.Shared()),
+                                        httpContext.RequestServices.GetRequiredService<RecentProof>(),
+                                        new CapturingEmailSender().Notices(),
+                                        CapturingEmailSender.Limit(httpContext.RequestServices),
+                                        httpContext.RequestServices.GetRequiredService<IOptionsMonitor<PasskeyAuthenticationOptions>>(),
                                         TestLocaliser.Shared(),
                                         NullLogger<ChangePasswordModel>.Instance)
         {

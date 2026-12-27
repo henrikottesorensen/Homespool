@@ -41,6 +41,7 @@ public sealed class CredentialNoticesTests
     [InlineData(CredentialChange.PasskeyRemoved, "A passkey was removed from your Homespool account")]
     [InlineData(CredentialChange.PasskeyRevoked, "An administrator removed a passkey from your Homespool account")]
     [InlineData(CredentialChange.ApiTokenIssued, "A new API token has been issued for your Homespool account")]
+    [InlineData(CredentialChange.PasswordChanged, "The password for your Homespool account was changed")]
     public async Task EachChangeIsMailedToTheAccountsAddressUnderItsOwnSubject(CredentialChange change, string subject)
     {
         // Act

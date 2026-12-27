@@ -33,7 +33,7 @@ public sealed class WebRtcStunApplierTests : IAsyncLifetime
 {
     private const string Candidate = "192.0.2.10:8555";
 
-    private const string NotYetApplied = "The stream server has not taken this choice yet.";
+    private const string NotYetApplied = "The stream server has not applied this setting yet; Homespool will keep retrying.";
 
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 

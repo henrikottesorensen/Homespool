@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Net.Mime;
 using System.Threading.Tasks;
 
 using AwesomeAssertions;
@@ -156,6 +157,50 @@ public sealed class CameraWebRtcOfferTests : IAsyncLifetime
 
             response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
             _sidecar.Offers.Should().BeEmpty();
+        }
+    }
+
+    /// <summary>
+    /// An account past its limit is refused without the sidecar being asked, and only that account is.
+    /// An offer refused for sending is not one of those counted, since the sidecar never saw it.
+    /// </summary>
+    [Fact]
+    public async Task AnAccountOfferingTooOftenIsRefusedBeforeTheSidecar()
+    {
+        _sidecar.AddCamera(Source, FakeCamera.H264);
+
+        (HSUser user, HttpClient client) = await EnrolmentFlowHelper.CreateAuthenticatedUserAsync(
+            _factory, "webrtc-often@example.com");
+        (HSUser other, HttpClient otherClient) = await EnrolmentFlowHelper.CreateAuthenticatedUserAsync(
+            _factory, "webrtc-seldom@example.com");
+
+        using (client)
+        using (otherClient)
+        {
+            Camera camera = await CameraPage.AddNetworkCameraAsync(_factory, client, user, "often", Source);
+            Camera othersCamera = await CameraPage.AddNetworkCameraAsync(_factory, otherClient, other, "seldom", Source);
+
+            using (HttpResponseMessage sending = await OfferAsync(client, camera, Session + Video + "a=sendonly\r\n"))
+            {
+                sending.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            }
+
+            for (int i = 0; i < WebRtcOfferLimiter.PermitLimit; i += 1)
+            {
+                using HttpResponseMessage admitted = await OfferAsync(client, camera);
+
+                admitted.StatusCode.Should().Be(HttpStatusCode.OK, "offer {0} is within the limit", i + 1);
+            }
+
+            using HttpResponseMessage refused = await OfferAsync(client, camera);
+
+            refused.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+            refused.Content.Headers.ContentType?.MediaType.Should().Be(MediaTypeNames.Application.ProblemJson);
+            _sidecar.Offers.Should().HaveCount(WebRtcOfferLimiter.PermitLimit, "the one past the limit never reached the sidecar");
+
+            using HttpResponseMessage others = await OfferAsync(otherClient, othersCamera);
+
+            others.StatusCode.Should().Be(HttpStatusCode.OK, "the limit is each account's own");
         }
     }
 

@@ -14,7 +14,7 @@
 
 <div class="row">
     <div class="col-md-6">
-        <p class="text-muted">@Localiser["Reauthenticate_Explanation"]</p>
+        <p class="text-muted">@Localiser[Model.PasskeyOnly ? "Reauthenticate_PasskeyOnly" : "Reauthenticate_Explanation"]</p>
 
         @if (Model.BeforeEnrolment)
         {
@@ -23,7 +23,7 @@
             <p id="before-enrolment" class="text-muted">@Localiser["Reauthenticate_BeforeEnrolment"]</p>
         }
 
-        @if (Model.UsesPassword)
+        @if (Model.UsesPassword && !Model.PasskeyOnly)
         {
             <form id="password-form" method="post" asp-route-returnUrl="@Model.ReturnUrl" class="mb-3">
                 <div class="form-floating mb-3">
@@ -48,12 +48,15 @@
             </form>
         }
 
-        @foreach (var scheme in Model.Providers)
+        @if (!Model.PasskeyOnly)
         {
-            <form method="post" asp-page-handler="Provider" asp-route-returnUrl="@Model.ReturnUrl" class="mb-3">
-                <input type="hidden" name="provider" value="@scheme.Name" />
-                <button type="submit" class="btn btn-outline-primary">@Localiser["StepUp_ProviderConfirm", scheme.DisplayName ?? scheme.Name]</button>
-            </form>
+            @foreach (var scheme in Model.Providers)
+            {
+                <form method="post" asp-page-handler="Provider" asp-route-returnUrl="@Model.ReturnUrl" class="mb-3">
+                    <input type="hidden" name="provider" value="@scheme.Name" />
+                    <button type="submit" class="btn btn-outline-primary">@Localiser["StepUp_ProviderConfirm", scheme.DisplayName ?? scheme.Name]</button>
+                </form>
+            }
         }
     </div>
 </div>

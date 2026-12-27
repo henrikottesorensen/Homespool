@@ -19,6 +19,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Localization;
@@ -437,12 +438,21 @@ public class ExternalLoginModel : PageModel
                 await _teamService.AddMemberAsync(teamId, user.Id, CapabilityPresets.Operator, cancellationToken);
             }
 
-            await _invitationService.MarkUsedAsync(invitation, cancellationToken);
+            if (!await _invitationService.TryMarkUsedAsync(invitation, cancellationToken))
+            {
+                // Revoked or spent since it was resolved above. The same answer as having none, and
+                // nothing this transaction wrote survives.
+                ErrorMessage = _localiser["Account_ExternalNoInvite"];
+
+                return RedirectToPage("./Login", new { ReturnUrl = returnUrl });
+            }
 
             await transaction.CommitAsync(cancellationToken);
         }
-        catch (DbUpdateException ex)
+        catch (Exception ex) when (ex is DbUpdateException or SqliteException)
         {
+            // Both, because an update or delete run as one statement throws the provider's exception
+            // unwrapped.
             _logger.LogError(ex, "Failed to create an account from {LoginProvider}; rolling back.", info.LoginProvider);
             ModelState.AddModelError(string.Empty, _localiser["Account_RegistrationFailed"]);
 

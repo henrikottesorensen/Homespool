@@ -23,14 +23,12 @@ namespace Homespool.Host.Test;
 /// </remarks>
 public class ForwardedHeadersConfiguratorTests
 {
-    private static ForwardedHeadersOptions Apply(XForwardedOptions source, out List<string> ignored)
+    private static ForwardedHeadersOptions Apply(XForwardedOptions source)
     {
         ForwardedHeadersOptions target = new();
-        List<string> collected = [];
 
-        ForwardedHeadersConfigurator.Apply(source, target, collected.Add);
+        ForwardedHeadersConfigurator.Apply(source, target);
 
-        ignored = collected;
         return target;
     }
 
@@ -46,7 +44,7 @@ public class ForwardedHeadersConfiguratorTests
     public void TheClientAddressComesFromXRealIpByDefault()
     {
         // Assert
-        Apply(new XForwardedOptions(), out _).ForwardedForHeaderName.Should().Be(CustomHeaderNames.RealIp);
+        Apply(new XForwardedOptions()).ForwardedForHeaderName.Should().Be(CustomHeaderNames.RealIp);
     }
 
     /// <summary>
@@ -64,7 +62,7 @@ public class ForwardedHeadersConfiguratorTests
     public void TheSchemeIsForwardedAsWellAsTheAddressAndTheHostIsNot()
     {
         // Act
-        ForwardedHeadersOptions applied = Apply(new XForwardedOptions(), out _);
+        ForwardedHeadersOptions applied = Apply(new XForwardedOptions());
 
         // Assert
         applied.ForwardedHeaders.Should().HaveFlag(ForwardedHeaders.XForwardedFor);
@@ -92,7 +90,7 @@ public class ForwardedHeadersConfiguratorTests
         };
 
         // Act
-        ForwardedHeadersOptions applied = Apply(source, out _);
+        ForwardedHeadersOptions applied = Apply(source);
 
         // Assert
         applied.KnownProxies.Should().ContainSingle().Which.ToString().Should().Be("203.0.113.7");
@@ -119,14 +117,49 @@ public class ForwardedHeadersConfiguratorTests
         };
 
         // Act
-        ForwardedHeadersOptions applied = Apply(source, out List<string> ignored);
+        ForwardedHeadersOptions applied = Apply(source);
 
         // Assert
         applied.KnownProxies.Should().ContainSingle("the valid entry still applies");
         applied.KnownIPNetworks.Should().ContainSingle("the valid entry still applies");
-        ignored.Should().HaveCount(2);
-        ignored.Should().Contain(m => m.Contains("not-an-ip", System.StringComparison.Ordinal));
-        ignored.Should().Contain(m => m.Contains("notacidr", System.StringComparison.Ordinal));
+        source.UnusableEntries.Should().HaveCount(2);
+        source.UnusableEntries.Should().Contain(m => m.Contains("not-an-ip", System.StringComparison.Ordinal));
+        source.UnusableEntries.Should().Contain(m => m.Contains("notacidr", System.StringComparison.Ordinal));
+        source.TrustsAnything.Should().BeTrue("one typo beside a good entry does not take the good one away");
+    }
+
+    /// <summary>
+    /// Entries that are all unusable trust nobody, exactly like no entries at all.
+    /// </summary>
+    /// <remarks>
+    /// The framework is handed two empty lists either way, and it honours headers from every client
+    /// when both are empty. Counting the configured strings instead would register the middleware in
+    /// that state, so one missing prefix length would let any client choose its own address and scheme.
+    /// </remarks>
+    [Theory]
+    [InlineData(null, "172.28.0.0")]
+    [InlineData(null, "")]
+    [InlineData("proxy", null)]
+    [InlineData("172.28.0.2:80", "172.28.0.0/33")]
+    public void NothingButUnusableEntriesTrustsNobody(string? proxy, string? network)
+    {
+        // Arrange
+        XForwardedOptions source = new()
+        {
+            KnownProxies = proxy is null ? [] : [proxy],
+            KnownNetworks = network is null ? [] : [network],
+            ClientAddressesUnreliable = false,
+        };
+
+        // Act
+        ForwardedHeadersOptions applied = Apply(source);
+
+        // Assert
+        applied.KnownProxies.Should().BeEmpty();
+        applied.KnownIPNetworks.Should().BeEmpty();
+        source.TrustsAnything.Should().BeFalse("the framework would be given two empty lists, which it reads as trust everybody");
+        source.AddressesAreClients.Should().BeFalse("no proxy's word about the client is believed");
+        source.NamesAProxy.Should().BeTrue("a typo is not the same as leaving the setting out");
     }
 
     /// <summary>
@@ -155,18 +188,19 @@ public class ForwardedHeadersConfiguratorTests
         XForwardedOptions source = new();
 
         // Act
-        ForwardedHeadersOptions applied = Apply(source, out _);
+        ForwardedHeadersOptions applied = Apply(source);
 
         // Assert
         applied.KnownProxies.Should().BeEmpty();
         applied.KnownIPNetworks.Should().BeEmpty();
+        source.NamesAProxy.Should().BeFalse();
         source.TrustsAnything.Should().BeFalse(
             "an empty configuration disables ASP.NET's peer check rather than tightening it, so the " +
             "middleware must not be registered at all");
     }
 
     /// <summary>
-    /// <see cref="XForwardedOptions.TrustsAnything"/> is true as soon as either list has an entry.
+    /// <see cref="XForwardedOptions.TrustsAnything"/> is true as soon as either list has a usable entry.
     /// </summary>
     [Theory]
     [InlineData(0, 0, false)]
@@ -242,6 +276,6 @@ public class ForwardedHeadersConfiguratorTests
     public void OneHopIsForwardedByDefault()
     {
         // Assert
-        Apply(new XForwardedOptions(), out _).ForwardLimit.Should().Be(1);
+        Apply(new XForwardedOptions()).ForwardLimit.Should().Be(1);
     }
 }

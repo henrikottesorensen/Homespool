@@ -635,8 +635,8 @@ public sealed class PrinterCommandServiceTests : IDisposable
         TeamMember membership = await AddTeamAsync(context, userId: 1, CapabilityPresets.Manager);
         Printer printer = await AddPrinterAsync(context, membership.TeamId);
 
-        // The other path to the same exception: an actor exists but its connection is gone (or went
-        // mid-send) - the actor reports it as an outcome rather than throwing.
+        // The other path to the same exception: an actor exists but its connection is gone - the actor
+        // reports it as an outcome rather than throwing.
         PrinterCommandService service = new(new PrinterAccessService(context, NullLogger<PrinterAccessService>.Instance),
                                             RegistryWithActor(printer.Id, CommandSendOutcome.NotConnected).registry);
 
@@ -646,6 +646,35 @@ public sealed class PrinterCommandServiceTests : IDisposable
 
         // Assert
         await act.Should().ThrowAsync<PrinterNotConnectedException>();
+    }
+
+    /// <summary>
+    /// A command the printer had when its connection ended is told apart from one that never left, and
+    /// is still caught by everything that catches the latter.
+    /// </summary>
+    /// <param name="outcome">What the actor reports.</param>
+    /// <param name="lost">Whether the exception is the one that says the command left.</param>
+    [Theory]
+    [InlineData(CommandSendOutcome.ConnectionLost, true)]
+    [InlineData(CommandSendOutcome.NotConnected, false)]
+    public async Task ALostConnectionIsItsOwnKindOfNotConnected(CommandSendOutcome outcome, bool lost)
+    {
+        // Arrange
+        await using HomespoolDbContext context = await MigratedContextAsync();
+
+        TeamMember membership = await AddTeamAsync(context, userId: 1, CapabilityPresets.Manager);
+        Printer printer = await AddPrinterAsync(context, membership.TeamId);
+
+        PrinterCommandService service = new(new PrinterAccessService(context, NullLogger<PrinterAccessService>.Instance),
+                                            RegistryWithActor(printer.Id, outcome).registry);
+
+        // Act
+        Func<Task> act = () => service.SendCommandAsync(printer.Id, new PrusaConnect.Commands.PausePrint(),
+                                                        TestCallers.Scoped(1, Capability.ControlPrinter), CancellationToken.None);
+
+        // Assert
+        PrinterNotConnectedException thrown = (await act.Should().ThrowAsync<PrinterNotConnectedException>()).Which;
+        (thrown is PrinterConnectionLostException).Should().Be(lost);
     }
 
     [Fact]

@@ -5,7 +5,6 @@ using System.Threading.Tasks;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.Localization;
 
 using Homespool.Host.Accounts;
@@ -22,7 +21,7 @@ namespace Homespool.Host.Pages.Admin.Invites;
 /// </summary>
 [Authorize(Policy = Policies.Administrator)]
 [RequireRecentProof]
-public class IndexModel : PageModel
+public class IndexModel : StatusMessagePageModel
 {
     private readonly InvitationService _invitationService;
     private readonly TeamService _teamService;
@@ -42,9 +41,6 @@ public class IndexModel : PageModel
     public IReadOnlyList<Invitation> Invitations { get; private set; } = [];
 
     private IReadOnlyDictionary<int, string> _teamNames = new Dictionary<int, string>();
-
-    [TempData]
-    public string? StatusMessage { get; set; }
 
     /// <summary>Outstanding / Used / Expired, derived from the invite's timestamps.</summary>
     public string StatusOf(Invitation invitation)
@@ -72,8 +68,10 @@ public class IndexModel : PageModel
 
     public async Task<IActionResult> OnPostRevokeAsync(Guid uuid, CancellationToken cancellationToken)
     {
-        await _invitationService.RevokeAsync(uuid, cancellationToken);
-        StatusMessage = _localiser["Invites_Revoked"];
+        bool revoked = await _invitationService.RevokeAsync(uuid, cancellationToken);
+
+        StatusMessage = revoked ? _localiser["Invites_Revoked"] : _localiser["Invites_NothingToRevoke"];
+        StatusMessageKind = revoked ? StatusKind.Success : StatusKind.Warning;
 
         return RedirectToPage();
     }

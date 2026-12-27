@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Threading;
@@ -47,6 +48,13 @@ public sealed class PrinterPlateReaderTests : IDisposable
 
     // Questions the answering printer has been asked.
     private int _asked;
+
+    // What the answering printer says of the file. One reference, swapped whole, because the fetch reads
+    // it on another thread.
+    private volatile FileAnswer _file = new(JsonSerializer.Serialize(new { objects_info = ObjectsInfo }), TransferId: null);
+
+    // What becomes of the question about the file. Read on the fetch's thread too.
+    private volatile CommandSendOutcome _fileOutcome = CommandSendOutcome.Completed;
 
     public void Dispose()
     {
@@ -189,14 +197,241 @@ public sealed class PrinterPlateReaderTests : IDisposable
 
         // Act
         _clock.Advance(PrinterPlateReader.RetryAfter + TimeSpan.FromSeconds(1));
-        await Task.Delay(100, TestContext.Current.CancellationToken);
 
-        PlateReading afterGivingUp = reader.Read(PrinterId, jobId: 7);
+        // Assert - requested as telemetry does, over and over: a request made while the first question
+        // is still being given up on does nothing, and only one made after it asks again.
+        await WaitUntilAsync(() =>
+        {
+            reader.Request(PrinterId, jobId: 7);
+
+            return Volatile.Read(ref asked) == 2;
+        });
+
+        reader.Read(PrinterId, jobId: 7).Settled.Should().BeFalse("the printer has answered neither question");
+    }
+
+    /// <summary>
+    /// <b>A print that starts before its file has finished arriving gets its plate once it has.</b> The
+    /// printer leaves the slicer's headers out of its answer until then, and that is not a file without
+    /// a layout.
+    /// </summary>
+    /// <remarks>
+    /// Replays a Core One+ on 9.2.0 printing a 7 MB <c>.bgcode</c>: started 7 s into the transfer, asked
+    /// 9 s before it ended, and shown as undescribed for the rest of the print. The answers are the
+    /// printer's own, down to <c>read_only</c> staying true after the transfer has ended.
+    /// </remarks>
+    [Fact]
+    public async Task AFileStillArrivingIsAskedAboutAgainOnceItHas()
+    {
+        // Arrange
+        AnswerWithFile(objectsInfo: null, transferId: 687321792);
+        ConnectAnswering();
+
+        await using ServiceProvider services = NewServices();
+        PrinterPlateReader reader = NewReader(services, delay: TimeSpan.Zero);
+        PlateWatch watch = new(reader);
+        LiveStateSnapshot printing = new(PrinterStatus.Printing, null, null, 865, CancellableObjectCount: 2);
+
+        watch.Observed(PrinterId, printing, printing, _clock.GetUtcNow());
+        await WaitUntilAsync(() => Volatile.Read(ref _asked) == 2);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        PlateReading whileArriving = reader.Read(PrinterId, jobId: 865);
+
+        // Act
+        AnswerWithFile(ObjectsInfo, transferId: null);
+        watch.Observed(PrinterId, printing, printing, _clock.GetUtcNow());
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        int askedBeforeTheRetry = Volatile.Read(ref _asked);
+
+        _clock.Advance(PrinterPlateReader.RetryAfter);
+        watch.Observed(PrinterId, printing, printing, _clock.GetUtcNow());
+
+        // Assert
+        whileArriving.Settled.Should().BeFalse("the page would say the file does not describe its objects");
+        askedBeforeTheRetry.Should().Be(2, "telemetry reports every second or so, and must not ask that often");
+        (await ReadSettledAsync(reader, jobId: 865)).Layout!.Objects.Should().HaveCount(2);
+    }
+
+    /// <summary>
+    /// A file that has arrived and carries no layout is settled, though the printer still calls it read
+    /// only - asking again would repeat a large answer for the length of the print.
+    /// </summary>
+    /// <remarks>
+    /// The second case is a file that was on the drive already, printed while another is transferred: it
+    /// is not read only, so the transfer is not its own.
+    /// </remarks>
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, 687321792u)]
+    public async Task AWholeFileWithNoLayoutIsNotAskedAboutAgain(bool readOnly, uint? transferId)
+    {
+        // Arrange
+        AnswerWithFile(objectsInfo: null, transferId, readOnly);
+        ConnectAnswering();
+
+        await using ServiceProvider services = NewServices();
+        PrinterPlateReader reader = NewReader(services, delay: TimeSpan.Zero);
+
+        reader.Request(PrinterId, jobId: 7);
+        PlateReading reading = await ReadSettledAsync(reader, jobId: 7);
+
+        // Act
+        _clock.Advance(PrinterPlateReader.RetryAfter);
+        reader.Request(PrinterId, jobId: 7);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+
+        // Assert
+        reading.Layout.Should().BeNull();
+        Volatile.Read(ref _asked).Should().Be(2);
+    }
+
+    /// <summary>
+    /// A layout the printer did send is used even while it names a transfer - the headers are only there
+    /// once the file is whole, so the transfer is another file's.
+    /// </summary>
+    [Fact]
+    public async Task ALayoutSentDuringATransferIsUsed()
+    {
+        // Arrange
+        AnswerWithFile(ObjectsInfo, transferId: 687321792);
+        ConnectAnswering();
+
+        await using ServiceProvider services = NewServices();
+        PrinterPlateReader reader = NewReader(services, delay: TimeSpan.Zero);
+
+        // Act
         reader.Request(PrinterId, jobId: 7);
 
         // Assert
-        afterGivingUp.Settled.Should().BeFalse();
-        await WaitUntilAsync(() => Volatile.Read(ref asked) == 2);
+        (await ReadSettledAsync(reader, jobId: 7)).Layout!.Objects.Should().HaveCount(2);
+    }
+
+    /// <summary>
+    /// A plate whose question costs the printer its connection every time is given up on for that print,
+    /// and the next print's is asked for as if nothing had happened - a connection lost over it included.
+    /// </summary>
+    /// <remarks>
+    /// Firmware can answer <c>SEND_FILE_INFO</c> with something that is not JSON, and does so every time
+    /// for the file it happens to. The socket is closed on it, so without a bound the printer would go on
+    /// dropping off for as long as the print runs.
+    /// </remarks>
+    [Fact]
+    public async Task APlateThatKeepsCostingTheConnectionIsGivenUpOnForThatPrint()
+    {
+        // Arrange
+        _fileOutcome = CommandSendOutcome.ConnectionLost;
+        ConnectAnswering();
+
+        await using ServiceProvider services = NewServices();
+        PrinterPlateReader reader = NewReader(services, delay: TimeSpan.Zero);
+
+        for (int attempt = 1; attempt <= PrinterPlateReader.GiveUpAfter; attempt++)
+        {
+            reader.Read(PrinterId, jobId: 7).Settled.Should().BeFalse("it has been asked for {0} times", attempt - 1);
+            await RequestUntilAskedAsync(reader, jobId: 7, times: 2 * attempt);
+        }
+
+        // Act
+        PlateReading givenUp = await ReadSettledAsync(reader, jobId: 7);
+
+        _clock.Advance(PrinterPlateReader.RetryAfter);
+        reader.Request(PrinterId, jobId: 7);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        int askedForTheFirst = Volatile.Read(ref _asked);
+
+        await RequestUntilAskedAsync(reader, jobId: 8, times: askedForTheFirst + 2);
+        _fileOutcome = CommandSendOutcome.Completed;
+        await RequestUntilAskedAsync(reader, jobId: 8, times: askedForTheFirst + 4);
+
+        // Assert
+        givenUp.Layout.Should().BeNull();
+        askedForTheFirst.Should().Be(2 * PrinterPlateReader.GiveUpAfter);
+        (await ReadSettledAsync(reader, jobId: 8)).Layout!.Objects.Should().HaveCount(2);
+    }
+
+    /// <summary>
+    /// A connection lost short of the bound is an ordinary failure: the plate is still asked for, and used.
+    /// </summary>
+    [Fact]
+    public async Task APlateReadAfterAFewLostConnectionsIsUsed()
+    {
+        // Arrange
+        _fileOutcome = CommandSendOutcome.ConnectionLost;
+        ConnectAnswering();
+
+        await using ServiceProvider services = NewServices();
+        PrinterPlateReader reader = NewReader(services, delay: TimeSpan.Zero);
+
+        for (int attempt = 1; attempt < PrinterPlateReader.GiveUpAfter; attempt++)
+        {
+            await RequestUntilAskedAsync(reader, jobId: 7, times: 2 * attempt);
+        }
+
+        // Act
+        _fileOutcome = CommandSendOutcome.Completed;
+        await RequestUntilAskedAsync(reader, jobId: 7, times: 2 * PrinterPlateReader.GiveUpAfter);
+
+        // Assert
+        (await ReadSettledAsync(reader, jobId: 7)).Layout!.Objects.Should().HaveCount(2);
+    }
+
+    /// <summary>
+    /// A failure of another kind between lost connections neither counts nor starts the count over: a
+    /// printer that is dropping off is often found offline in between.
+    /// </summary>
+    [Fact]
+    public async Task AFailureBetweenLostConnectionsLeavesTheCountAsItWas()
+    {
+        // Arrange
+        _fileOutcome = CommandSendOutcome.ConnectionLost;
+        ConnectAnswering();
+
+        await using ServiceProvider services = NewServices();
+        PrinterPlateReader reader = NewReader(services, delay: TimeSpan.Zero);
+
+        await RequestUntilAskedAsync(reader, jobId: 7, times: 2);
+        _fileOutcome = CommandSendOutcome.NotConnected;
+        await RequestUntilAskedAsync(reader, jobId: 7, times: 4);
+        _fileOutcome = CommandSendOutcome.ConnectionLost;
+
+        // Act
+        for (int attempt = 2; attempt <= PrinterPlateReader.GiveUpAfter; attempt++)
+        {
+            reader.Read(PrinterId, jobId: 7).Settled.Should().BeFalse();
+            await RequestUntilAskedAsync(reader, jobId: 7, times: 2 * (attempt + 1));
+        }
+
+        // Assert
+        (await ReadSettledAsync(reader, jobId: 7)).Layout.Should().BeNull();
+        Volatile.Read(ref _asked).Should().Be(2 * (PrinterPlateReader.GiveUpAfter + 1));
+    }
+
+    /// <summary>
+    /// A question that went unanswered without costing the connection is not counted, and goes on being
+    /// asked: the printer may be offline for a while, or busy, and nothing is lost by trying.
+    /// </summary>
+    /// <param name="failure">What became of the question.</param>
+    [Theory]
+    [InlineData(CommandSendOutcome.NotConnected)]
+    [InlineData(CommandSendOutcome.ResponseTimedOut)]
+    [InlineData(CommandSendOutcome.AlreadyInFlight)]
+    public async Task AFailureThatDidNotCostTheConnectionIsNotCounted(CommandSendOutcome failure)
+    {
+        // Arrange
+        _fileOutcome = failure;
+        ConnectAnswering();
+
+        await using ServiceProvider services = NewServices();
+        PrinterPlateReader reader = NewReader(services, delay: TimeSpan.Zero);
+
+        // Act
+        for (int attempt = 1; attempt <= PrinterPlateReader.GiveUpAfter + 1; attempt++)
+        {
+            await RequestUntilAskedAsync(reader, jobId: 7, times: 2 * attempt);
+        }
+
+        // Assert
+        reader.Read(PrinterId, jobId: 7).Settled.Should().BeFalse();
     }
 
     // ---- PlateWatch ----
@@ -237,6 +472,30 @@ public sealed class PrinterPlateReaderTests : IDisposable
     }
 
     /// <summary>
+    /// Sets the answering printer's <c>FILE_INFO</c>: firmware's own fields, and the slicer's header
+    /// only when <paramref name="objectsInfo"/> is given.
+    /// </summary>
+    private void AnswerWithFile(string? objectsInfo, uint? transferId, bool readOnly = true)
+    {
+        Dictionary<string, object> file = new()
+        {
+            ["size"] = 7067238,
+            ["m_timestamp"] = 1798090266,
+            ["read_only"] = readOnly,
+            ["display_name"] = "plate.bgcode",
+            ["type"] = "PRINT_FILE",
+            ["path"] = "/usb/PLATE.BGC",
+        };
+
+        if (objectsInfo is not null)
+        {
+            file["objects_info"] = objectsInfo;
+        }
+
+        _file = new FileAnswer(JsonSerializer.Serialize(file), transferId);
+    }
+
+    /// <summary>
     /// Connects a printer that answers the plate's two questions, counting each one asked.
     /// </summary>
     private void ConnectAnswering()
@@ -246,22 +505,28 @@ public sealed class PrinterPlateReaderTests : IDisposable
         actor.SendCommandAsync(default!, TestContext.Current.CancellationToken)
              .ReturnsForAnyArgs(call =>
              {
+                 FileAnswer file = _file;
+                 CommandSendResult answer = call.Arg<ISendableCommand>() switch
+                 {
+                     SendJobInfo => Answered(PrinterEventType.JobInfo, """{"state":"PRINTING","path":"/usb/PLATE.BGC"}"""),
+                     SendPlateInfo when _fileOutcome is not CommandSendOutcome.Completed => new CommandSendResult(_fileOutcome, null),
+                     SendPlateInfo => Answered(PrinterEventType.FileInfo, file.Json, file.TransferId),
+                     _ => throw new InvalidOperationException("the plate asks nothing else"),
+                 };
+
+                 // Counted once the answer is settled: a test that has seen the count goes on to change
+                 // what the next question is told.
                  Interlocked.Increment(ref _asked);
 
-                 return Task.FromResult(call.Arg<ISendableCommand>() switch
-                 {
-                     SendJobInfo => Answered(PrinterEventType.JobInfo, """{"state":"PRINTING","path":"/usb/PLATE.GCO"}"""),
-                     SendPlateInfo => Answered(PrinterEventType.FileInfo, JsonSerializer.Serialize(new { objects_info = ObjectsInfo })),
-                     _ => throw new InvalidOperationException("the plate asks nothing else"),
-                 });
+                 return Task.FromResult(answer);
              });
         _registry.Register(PrinterId, actor, overPlaintext: false);
     }
 
-    private static CommandSendResult Answered(PrinterEventType eventType, string json)
+    private static CommandSendResult Answered(PrinterEventType eventType, string json, uint? transferId = null)
     {
         return new CommandSendResult(CommandSendOutcome.Completed,
-                                     new CommandOutcome(eventType, null),
+                                     new CommandOutcome(eventType, null) { TransferId = transferId },
                                      JsonSerializer.Deserialize<JsonElement>(json));
     }
 
@@ -285,6 +550,22 @@ public sealed class PrinterPlateReaderTests : IDisposable
         });
 
         return options;
+    }
+
+    /// <summary>
+    /// Requests the plate as telemetry does, past the retry wait, until the printer has been asked
+    /// <paramref name="times"/> questions in all.
+    /// </summary>
+    private async Task RequestUntilAskedAsync(PrinterPlateReader reader, int jobId, int times)
+    {
+        _clock.Advance(PrinterPlateReader.RetryAfter);
+
+        await WaitUntilAsync(() =>
+        {
+            reader.Request(PrinterId, jobId);
+
+            return Volatile.Read(ref _asked) >= times;
+        });
     }
 
     private static async Task<PlateReading> ReadSettledAsync(PrinterPlateReader reader, int jobId)
@@ -330,4 +611,7 @@ public sealed class PrinterPlateReaderTests : IDisposable
 
         return services.BuildServiceProvider();
     }
+
+    /// <summary>The answering printer's <c>FILE_INFO</c> data, and the transfer it names beside it.</summary>
+    private sealed record FileAnswer(string Json, uint? TransferId);
 }

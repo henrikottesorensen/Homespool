@@ -81,6 +81,9 @@ public static class Registration
         // Singleton because it is the count of what is open across every request.
         services.AddSingleton<MjpegStreamLimiter>();
 
+        // Singleton because it remembers each account's recent offers across requests.
+        services.AddSingleton<WebRtcOfferLimiter>();
+
         // The one writer of camera streams to the sidecar. Singleton because it holds the per-camera
         // gates, and a gate only serialises the callers that share it.
         services.AddSingleton<CameraStreamSync>();

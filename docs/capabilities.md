@@ -119,8 +119,8 @@ there.
 
 Revoking a token is deleting it, and it stops working immediately. **Resetting a forgotten password
 revokes every token you have**, on the assumption that somebody who had to reset it may not be the
-only one holding the account. Changing it from the account menu, where the current password is
-typed, leaves your tokens standing.
+only one holding the account. Changing it from the account menu, where the current password or a
+passkey is asked for, leaves your tokens standing.
 
 An administrator can also revoke every token an account holds, and closing an account does it
 automatically — so a token outlives its owner's password change, but not their account.

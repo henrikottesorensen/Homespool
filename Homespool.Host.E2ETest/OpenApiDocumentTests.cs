@@ -101,6 +101,22 @@ public sealed class OpenApiDocumentTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// An offer's 429 and 502 are documented like any other failure, though they share one arm of the
+    /// action's union: a union holds six and the action answers with seven statuses.
+    /// </summary>
+    [Theory]
+    [InlineData("429")]
+    [InlineData("502")]
+    public async Task StatusesSharingAnArmAreEachDocumented(string statusCode)
+    {
+        JsonElement document = await DocumentAsync();
+
+        JsonElement post = document.GetProperty("paths").GetProperty("/api/v1/cameras/{uuid}/webrtc").GetProperty("post");
+
+        SchemaOf(post, statusCode).GetProperty("$ref").GetString().Should().Be("#/components/schemas/ProblemDetails");
+    }
+
+    /// <summary>
     /// Every failure the document describes is a <c>ProblemDetails</c>, as <c>application/problem+json</c>,
     /// and the responses really are - including the 502, which is <b>not</b> a client-error code and
     /// therefore gets no shape inferred for it. That one is the tell: before the types named the shape,

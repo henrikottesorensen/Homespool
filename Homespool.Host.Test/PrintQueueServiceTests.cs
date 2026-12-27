@@ -214,6 +214,10 @@ public sealed class PrintQueueServiceTests : IDisposable
     /// The count matters as much as the reason: left at the bound, the very next identical refusal
     /// would re-hold, and the re-queue would have bought one attempt instead of a fresh set.
     /// </para>
+    /// <para>
+    /// <b>A file already on the drive is both kinds</b>: a person's once the printer has been asked
+    /// about it as often as it is asked, and the loop's until then.
+    /// </para>
     /// </remarks>
     [Theory]
     [InlineData(PrintHoldReason.PrintStartUnresolved, true)]
@@ -225,7 +229,13 @@ public sealed class PrintQueueServiceTests : IDisposable
     [InlineData(PrintHoldReason.PrinterPathUnknown, true)]
     [InlineData(PrintHoldReason.InsufficientSpace, false)]
     [InlineData(PrintHoldReason.FileExistsDifferentSize, false)]
-    public async Task QueueingAgainLiftsOnlyTheHoldsAPersonClears(PrintHoldReason hold, bool lifted)
+    [InlineData(PrintHoldReason.FileExistsUnknownSize, false)]
+    [InlineData(PrintHoldReason.FileExistsUnknownSize, true, TransferRetryRules.FileExistsCode)]
+    [InlineData(PrintHoldReason.FileExistsUnknownSize, false, TransferRetryRules.FileExistsCode, RefusalRetries.HoldAfter - 1)]
+    public async Task QueueingAgainLiftsOnlyTheHoldsAPersonClears(PrintHoldReason hold,
+                                                                  bool lifted,
+                                                                  string refusalCode = "STORAGE_FAILURE",
+                                                                  int refusalCount = RefusalRetries.HoldAfter)
     {
         // Arrange - the file queued once and held
         await using HomespoolDbContext context = await MigratedContextAsync();
@@ -242,9 +252,9 @@ public sealed class PrintQueueServiceTests : IDisposable
             FileId = file.Id,
             HoldReason = hold,
             BlockedAt = DateTimeOffset.UnixEpoch,
-            TransferRefusalCount = RefusalRetries.HoldAfter,
+            TransferRefusalCount = refusalCount,
             TransferRefusedAt = DateTimeOffset.UnixEpoch,
-            TransferRefusalCode = "STORAGE_FAILURE",
+            TransferRefusalCode = refusalCode,
             TransferRefusalReason = "Failed to create directory",
             StartRefusalCount = RefusalRetries.HoldAfter,
             StartRefusedAt = DateTimeOffset.UnixEpoch,

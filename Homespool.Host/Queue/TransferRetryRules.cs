@@ -60,6 +60,22 @@ public static class TransferRetryRules
     public const string TransferAbortedCode = "TRANSFER_ABORTED";
 
     /// <summary>
+    /// Firmware's code for "the drive already has that name" - observed on an MK3.5 at 6.5.7+12836,
+    /// answering <c>START_CONNECT_DOWNLOAD</c> with <c>"File already exists"</c> beside it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Its own code rather than a <c>STORAGE_FAILURE</c>, which is what makes this case separable:
+    /// firmware distinguishes "it is already there" from "storage went wrong", so the loop can too.
+    /// </para>
+    /// <para>
+    /// <b>Recorded in the refusal columns only when the question it leads to went unanswered</b> - what
+    /// the file already there is. The refusal alone is never counted, because asking settles it.
+    /// </para>
+    /// </remarks>
+    public const string FileExistsCode = "FILE_EXISTS";
+
+    /// <summary>
     /// Whether a refusal only says the printer's transfer slot is taken, and so is not counted.
     /// </summary>
     /// <param name="code">The machine reason the printer sent, if any.</param>
@@ -120,11 +136,35 @@ public static class TransferRetryRules
                string.Equals(row.TransferRefusalCode, TransferAbortedCode, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Whether the count on a row is of questions about the file already on the drive that the printer
+    /// had and did not answer, rather than of refusals.
+    /// </summary>
+    /// <param name="row">The <i>(file, printer)</i> row, or null when nothing has been tried.</param>
+    public static bool IsCountingUnansweredExisting(FileOnPrinter? row)
+    {
+        return row?.TransferRefusalCount is > 0 &&
+               string.Equals(row.TransferRefusalCode, FileExistsCode, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Whether the printer has left the question about the file already on its drive unanswered as many
+    /// times running as it is asked, so it is not asked again until the count is forgotten.
+    /// </summary>
+    /// <param name="row">The <i>(file, printer)</i> row, or null when nothing has been tried.</param>
+    public static bool HasStoppedAskingAboutExisting(FileOnPrinter? row)
+    {
+        return IsCountingUnansweredExisting(row) && row!.TransferRefusalCount >= RefusalRetries.HoldAfter;
+    }
+
     /// <summary>Forgets every refusal recorded on a row.</summary>
     /// <remarks>
     /// Called when the transfer is accepted, when the printer answers <c>FILE_EXISTS</c> - a different
     /// answer, with a path of its own - and when a hold is lifted. Each is a fresh start for the
-    /// count. A busy slot is deliberately not among them: it says nothing about this file either way.
+    /// count. <b>A count of unanswered questions about the existing file</b>
+    /// (<see cref="IsCountingUnansweredExisting"/>) outlives the refusal, which comes before every one
+    /// of those questions, and ends when one is answered. A busy slot is deliberately not among them:
+    /// it says nothing about this file either way.
     /// <b>Nor is acceptance, for a count of aborts</b> (<see cref="IsCountingAborts"/>): every aborted
     /// attempt is accepted first, so forgetting there would restart the count on every attempt. That
     /// count ends when a transfer finishes.

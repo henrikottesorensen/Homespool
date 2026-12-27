@@ -48,10 +48,21 @@ public sealed class TelemetryWriterTests : IDisposable
     // visible while debugging a test failure instead of silently swallowed. FakeLogger keeps each
     // entry structured, so the assertions below can check the level as a LogLevel and read the
     // writer's own log properties, rather than substring-matching one flattened string.
-    private readonly FakeLogger<TelemetryWriter> _fakeLogger = new();
+    private readonly FakeLogger<TelemetryWriter> _fakeLogger;
+
+    // Run on the writer's own thread as it logs, before it goes on - see RepairOnceShutdownFails.
+    private Action<string>? _onLogged;
 
     private ServiceProvider? _provider;
     private TelemetryWriter? _writer;
+
+    public TelemetryWriterTests()
+    {
+        _fakeLogger = new FakeLogger<TelemetryWriter>(FakeLogCollector.Create(new FakeLogCollectorOptions
+        {
+            OutputSink = message => _onLogged?.Invoke(message),
+        }));
+    }
 
     /// <summary>Every entry logged so far, newest last.</summary>
     private IReadOnlyList<FakeLogRecord> LogRecords => _fakeLogger.Collector.GetSnapshot();
@@ -297,6 +308,33 @@ public sealed class TelemetryWriterTests : IDisposable
     }
 
     /// <summary>
+    /// Has <paramref name="repair"/> run as the writer says its first shutdown attempt failed, before
+    /// it waits to make its second. Returns a check on whether that happened.
+    /// </summary>
+    /// <remarks>
+    /// On the writer's own thread, because the writer waits a quarter of a second between its two
+    /// attempts and makes no third: a test that watched the log and repaired the database itself would
+    /// have to be quicker than that.
+    /// </remarks>
+    [SuppressMessage("Usage", "VSTHRD002:Avoid problematic synchronous waits",
+                     Justification = "The log call is synchronous, and holding the writer in it is the point.")]
+    private Func<bool> RepairOnceShutdownFails(Func<Task> repair)
+    {
+        bool repaired = false;
+
+        _onLogged = message =>
+        {
+            if (!repaired && message.Contains("during shutdown", StringComparison.Ordinal))
+            {
+                repair().GetAwaiter().GetResult();
+                repaired = true;
+            }
+        };
+
+        return () => repaired;
+    }
+
+    /// <summary>
     /// Makes every update of a printer row fail, and returns an action that lets them through again.
     /// </summary>
     /// <remarks>
@@ -346,8 +384,8 @@ public sealed class TelemetryWriterTests : IDisposable
     /// </para>
     /// <para>
     /// The failure here is switched off part-way through rather than simulated with timing: the
-    /// printer row is removed so the flush violates a foreign key, then restored once the writer has
-    /// logged its first failed attempt. Two retries remain after that, so a slow restore costs
+    /// printer row is removed so the flush violates a foreign key, then restored as the writer logs
+    /// its first failed attempt. The writer is held there until it is back, so a slow restore costs
     /// nothing.
     /// </para>
     /// </remarks>
@@ -364,21 +402,14 @@ public sealed class TelemetryWriterTests : IDisposable
                            new TelemetryDTO { Status = "PRINTING", Progress = i });
         }
 
-        Func<Task> restorePrinter = await BreakThePrinterRowAsync();
+        Func<bool> firstAttemptFailed = RepairOnceShutdownFails(await BreakThePrinterRowAsync());
 
-        // Act - stop while the database will reject the write, then repair it mid-retry.
-        Task stopping = writer.StopAsync(CancellationToken.None);
-
-        bool firstAttemptFailed = await LoggedAsync(record =>
-                                                        record.Level == LogLevel.Warning &&
-                                                        record.Message.Contains("during shutdown"));
-
-        firstAttemptFailed.Should().BeTrue($"the arrangement depends on the first shutdown flush failing.\n{LogDump()}");
-
-        await restorePrinter();
-        await stopping.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        // Act - stop while the database will reject the write; it is repaired before the retry.
+        await writer.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
         // Assert
+        firstAttemptFailed().Should().BeTrue($"the arrangement depends on the first shutdown flush failing.\n{LogDump()}");
+
         await using HomespoolDbContext verify = NewVerificationContext();
 
         (await SampleCountAsync(verify)).Should().Be(25,
@@ -456,21 +487,14 @@ public sealed class TelemetryWriterTests : IDisposable
         writer.Enqueue(printerId: 1, DateTimeOffset.UtcNow, InfoEvent());
         writer.Enqueue(printerId: 1, DateTimeOffset.UtcNow, new TelemetryDTO { Status = "IDLE" });
 
-        Func<Task> allowPrinterUpdates = await BreakPrinterUpdatesAsync();
+        Func<bool> firstAttemptFailed = RepairOnceShutdownFails(await BreakPrinterUpdatesAsync());
 
-        // Act - stop while the printer row refuses the identity, then let it through mid-retry.
-        Task stopping = writer.StopAsync(CancellationToken.None);
-
-        bool firstAttemptFailed = await LoggedAsync(record =>
-                                                        record.Level == LogLevel.Warning &&
-                                                        record.Message.Contains("during shutdown"));
-
-        firstAttemptFailed.Should().BeTrue($"an identity still unwritten after the first attempt has to be retried.\n{LogDump()}");
-
-        await allowPrinterUpdates();
-        await stopping.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        // Act - stop while the printer row refuses the identity; it is let through before the retry.
+        await writer.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
         // Assert
+        firstAttemptFailed().Should().BeTrue($"an identity still unwritten after the first attempt has to be retried.\n{LogDump()}");
+
         await using HomespoolDbContext verify = NewVerificationContext();
         Printer printer = await verify.Printers.SingleAsync(TestContext.Current.CancellationToken);
 

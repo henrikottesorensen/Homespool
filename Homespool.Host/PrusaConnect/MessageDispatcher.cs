@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Text.Json;
 
@@ -57,6 +58,21 @@ public class MessageDispatcher
     }
 
     /// <summary>
+    /// Records a message that is not JSON, and so never reaches <see cref="Classify(int, JsonElement)"/>,
+    /// in the traffic log. Does nothing when that is off.
+    /// </summary>
+    /// <remarks>
+    /// Here because this is where both transports meet. Only the record: refusing the message, and
+    /// saying so in the application log, stays with the transport.
+    /// </remarks>
+    /// <param name="printerId">The printer the bytes came from.</param>
+    /// <param name="received">What arrived, from the start of the message on.</param>
+    public void RecordUnparseable(int printerId, ReadOnlySequence<byte> received)
+    {
+        _traffic.RecordUnparseable(printerId, received);
+    }
+
+    /// <summary>
     /// Sorts one parsed message off the wire into its typed form: an <c>event</c> property means the
     /// event path, anything else is telemetry. This is the only place that decision is made.
     /// </summary>
@@ -80,9 +96,10 @@ public class MessageDispatcher
     {
         DateTimeOffset receivedAt = _timeProvider.GetUtcNow();
 
-        // Before any deserialization below, deliberately: a message that will not parse is the one
-        // with the least other evidence behind it, since it costs the connection and leaves only an
-        // exception. Off unless somebody turned it on.
+        // Before any deserialization below, deliberately: a message that will not deserialize is one
+        // with little other evidence behind it, since it costs the connection and leaves only an
+        // exception. Off unless somebody turned it on. What is not JSON at all never gets here, and is
+        // RecordUnparseable's.
         _traffic.RecordInbound(printerId, root, nonFinite);
 
         // Said here, once for both transports - and through the throttle, because a printer can

@@ -111,7 +111,7 @@ public sealed class UserAdministrationTests : IDisposable
             bystander.Id, bystander.Email!, clearsTwoFactor: false, invitedBy: subject.Id, expiresAt: null, CancellationToken.None);
         (Invitation used, _) = await invitations.CreateAsync(
             "used@example.com", teamId: null, invitedBy: subject.Id, expiresAt: null, CancellationToken.None);
-        await invitations.MarkUsedAsync(used, CancellationToken.None);
+        (await invitations.TryMarkUsedAsync(used, CancellationToken.None)).Should().BeTrue();
         (Invitation lapsed, _) = await invitations.CreateAsync(
             "lapsed@example.com", teamId: null, invitedBy: subject.Id, expiresAt: lapsedAt, CancellationToken.None);
         (Invitation others, string othersToken) = await invitations.CreateAsync(

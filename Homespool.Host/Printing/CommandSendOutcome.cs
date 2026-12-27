@@ -52,9 +52,10 @@ public enum CommandSendOutcome
     /// <remarks>
     /// Either the printer was absent from <see cref="PrinterConnectionRegistry"/> when the send was
     /// attempted, its connection was torn down while the command sat in the actor's mailbox, or - on
-    /// the HTTP transport - the command was parked and withdrawn again because the printer never
-    /// collected it. The strongest negative claim in this enum: nothing was written, so nothing
-    /// happened.
+    /// the HTTP transport - the command was parked and never carried by a response: withdrawn because
+    /// the printer never collected it, or still parked when the connection ended. The strongest
+    /// negative claim in this enum: nothing was written, so nothing happened. A command the printer had
+    /// when the connection ended is <see cref="ConnectionLost"/>.
     /// </remarks>
     NotConnected = 3,
 
@@ -100,4 +101,15 @@ public enum CommandSendOutcome
     /// </para>
     /// </remarks>
     SendTimedOut = 6,
+
+    /// <summary>
+    /// The printer had the command, and the connection ended before it answered.
+    /// </summary>
+    /// <remarks>
+    /// Says nothing about whether the command was acted on, as <see cref="ResponseTimedOut"/> does not.
+    /// It is separate from <see cref="NotConnected"/> because the command did leave, which matters twice
+    /// over: a print may have started, and a question may be what ended the connection - a printer whose
+    /// answer cannot be parsed is disconnected by it, and asking again disconnects it again.
+    /// </remarks>
+    ConnectionLost = 7,
 }

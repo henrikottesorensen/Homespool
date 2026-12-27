@@ -116,7 +116,7 @@ public sealed class FilesPageDispatchTests : IAsyncLifetime
             posted.StatusCode.Should().Be(HttpStatusCode.Redirect, "the page answers refusals as a message, not a status");
 
             (await QueuedFileNamesAsync()).Should().BeEmpty("a Viewer membership must not put work on the printer");
-            (await StatusShownAsync(viewerClient, uuid)).Should().Contain("not use it",
+            (await StatusShownAsync(viewerClient, uuid)).Should().Contain("do not have permission to use it",
                                                                           "the refusal must reach the person, not only a log");
         }
     }

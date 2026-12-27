@@ -69,6 +69,25 @@ public sealed class CredentialNoticesPushTests : IAsyncLifetime
         payload.GetProperty("url").GetString().Should().Be("/Account/Manage/ApiTokens");
     }
 
+    /// <summary>The page the notice opens is the one that puts the change right.</summary>
+    [Fact]
+    public async Task AChangedPasswordIsPushedWithTheWayToThePasswordPage()
+    {
+        // Arrange
+        _mail.Result = EmailSendResult.NotConfigured;
+        HSUser owner = await _rig.AddUserAsync("owner@example.com");
+        using FakePushBrowser browser = FakePushService.NewBrowser();
+        await _rig.AddBrowserAsync(owner.Id, browser);
+
+        // Act
+        await TellAsync(owner, CredentialChange.PasswordChanged);
+
+        // Assert
+        JsonElement payload = browser.DecryptJson(_rig.PushService.Received.Should().ContainSingle().Subject.Body);
+        payload.GetProperty("title").GetString().Should().Be("The password for your Homespool account was changed");
+        payload.GetProperty("url").GetString().Should().Be("/Account/Manage/ChangePassword");
+    }
+
     [Fact]
     public async Task AMailThatWasSentIsNotAlsoPushed()
     {

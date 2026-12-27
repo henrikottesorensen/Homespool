@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Pipelines;
@@ -478,6 +479,8 @@ public class PrusaConnectPrinterController : ControllerBase
 
                 if (patch is null)
                 {
+                    _dispatcher.RecordUnparseable(printerId, new ReadOnlySequence<byte>(bytes));
+
                     throw;
                 }
 

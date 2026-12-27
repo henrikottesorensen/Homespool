@@ -186,7 +186,7 @@ public sealed class RestartPageTests : IAsyncLifetime
 
         string page = await admin.GetStringAsync("/Admin/Restart", TestContext.Current.CancellationToken);
 
-        page.Should().Contain("These printers have a print on them.");
+        page.Should().Contain("These printers are currently printing.");
         page.Should().Contain("<li>Connected</li>");
         page.Should().NotContain("Switched off");
 

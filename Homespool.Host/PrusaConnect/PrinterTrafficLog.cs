@@ -1,9 +1,11 @@
 using System;
 using System.Buffers;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -12,6 +14,7 @@ using Serilog;
 using Serilog.Core;
 
 using Homespool.Host.PrusaConnect.Commands;
+using Homespool.Host.Services;
 
 namespace Homespool.Host.PrusaConnect;
 
@@ -62,6 +65,26 @@ public sealed class PrinterTrafficLog : IDisposable
     private const int MaxStringLength = 512;
 
     /// <summary>
+    /// How much of each end of an over-long run is kept in a message that is not JSON.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="WriteStringValue"/> drops an over-long string whole, which is right for one the
+    /// parser delimited. Here the ends are where the damage shows: a string that was never closed runs
+    /// on into whatever followed it.
+    /// </remarks>
+    private const int KeptRunEnd = 64;
+
+    /// <summary>
+    /// Longest text written for a message that is not JSON, after redaction and elision.
+    /// </summary>
+    /// <remarks>
+    /// A document that never closes is refused only once it passes
+    /// <see cref="PrusaConnectOptions.MaxIncomingMessageBytes"/>, and by then it is mostly the messages
+    /// sent after the broken one. What broke is at the front.
+    /// </remarks>
+    private const int MaxUnparseableLength = 64 * 1024;
+
+    /// <summary>
     /// Field names whose values never reach the file, matched case-insensitively at any depth and in
     /// either direction.
     /// </summary>
@@ -90,6 +113,24 @@ public sealed class PrinterTrafficLog : IDisposable
         "sn",
         "token",
     };
+
+    /// <summary>
+    /// Finds a secret field and its value in text that is not JSON.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Where a value ends is a guess here, so every guess errs towards redacting too much.</b> A
+    /// quote ends one only when what follows is what follows a value: another property, or the end of
+    /// the object. That way a stray quote inside a password, which may be the very thing that broke the
+    /// message, does not leave the rest of the password in the file. With no such end in sight, or a
+    /// value that is an object or an array, everything from there on goes.
+    /// </para>
+    /// <para>
+    /// The name is matched without its opening quote, since that may be what is missing. A longer name
+    /// that ends in one of these is therefore redacted too.
+    /// </para>
+    /// </remarks>
+    private static readonly Regex SecretInBrokenText = BuildSecretInBrokenText();
 
     /// <summary>
     /// Writer settings for every line this log emits: the same non-escaping encoder the wire uses.
@@ -171,9 +212,9 @@ public sealed class PrinterTrafficLog : IDisposable
     /// Records one message as it arrived from a printer.
     /// </summary>
     /// <remarks>
-    /// <b>Called before the message is deserialized</b>, so a message that cannot be parsed is in the
-    /// file rather than absent from it. That is the case with the least other evidence: a malformed
-    /// document closes the connection and leaves only an exception behind.
+    /// <b>Called before the message is deserialized</b>, so JSON that is not a message this build can
+    /// read is in the file rather than absent from it. Text that is not JSON at all never gets as far
+    /// as an element, and is <see cref="RecordUnparseable"/>'s.
     /// </remarks>
     public void RecordInbound(int printerId, JsonElement root)
     {
@@ -203,6 +244,45 @@ public sealed class PrinterTrafficLog : IDisposable
             WriteEnvelope(writer, printerId, "p2s");
             writer.WritePropertyName("json");
             WriteRedacted(writer, root, nonFinite.Count == 0 ? null : new WireSpellings(nonFinite));
+            writer.WriteEndObject();
+        }
+
+        Emit(buffer);
+    }
+
+    /// <summary>
+    /// Records what a printer sent when it is not JSON, as text under <c>unparseable</c> where another
+    /// record has <c>json</c>.
+    /// </summary>
+    /// <param name="printerId">The printer the bytes came from.</param>
+    /// <param name="received">The bytes from the start of the message on. On the socket that is what had
+    /// arrived when it was refused: the message's end may be missing, and messages sent after it may
+    /// follow. They are kept even where an end was found, since a stray quote can put it too early.</param>
+    /// <remarks>
+    /// <para>
+    /// <b>Recorded whether or not telemetry is.</b> What cannot be parsed cannot be told apart from an
+    /// event, and on the socket it costs the connection, so it does not arrive at telemetry's rate.
+    /// </para>
+    /// <para>
+    /// <c>bytes</c> is what was received, before anything was redacted or left out. Bytes that are not
+    /// UTF-8 are written as replacement characters.
+    /// </para>
+    /// </remarks>
+    public void RecordUnparseable(int printerId, ReadOnlySequence<byte> received)
+    {
+        if (_sink is null)
+        {
+            return;
+        }
+
+        ArrayBufferWriter<byte> buffer = new();
+
+        using (Utf8JsonWriter writer = new(buffer, WriterOptions))
+        {
+            writer.WriteStartObject();
+            WriteEnvelope(writer, printerId, "p2s");
+            writer.WriteNumber("bytes", received.Length);
+            writer.WriteString("unparseable", RedactBrokenText(Encoding.UTF8.GetString(received)));
             writer.WriteEndObject();
         }
 
@@ -440,6 +520,76 @@ public sealed class PrinterTrafficLog : IDisposable
         }
 
         writer.WriteStringValue(value);
+    }
+
+    /// <summary>
+    /// Text that is not JSON, without its secrets and without the middle of anything long.
+    /// </summary>
+    /// <remarks>
+    /// Redacted before it is shortened: a cut could separate a secret's name from its value, and the
+    /// name is all there is to know it by.
+    /// </remarks>
+    private static string RedactBrokenText(string text)
+    {
+        string redacted = SecretInBrokenText.Replace(text, match =>
+            match.Groups["rest"].Success ?
+                $"{match.Groups["name"].Value}{Redacted}<{match.Groups["rest"].Length} characters to the end>" :
+                $"{match.Groups["name"].Value}\"{Redacted}\"");
+
+        // Between quotes rather than by string: which side of a quote is inside a string is what a
+        // broken message no longer says.
+        string shortened = string.Join('"', redacted.Split('"').Select(ShortenRun));
+
+        string kept = PrintableText.Cut(shortened, MaxUnparseableLength)!;
+
+        return kept.Length == shortened.Length ?
+            shortened :
+            $"{kept}<{shortened.Length - kept.Length} more characters>";
+    }
+
+    /// <summary>
+    /// The run, or its two ends around a marker naming how much was between them. Neither cut splits a
+    /// surrogate pair: half of one would be written as a replacement character the printer never sent.
+    /// </summary>
+    private static string ShortenRun(string run)
+    {
+        if (run.Length <= MaxStringLength)
+        {
+            return run;
+        }
+
+        string head = PrintableText.Cut(run, KeptRunEnd)!;
+        int tail = run.Length - KeptRunEnd;
+
+        if (char.IsLowSurrogate(run[tail]))
+        {
+            tail++;
+        }
+
+        return $"{head}<{tail - head.Length} characters elided>{run[tail..]}";
+    }
+
+    private static Regex BuildSecretInBrokenText()
+    {
+        string name = $@"(?<name>(?:{string.Join('|', SecretKeys.Select(Regex.Escape))})[""\\\s]*:\s*)";
+
+        // What may follow a value: the next property with its colon, the end of the object followed by
+        // something that can follow one, or the end of the text. Never a closing square bracket: a
+        // value with a name is in an object, so a bracket straight after it is damage or the value's own.
+        const string End = @"(?=\s*(?:,\s*""[^""\\]*""\s*:|}\s*(?:[,}\]{]|\z)|\z))";
+
+        // A run of whitespace is one step, or looking for the end from each space of a long one would
+        // take time in the square of its length.
+        const string Characters = @"(?:\\.|(?>\s+)|[^\\\s])*?";
+
+        const string Quoted = @"""" + Characters + @"""" + End;
+        const string Bare = @"(?![""\[{])" + Characters + @"""?" + End;
+
+        // Always matches, so a value the two above cannot find an end for is never left in place.
+        const string Rest = "(?<rest>.*)";
+
+        return new Regex($"{name}(?:{Quoted}|{Bare}|{Rest})",
+                         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline);
     }
 
     private static bool IsSecretKey(string name)

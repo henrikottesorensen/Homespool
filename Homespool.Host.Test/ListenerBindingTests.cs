@@ -108,6 +108,38 @@ public class ListenerBindingTests
                .WithMessage("*172.29.0.3/16*");
     }
 
+    /// <summary>
+    /// A proxy named only by unusable entries is refused rather than read as no proxy at all, which
+    /// would give every other network this container joins a socket over a missing prefix length.
+    /// </summary>
+    [Theory]
+    [InlineData(null, "172.28.0.0")]
+    [InlineData("proxy", null)]
+    public void AProxyNamedOnlyByUnusableEntriesRefusesToStart(string? proxy, string? network)
+    {
+        XForwardedOptions forwarded = new()
+        {
+            KnownProxies = proxy is null ? [] : [proxy],
+            KnownNetworks = network is null ? [] : [network],
+        };
+
+        Action resolve = () => ListenerBinding.Resolve(forwarded, [Loopback, Proxy, Cameras]);
+
+        resolve.Should().Throw<InvalidOperationException>()
+               .WithMessage($"*no entry is usable*'{proxy ?? network}'*");
+    }
+
+    /// <summary>One unusable entry beside a good one is left out, and the good one still picks the interface.</summary>
+    [Fact]
+    public void AnUnusableEntryBesideAGoodOneIsLeftOut()
+    {
+        XForwardedOptions forwarded = new() { KnownNetworks = ["172.29.0.0", "172.28.0.0/16"] };
+
+        ListenerBinding binding = ListenerBinding.Resolve(forwarded, [Loopback, Proxy, Cameras]);
+
+        binding.Addresses.Should().BeEquivalentTo([IPAddress.Loopback, Proxy.Address]);
+    }
+
     /// <summary>Loopback alone is never "facing the proxy", even inside a trusted network that happens to cover it.</summary>
     [Fact]
     public void LoopbackDoesNotCountAsFacingTheProxy()

@@ -360,7 +360,7 @@ public sealed class SettingsPageTests : IAsyncLifetime
 
         string body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
 
-        body.Should().Contain("Set up an authenticator on your own account first");
+        body.Should().Contain("Set up an authenticator app on your own account first");
 
         using IServiceScope scope = _factory.Services.CreateScope();
 

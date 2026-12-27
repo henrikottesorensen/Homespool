@@ -728,6 +728,8 @@ public sealed class QueueLoopTests : IAsyncLifetime
         await AdvanceAsync(printerId);
         (await WaitUntilAsync(async () => await ArrivedAsync(printerId), TimeSpan.FromSeconds(30))).Should().BeTrue();
 
+        await StopTheLoopAsync();
+
         fake.Device.TrySetReady().Should().BeTrue();
         (await WaitUntilAsync(() => StatusIsAsync(printerId, PrinterStatus.Ready), TimeSpan.FromSeconds(30)))
             .Should().BeTrue();
@@ -823,6 +825,8 @@ public sealed class QueueLoopTests : IAsyncLifetime
 
         await AdvanceAsync(printerId);
         (await WaitUntilAsync(async () => await ArrivedAsync(printerId), TimeSpan.FromSeconds(30))).Should().BeTrue();
+
+        await StopTheLoopAsync();
 
         fake.Device.TrySetReady().Should().BeTrue();
         (await WaitUntilAsync(() => StatusIsAsync(printerId, PrinterStatus.Ready), TimeSpan.FromSeconds(30)))
@@ -991,10 +995,6 @@ public sealed class QueueLoopTests : IAsyncLifetime
         await EnqueueAsync(printerId, userId, "toobig.bgcode", PrintOnly);
 
         // Act - the loop asks, is told there is no room, and holds.
-        //
-        // Polled rather than asserted after one call: a pass skips when the hosted timer already holds
-        // this printer's gate, which is deliberate - the running pass reads the same state. So an
-        // explicit AdvanceAsync is a request for a pass, not a guarantee of one.
         (await WaitUntilAsync(async () =>
         {
             await AdvanceAsync(printerId);
@@ -1039,6 +1039,129 @@ public sealed class QueueLoopTests : IAsyncLifetime
 
         await EndRunAsync(fake, run);
     }
+
+    /// <summary>
+    /// A printer that loses its connection every time it is asked about the file already on its drive
+    /// is asked a bounded number of times, and then left connected behind a held queue.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The answer that cannot be parsed is the one met on hardware - a string firmware never closes -
+    /// and it is the server that ends that connection, since it cannot tell where the next message
+    /// starts. The other case is the printer going by itself.
+    /// </para>
+    /// <para>
+    /// The waits between attempts are aged in the database rather than sat out; that a pass inside one
+    /// offers nothing is asserted on the first.
+    /// </para>
+    /// </remarks>
+    /// <param name="unparseable">Whether the printer answers with broken JSON, rather than hanging up.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task APrinterThatLosesItsConnectionOverAnExistingFileEndsUpConnectedAndHeld(bool unparseable)
+    {
+        // Arrange - the file is on the drive already, put there by nobody the server knows of
+        (PrinterIdentity identity, string token, int printerId, long userId) =
+            await EnrolmentFlowHelper.EnrolAndClaimFakePrinterAsync(_factory);
+
+        FakePrinterOptions options = new()
+        {
+            TelemetrySource = FastTelemetry().TelemetrySource,
+            Policy = new LosesTheConnectionOverFileInfoPolicy(new FirmwareFaithfulPolicy(identity, TimeProvider.System), unparseable),
+        };
+
+        // The hosted loop would make an attempt of its own once a wait ran out during a slow reconnect.
+        // Stopped while the queue is empty: queueing wakes it, and a pass stopped in the middle of the
+        // question loses the connection without counting the attempt.
+        await StopTheLoopAsync();
+
+        await using FakePrinterClient fake = new(identity, TimeProvider.System, options) { Token = token };
+        fake.Device.Storage.AddFile("/usb/stuck.bgcode", size: 1234, modified: 0);
+
+        await UploadAsync(userId, "stuck.bgcode");
+        await fake.ConnectAsync(ConnectAsync, TestContext.Current.CancellationToken);
+        Task run = fake.RunAsync(TestContext.Current.CancellationToken);
+        await EnqueueAsync(printerId, userId, "stuck.bgcode", PrintOnly);
+
+        // Act - every attempt ends the connection, and the printer comes back
+        for (int attempt = 1; attempt <= RefusalRetries.HoldAfter; attempt++)
+        {
+            (await WaitUntilAsync(async () =>
+                                  {
+                                      await AdvanceAsync(printerId);
+
+                                      return await UnansweredAsync(printerId) == attempt;
+                                  },
+                                  TimeSpan.FromSeconds(30))).Should().BeTrue("attempt {0} is counted", attempt);
+
+            await Record.ExceptionAsync(() => run.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+            run.IsCompleted.Should().BeTrue("the question ended the connection");
+            (await WaitUntilAsync(() => Task.FromResult(!Registry.IsConnected(printerId)), TimeSpan.FromSeconds(10))).Should().BeTrue();
+
+            await fake.ConnectAsync(ConnectAsync, TestContext.Current.CancellationToken);
+            run = fake.RunAsync(TestContext.Current.CancellationToken);
+
+            if (attempt == 1)
+            {
+                // The wait is begun again before each look, so one that comes late is only made again.
+                (await WaitUntilAsync(async () =>
+                                      {
+                                          await DateRefusalAsync(printerId, DateTimeOffset.UtcNow);
+
+                                          return (await DecideAsync(printerId)).Reason == QueueWaitReason.TransferRetrying;
+                                      },
+                                      TimeSpan.FromSeconds(30))).Should().BeTrue("the next attempt waits its turn");
+            }
+
+            if (attempt < RefusalRetries.HoldAfter)
+            {
+                await DateRefusalAsync(printerId, DateTimeOffset.UnixEpoch);
+            }
+        }
+
+        // Assert - held, and said so
+        (await HoldReasonAsync(printerId, userId)).Should().Contain("stuck.bgcode");
+        (await SingleJobAsync(printerId)).HoldReason.Should().Be(PrintHoldReason.FileExistsUnknownSize);
+        CommandsReceived(fake, "\"SEND_FILE_INFO\"").Should().Be(RefusalRetries.HoldAfter);
+
+        // Act - a re-check of the hold, which offers the file and leaves the question alone
+        int offered = CommandsReceived(fake, "_DOWNLOAD\"");
+        await ClearBlockClockAsync(printerId);
+
+        (await WaitUntilAsync(async () =>
+                              {
+                                  await AdvanceAsync(printerId);
+
+                                  return CommandsReceived(fake, "_DOWNLOAD\"") > offered;
+                              },
+                              TimeSpan.FromSeconds(30))).Should().BeTrue("the hold is re-checked");
+        await AdvanceAsync(printerId);
+
+        // Assert - still there, and a person can use it
+        CommandsReceived(fake, "\"SEND_FILE_INFO\"").Should().Be(RefusalRetries.HoldAfter, "asking is what disconnects it");
+        Registry.IsConnected(printerId).Should().BeTrue();
+        run.IsCompleted.Should().BeFalse("the connection outlived the re-check");
+        (await JobCountAsync(printerId)).Should().Be(1, "the hold is recorded once");
+
+        // Act - somebody deletes the file at the panel
+        fake.Device.Storage.Remove("/usb/stuck.bgcode").Should().BeTrue();
+        await ClearBlockClockAsync(printerId);
+
+        // Assert
+        (await WaitUntilAsync(async () =>
+                              {
+                                  await AdvanceAsync(printerId);
+
+                                  return fake.Device.Storage.Find("/usb/stuck.bgcode") is not null;
+                              },
+                              TimeSpan.FromSeconds(30))).Should().BeTrue("the queue resumes by itself once the name is free");
+        (await HoldReasonAsync(printerId, userId)).Should().BeNull();
+
+        await EndRunAsync(fake, run);
+    }
+
+    private QueueAdvancer Advancer => _factory.Services.GetRequiredService<QueueAdvancer>();
 
     private Printing.PrinterConnectionRegistry Registry =>
         _factory.Services.GetRequiredService<Printing.PrinterConnectionRegistry>();
@@ -1154,11 +1277,32 @@ public sealed class QueueLoopTests : IAsyncLifetime
         return await client.ConnectAsync(PrinterListener.WebSocketUri(_factory), cancellationToken);
     }
 
-    /// <summary>Drives exactly one pass, rather than waiting out the advancer's poll interval.</summary>
+    /// <summary>
+    /// Runs one whole pass, begun after this is called, rather than waiting out the poll interval.
+    /// </summary>
+    /// <remarks>
+    /// The hosted loop runs passes of its own, and a call made during one of them does nothing. That
+    /// pass may have read the printer before the change a test is asking about, so it is waited out and
+    /// another is run.
+    /// </remarks>
     private async Task AdvanceAsync(int printerId)
     {
-        await _factory.Services.GetRequiredService<QueueAdvancer>()
-                      .AdvanceAsync(printerId, TestContext.Current.CancellationToken);
+        bool ran = await WaitUntilAsync(() => Advancer.AdvanceAsync(printerId, TestContext.Current.CancellationToken),
+                                        TimeSpan.FromSeconds(60));
+
+        ran.Should().BeTrue("the loop's own pass should have ended by now");
+    }
+
+    /// <summary>
+    /// Stops the hosted loop, so the only passes from here on are the ones the test runs.
+    /// </summary>
+    /// <remarks>
+    /// For a test that looks at a state the very next pass moves on from: the loop's own could come
+    /// between the test's pass and its look.
+    /// </remarks>
+    private Task StopTheLoopAsync()
+    {
+        return Advancer.StopAsync(TestContext.Current.CancellationToken);
     }
 
     /// <summary>
@@ -1421,6 +1565,35 @@ public sealed class QueueLoopTests : IAsyncLifetime
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
+    /// <summary>How many questions running about the file already on the drive have gone unanswered.</summary>
+    private async Task<int> UnansweredAsync(int printerId)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+
+        return await scope.ServiceProvider.GetRequiredService<HomespoolDbContext>()
+                          .FilesOnPrinters.Where(row => row.PrinterId == printerId)
+                          .Select(row => row.TransferRefusalCount)
+                          .SingleOrDefaultAsync(TestContext.Current.CancellationToken) ?? 0;
+    }
+
+    /// <summary>
+    /// Moves the last counted attempt to <paramref name="at"/>: long ago, so the next pass makes another
+    /// instead of the test waiting out its turn, or now, so its wait begins again.
+    /// </summary>
+    /// <remarks>
+    /// Only an attempt the server dated. Dating one it had not would give it the wait a test is there
+    /// to see.
+    /// </remarks>
+    private async Task DateRefusalAsync(int printerId, DateTimeOffset at)
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+
+        await scope.ServiceProvider.GetRequiredService<HomespoolDbContext>()
+                   .FilesOnPrinters.Where(row => row.PrinterId == printerId && row.TransferRefusedAt != null)
+                   .ExecuteUpdateAsync(set => set.SetProperty(row => row.TransferRefusedAt, at),
+                                       TestContext.Current.CancellationToken);
+    }
+
     private async Task<int> QueueDepthAsync(int printerId)
     {
         using IServiceScope scope = _factory.Services.CreateScope();
@@ -1495,5 +1668,38 @@ public sealed class QueueLoopTests : IAsyncLifetime
                           .PrinterLiveStates.AnyAsync(
                               state => state.PrinterId == printerId && state.Status == status,
                               TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Answers like the inner policy until asked about a file, and loses the connection over that:
+    /// with a string it never closes, which the server cannot read past, or by hanging up.
+    /// </summary>
+    private sealed class LosesTheConnectionOverFileInfoPolicy : CommandAnswerPolicy
+    {
+        private readonly CommandAnswerPolicy _inner;
+        private readonly bool _unparseable;
+
+        public LosesTheConnectionOverFileInfoPolicy(CommandAnswerPolicy inner, bool unparseable)
+        {
+            _inner = inner;
+            _unparseable = unparseable;
+        }
+
+        public override IReadOnlyList<PlannedReply> Answer(ServerCommandFrame frame, FakeDevice device)
+        {
+            if (frame.TryGetJsonCommandName() != "SEND_FILE_INFO")
+            {
+                return _inner.Answer(frame, device);
+            }
+
+            // The metadata before the name is where the string is left open, so what follows it is read
+            // as more of the string, and its first quote as the end.
+            string answer = $"{{\"state\":\"IDLE\",\"command_id\":{frame.CommandId},\"event\":\"FILE_INFO\"," +
+                            "\"data\":{\"filament_type\":\"PETG,\"size\":1234,\"path\":\"/usb/STUCK~1.BGC\"}}";
+
+            return _unparseable ?
+                [new PlannedReply(Encoding.UTF8.GetBytes(answer))] :
+                [new PlannedReply(Payload: null, DisconnectAfter: true)];
+        }
     }
 }

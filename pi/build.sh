@@ -180,9 +180,12 @@ else
     # which base they were built on, which on a card that runs for months is the question that will
     # be asked. The camera sidecar's Go toolchain and the Go modules it takes newer than go2rtc's
     # release too, for the same reason. And each build context's tree, so the card's images carry
-    # every label a published image does.
+    # every label a published image does. And the version the application reports, which the build
+    # cannot read from the git tag either.
     HOMESPOOL_GITREF="$("$repo_root/tools/gitref.sh")"
     export HOMESPOOL_GITREF
+    HOMESPOOL_APP_VERSION="$("$repo_root/tools/app-version.sh")"
+    export HOMESPOOL_APP_VERSION
     HOMESPOOL_APT_REFRESH="$(date -u +%Y-%m-%d)"
     export HOMESPOOL_APT_REFRESH
     HOMESPOOL_ASPNET_DIGEST="$("$repo_root/tools/base-digest.sh" \

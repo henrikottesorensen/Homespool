@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -51,10 +52,11 @@ internal sealed class LocalSchemeRig : IAsyncDisposable
     /// <summary>The tracked context every scope shares, for writing a row the way no manager would.</summary>
     public HomespoolDbContext Context => _context;
 
-    public static async Task<LocalSchemeRig> CreateAsync(string databasePath, Action<IServiceCollection>? configure = null)
+    public static async Task<LocalSchemeRig> CreateAsync(string databasePath, Action<IServiceCollection>? configure = null, params IInterceptor[] interceptors)
     {
         DbContextOptions<HomespoolDbContext> options = new DbContextOptionsBuilder<HomespoolDbContext>()
                                                        .UseSqlite($"Data Source={databasePath}")
+                                                       .AddInterceptors(interceptors)
                                                        .Options;
 
         HomespoolDbContext context = new(options);

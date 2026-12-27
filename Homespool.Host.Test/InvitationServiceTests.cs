@@ -53,6 +53,14 @@ public sealed class InvitationServiceTests : IDisposable
         return context;
     }
 
+    /// <summary>The row as the database has it, past anything a test's own context is tracking.</summary>
+    private async Task<Invitation> StoredAsync(Invitation invitation)
+    {
+        await using HomespoolDbContext context = NewContext();
+
+        return await context.Invitations.SingleAsync(i => i.Id == invitation.Id, TestContext.Current.CancellationToken);
+    }
+
     public void Dispose()
     {
         foreach (string path in new[] { _databasePath, _databasePath + "-wal", _databasePath + "-shm" })
@@ -230,7 +238,7 @@ public sealed class InvitationServiceTests : IDisposable
         (Invitation used, string usedToken) = await service.CreateAsync(
             "used@example.com", null, 1, null, CancellationToken.None);
         Invitation usedTracked = (await service.ValidateAsync(used.Uuid, usedToken, [InvitationType.Signup], CancellationToken.None))!;
-        await service.MarkUsedAsync(usedTracked, CancellationToken.None);
+        (await service.TryMarkUsedAsync(usedTracked, CancellationToken.None)).Should().BeTrue();
 
         // Assert
         (await service.ValidateAsync(outstanding.Uuid, "not-the-right-token", [InvitationType.Signup], CancellationToken.None)).Should().BeNull();
@@ -396,14 +404,14 @@ public sealed class InvitationServiceTests : IDisposable
         found!.Id.Should().Be(signup.Id);
     }
 
-    // ---------- MarkUsedAsync ----------
+    // ---------- TryMarkUsedAsync ----------
 
     /// <summary>
     /// Spending an invite stamps <c>UsedAt</c>, after which the same token no longer validates - the
     /// single-use guarantee.
     /// </summary>
     [Fact]
-    public async Task MarkUsedAsyncMakesTheInvitationSingleUse()
+    public async Task TryMarkUsedAsyncMakesTheInvitationSingleUse()
     {
         // Arrange
         await using HomespoolDbContext context = await MigratedContextAsync();
@@ -415,7 +423,7 @@ public sealed class InvitationServiceTests : IDisposable
         Invitation tracked = (await service.ValidateAsync(invitation.Uuid, plaintext, [InvitationType.Signup], CancellationToken.None))!;
 
         // Act
-        await service.MarkUsedAsync(tracked, CancellationToken.None);
+        (await service.TryMarkUsedAsync(tracked, CancellationToken.None)).Should().BeTrue();
 
         // Assert
         Invitation stored =
@@ -423,6 +431,86 @@ public sealed class InvitationServiceTests : IDisposable
         stored.UsedAt.Should().NotBeNull();
 
         (await service.ValidateAsync(invitation.Uuid, plaintext, [InvitationType.Signup], CancellationToken.None)).Should().BeNull();
+    }
+
+    /// <summary>
+    /// An invite revoked after it was validated is not spent on the strength of the earlier read, and the
+    /// row says it was never used.
+    /// </summary>
+    [Fact]
+    public async Task TryMarkUsedAsyncRefusesAnInviteRevokedSinceItWasValidated()
+    {
+        // Arrange
+        await using HomespoolDbContext context = await MigratedContextAsync();
+        InvitationService service = NewService(context);
+
+        (Invitation invitation, string plaintext) = await service.CreateAsync(
+            "invitee@example.com", null, 1, null, CancellationToken.None);
+        Invitation validated = (await service.ValidateAsync(invitation.Uuid, plaintext, [InvitationType.Signup], CancellationToken.None))!;
+
+        await using HomespoolDbContext administrator = NewContext();
+        (await NewService(administrator).RevokeAsync(invitation.Uuid, CancellationToken.None)).Should().BeTrue();
+
+        // Act
+        bool spent = await service.TryMarkUsedAsync(validated, CancellationToken.None);
+
+        // Assert
+        spent.Should().BeFalse();
+        (await StoredAsync(invitation)).UsedAt.Should().BeNull();
+    }
+
+    /// <summary>
+    /// Two requests that both validated one invite do not both spend it, and the loser does not move the
+    /// winner's stamp.
+    /// </summary>
+    [Fact]
+    public async Task TryMarkUsedAsyncSpendsAnInviteForOnlyOneOfTwoRequests()
+    {
+        // Arrange
+        FakeTimeProvider clock = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
+        await using HomespoolDbContext firstContext = await MigratedContextAsync();
+        await using HomespoolDbContext secondContext = NewContext();
+        InvitationService first = NewService(firstContext, clock: clock);
+        InvitationService second = NewService(secondContext, clock: clock);
+
+        (Invitation invitation, string plaintext) = await first.CreateAsync(
+            "invitee@example.com", null, 1, null, CancellationToken.None);
+        Invitation firsts = (await first.ValidateAsync(invitation.Uuid, plaintext, [InvitationType.Signup], CancellationToken.None))!;
+        Invitation seconds = (await second.ValidateAsync(invitation.Uuid, plaintext, [InvitationType.Signup], CancellationToken.None))!;
+
+        // Act
+        DateTimeOffset spentAt = clock.GetUtcNow();
+        bool firstSpent = await first.TryMarkUsedAsync(firsts, CancellationToken.None);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        bool secondSpent = await second.TryMarkUsedAsync(seconds, CancellationToken.None);
+
+        // Assert
+        firstSpent.Should().BeTrue();
+        secondSpent.Should().BeFalse();
+        (await StoredAsync(invitation)).UsedAt.Should().Be(spentAt);
+    }
+
+    /// <summary>An invite that reached its expiry between being validated and being spent has expired.</summary>
+    [Fact]
+    public async Task TryMarkUsedAsyncRefusesAnInviteThatExpiredSinceItWasValidated()
+    {
+        // Arrange
+        FakeTimeProvider clock = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
+        await using HomespoolDbContext context = await MigratedContextAsync();
+        InvitationService service = NewService(context, lifetimeHours: 1, clock: clock);
+
+        (Invitation invitation, string plaintext) = await service.CreateAsync(
+            "invitee@example.com", null, 1, null, CancellationToken.None);
+        Invitation validated = (await service.ValidateAsync(invitation.Uuid, plaintext, [InvitationType.Signup], CancellationToken.None))!;
+
+        clock.Advance(TimeSpan.FromHours(1));
+
+        // Act
+        bool spent = await service.TryMarkUsedAsync(validated, CancellationToken.None);
+
+        // Assert
+        spent.Should().BeFalse();
+        (await StoredAsync(invitation)).UsedAt.Should().BeNull();
     }
 
     // ---------- RevokeAsync ----------
@@ -441,9 +529,11 @@ public sealed class InvitationServiceTests : IDisposable
             "invitee@example.com", null, 1, null, CancellationToken.None);
 
         // Act
-        await service.RevokeAsync(invitation.Uuid, CancellationToken.None);
+        bool revoked = await service.RevokeAsync(invitation.Uuid, CancellationToken.None);
 
         // Assert
+        revoked.Should().BeTrue();
+
         Invitation stored =
             await context.Invitations.SingleAsync(i => i.Id == invitation.Id, TestContext.Current.CancellationToken);
         stored.ExpiresAt.Should().BeOnOrBefore(DateTimeOffset.UtcNow);
@@ -463,10 +553,55 @@ public sealed class InvitationServiceTests : IDisposable
         InvitationService service = NewService(context);
 
         // Act
-        Func<Task> revoke = () => service.RevokeAsync(Guid.NewGuid(), CancellationToken.None);
+        bool revoked = await service.RevokeAsync(Guid.NewGuid(), CancellationToken.None);
 
         // Assert
-        await revoke.Should().NotThrowAsync();
+        revoked.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// An accept that got there first stands: the revoke says it did nothing, and the row keeps the expiry
+    /// it was spent under.
+    /// </summary>
+    [Fact]
+    public async Task RevokeAsyncLeavesAUsedInviteAsItWas()
+    {
+        // Arrange
+        await using HomespoolDbContext context = await MigratedContextAsync();
+        InvitationService service = NewService(context);
+
+        (Invitation invitation, string plaintext) = await service.CreateAsync(
+            "invitee@example.com", null, 1, null, CancellationToken.None);
+        DateTimeOffset expiresAt = (await StoredAsync(invitation)).ExpiresAt;
+        Invitation tracked = (await service.ValidateAsync(invitation.Uuid, plaintext, [InvitationType.Signup], CancellationToken.None))!;
+        (await service.TryMarkUsedAsync(tracked, CancellationToken.None)).Should().BeTrue();
+
+        // Act
+        bool revoked = await service.RevokeAsync(invitation.Uuid, CancellationToken.None);
+
+        // Assert
+        revoked.Should().BeFalse();
+        (await StoredAsync(invitation)).ExpiresAt.Should().Be(expiresAt);
+    }
+
+    /// <summary>An invite that had already expired keeps the expiry it had, not the moment somebody pressed revoke.</summary>
+    [Fact]
+    public async Task RevokeAsyncLeavesAnExpiredInviteAsItWas()
+    {
+        // Arrange
+        await using HomespoolDbContext context = await MigratedContextAsync();
+        InvitationService service = NewService(context);
+
+        (Invitation invitation, _) = await service.CreateAsync(
+            "invitee@example.com", null, 1, DateTimeOffset.UtcNow.AddHours(-1), CancellationToken.None);
+        DateTimeOffset expiresAt = (await StoredAsync(invitation)).ExpiresAt;
+
+        // Act
+        bool revoked = await service.RevokeAsync(invitation.Uuid, CancellationToken.None);
+
+        // Assert
+        revoked.Should().BeFalse();
+        (await StoredAsync(invitation)).ExpiresAt.Should().Be(expiresAt);
     }
 
     // ---------- ListAsync ----------

@@ -209,22 +209,12 @@ public sealed class LocalSignIn
     }
 
     /// <summary>
-    /// Whether <paramref name="user"/> still owes a second factor on this browser: two-factor is on,
-    /// the account has a provider to answer with, and this browser was not remembered after one.
+    /// Whether <paramref name="user"/> still owes a second factor on this browser, by
+    /// <see cref="LocalSignInRules.OwesSecondFactorAsync"/>.
     /// </summary>
-    public async Task<bool> OwesSecondFactorAsync(HttpContext context, HSUser user)
+    public Task<bool> OwesSecondFactorAsync(HttpContext context, HSUser user)
     {
-        if (!_users.SupportsUserTwoFactor || !await _users.GetTwoFactorEnabledAsync(user))
-        {
-            return false;
-        }
-
-        if ((await _users.GetValidTwoFactorProvidersAsync(user)).Count == 0)
-        {
-            return false;
-        }
-
-        return !await _rules.IsTwoFactorClientRememberedAsync(context, user);
+        return _rules.OwesSecondFactorAsync(context, user);
     }
 
     /// <summary>

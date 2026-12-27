@@ -1,14 +1,23 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
+using System.IO.Pipelines;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 
 using AwesomeAssertions;
 
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
+using NSubstitute;
+
+using Homespool.Host.Exceptions;
 using Homespool.Host.PrusaConnect;
 using Homespool.Host.PrusaConnect.Commands;
 
@@ -353,6 +362,292 @@ public sealed class PrinterTrafficLogTests : IDisposable
         // Assert
         Records().Should().ContainSingle()
                  .Which.GetProperty("json").GetProperty("job_id").GetInt32().Should().Be(736);
+    }
+
+    /// <summary>
+    /// The shape measured from Buddy 9.2.0: <c>objects_info</c> loses its tail and its closing quote, so
+    /// what is outside a string and what is inside one swap places from there on, and the scanner stops at
+    /// the first slash of the path.
+    /// </summary>
+    private const string FileInfoWithAnUnclosedString =
+        """{"data":{"printer_model":"COREONE","objects_info":"{\"objects\":[[120.00"filament cost":0.04,"display_name":"D.bgc","path":"/usb/D.BGC"},"state":"IDLE","command_id":7,"event":"FILE_INFO"}""";
+
+    /// <summary>
+    /// Runs one payload through the real read loop and the real dispatcher, until the loop ends.
+    /// </summary>
+    /// <remarks>
+    /// The printer hangs up after the payload, except where <paramref name="limit"/> is what is to end
+    /// the loop: a closed connection would end it first.
+    /// </remarks>
+    private static async Task ReadFromSocketAsync(PrinterTrafficLog log, string payload, long? limit = null)
+    {
+        PrusaConnectOptions options = new();
+
+        if (limit is long bytes)
+        {
+            options.MaxIncomingMessageBytes = bytes;
+        }
+
+        PrinterWireComplaints complaints = new(NullLogger<PrinterWireComplaints>.Instance);
+
+        MessageDispatcher dispatcher = new(NullLogger<MessageDispatcher>.Instance,
+                                           new UnknownFieldTracker(NullLogger<UnknownFieldTracker>.Instance),
+                                           TimeProvider.System,
+                                           log,
+                                           complaints);
+
+        WebSocketHandler handler = new(NullLogger<WebSocketHandler>.Instance, dispatcher, TestOptions.Monitor(options), complaints,
+                                       TimeProvider.System);
+
+        Pipe wire = new(new PipeOptions(pauseWriterThreshold: 0));
+
+        await wire.Writer.WriteAsync(Encoding.UTF8.GetBytes(payload));
+
+        if (limit is null)
+        {
+            await wire.Writer.CompleteAsync();
+        }
+
+        await handler.HandlePrusaWebsocket(wire.Reader, 2, Substitute.For<IPrinterConnectionActor>(), CancellationToken.None)
+                     .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+    }
+
+    private static ReadOnlySequence<byte> Bytes(string text)
+    {
+        return new ReadOnlySequence<byte>(Encoding.UTF8.GetBytes(text));
+    }
+
+    /// <summary>What one unparseable message was written as.</summary>
+    private string RecordedText(string message)
+    {
+        PrinterTrafficLog log = NewLog();
+
+        log.RecordUnparseable(2, Bytes(message));
+        log.Dispose();
+
+        return Records().Should().ContainSingle().Subject.GetProperty("unparseable").GetString()!;
+    }
+
+    /// <summary>
+    /// A message that is not JSON costs the connection, so what the printer sent has to be in the file:
+    /// it is the only copy there is. Telemetry is off here, as it is on a deployment.
+    /// </summary>
+    [Fact]
+    public async Task AMessageThatIsNotJsonIsRecordedAsText()
+    {
+        // Arrange
+        PrinterTrafficLog log = NewLog();
+
+        // Act
+        Func<Task> read = () => ReadFromSocketAsync(log, FileInfoWithAnUnclosedString);
+
+        await read.Should().ThrowAsync<JsonException>("the caller still closes the connection on it");
+
+        log.Dispose();
+
+        // Assert
+        JsonElement record = Records().Should().ContainSingle().Subject;
+
+        record.GetProperty("printer").GetInt32().Should().Be(2);
+        record.GetProperty("dir").GetString().Should().Be("p2s");
+        record.GetProperty("bytes").GetInt64().Should().Be(FileInfoWithAnUnclosedString.Length);
+        record.GetProperty("unparseable").GetString().Should().Be(FileInfoWithAnUnclosedString);
+        record.TryGetProperty("json", out _).Should().BeFalse("a reader tells the two kinds of record apart by which key is there");
+    }
+
+    /// <summary>
+    /// The record starts where the broken message does, whatever arrived before it.
+    /// </summary>
+    [Fact]
+    public async Task ABrokenMessageIsRecordedFromItsOwnStart()
+    {
+        // Arrange
+        PrinterTrafficLog log = NewLog();
+
+        // Act
+        Func<Task> read = () => ReadFromSocketAsync(log, """{"event":"FINISHED","state":"FINISHED"} {"state":"IDLE" / }""");
+
+        await read.Should().ThrowAsync<JsonException>();
+
+        log.Dispose();
+
+        // Assert
+        List<JsonElement> records = Records();
+
+        records.Should().HaveCount(2);
+        records[0].GetProperty("json").GetProperty("event").GetString().Should().Be("FINISHED");
+        records[1].GetProperty("unparseable").GetString().Should().Be("""{"state":"IDLE" / }""");
+    }
+
+    /// <summary>JSON the dispatcher refuses was recorded as JSON already, so it is not recorded again.</summary>
+    [Fact]
+    public async Task AMessageThatIsJsonButRefusedIsRecordedOnce()
+    {
+        // Arrange
+        PrinterTrafficLog log = NewLog(telemetry: true);
+
+        // Act - an ordinary message, then telemetry without its required state
+        Func<Task> read = () => ReadFromSocketAsync(log, """{"state":"IDLE"}{"job_id":736}""");
+
+        await read.Should().ThrowAsync<JsonException>();
+
+        log.Dispose();
+
+        // Assert
+        List<JsonElement> records = Records();
+
+        records.Should().HaveCount(2);
+        records.Should().AllSatisfy(record => record.TryGetProperty("unparseable", out _).Should().BeFalse());
+    }
+
+    /// <summary>
+    /// A message whose end is never found is refused for its size instead, and is recorded for the same
+    /// reason - its front, which is where it broke, and not all of the limit.
+    /// </summary>
+    [Fact]
+    public async Task AMessageThatNeverEndsIsRecordedUpToABound()
+    {
+        // Arrange
+        PrinterTrafficLog log = NewLog();
+        string message = """{"broken":"never closed,""" + string.Concat(Enumerable.Repeat("\"a\":[1,", 20_000));
+
+        // Act
+        Func<Task> read = () => ReadFromSocketAsync(log, message, limit: 100_000);
+
+        await read.Should().ThrowAsync<PrinterMessageTooLargeException>();
+
+        log.Dispose();
+
+        // Assert
+        JsonElement record = Records().Should().ContainSingle().Subject;
+
+        record.GetProperty("bytes").GetInt64().Should().BeGreaterThan(100_000);
+        record.GetProperty("unparseable").GetString().Should().StartWith("""{"broken":"never closed,""")
+              .And.EndWith(" more characters>")
+              .And.Match(text => text.Length < 66_000);
+    }
+
+    /// <summary>
+    /// A secret is not written from a message that is not JSON either, wherever the damage is.
+    /// </summary>
+    /// <remarks>
+    /// Redacting by name relies on the parser to say where a value ends. Here nothing does, so each of
+    /// these is a way of being wrong about it. Every part of every secret is spelled with <c>HUNTER</c>.
+    /// </remarks>
+    /// <param name="message">The message as it arrived.</param>
+    [Theory]
+    [InlineData("""{"api_key":"HUNTER2","broken":/}""")]
+    [InlineData("""{"broken":"never closed,"api_key":"HUNTER2","event":"INFO"}""")]
+    [InlineData("""{"api_key":"HUNTER2,"event":"INFO"}""")]
+    [InlineData("""{"api_key":HUNTER2","event":"INFO"}""")]
+    [InlineData("""{"api_key":HUNTER,HUNTER","event":"INFO"}""")]
+    [InlineData("""{"api_key":"HUNTER"HUNTER","event":"INFO"}""")]
+    [InlineData("""{"api_key":"HUNTER",HUNTER","event":"INFO"}""")]
+    [InlineData("""{"api_key":"HUNTER","HUNTER","event":"INFO"}""")]
+    [InlineData("""{"api_key":HUNTER,"HUNTER","event":"INFO"}""")]
+    [InlineData("""{"api_key":"HUNTER"],HUNTER","event":/}""")]
+    [InlineData("""{"api_key":"HUNTER"]}HUNTER","event":/}""")]
+    [InlineData("""{"api_key":"HUNTER\"HUNTER","event":/}""")]
+    [InlineData("""{"api_key":"HUNTER}HUNTER","event":/}""")]
+    [InlineData("""{"api_key":"HUNTER2""")]
+    [InlineData("""{"api_key":"HUNTER2\""")]
+    [InlineData("""{"api_key: "HUNTER2","event":"INFO"}""")]
+    [InlineData("""{api_key":"HUNTER2","event":"INFO"}""")]
+    [InlineData("""{"API_KEY" : "HUNTER2","event":/}""")]
+    [InlineData("""{"token":{"a":"HUNTER","b":"HUNTER"},"event":/}""")]
+    [InlineData("""{"token": ["HUNTER","HUNTER"],"event":/}""")]
+    [InlineData("""{"sn":"HUNTER","fingerprint":"HUNTER","hash":"HUNTER","iv":"HUNTER","key":"HUNTER","password":"HUNTER",/}""")] // betterleaks:allow - the made-up value the test looks for
+    [InlineData("""{"data":{"key":"HUNTER"}}{"key":"HUNTER"/}""")]
+    [InlineData("{\"api_key\":\n\"HUNTER\nHUNTER\",\n\"event\":/}")]
+    public void ASecretInAMessageThatIsNotJsonIsNeverWritten(string message)
+    {
+        // Act
+        string written = RecordedText(message);
+
+        // Assert
+        written.Should().Contain("<redacted>", "the field has to be in the record, or this proves nothing");
+        written.Should().NotContain("HUNTER");
+    }
+
+    /// <summary>
+    /// Redaction takes the value and leaves the rest, or an <c>INFO</c> that broke would be recorded as
+    /// little more than its first field.
+    /// </summary>
+    [Fact]
+    public void WhatStandsAroundASecretIsStillWritten()
+    {
+        // Act
+        string written = RecordedText("""{"data":{"firmware":"9.2.0","sn":"S1","fingerprint":"F1","key":12,"appendix":tru},"event":"INFO"}""");
+
+        // Assert
+        written.Should().Be("""{"data":{"firmware":"9.2.0","sn":"<redacted>","fingerprint":"<redacted>","key":"<redacted>","appendix":tru},"event":"INFO"}""");
+    }
+
+    /// <summary>
+    /// A thumbnail is left out here too, but its ends are kept: an unclosed string shows only in what it
+    /// runs on into.
+    /// </summary>
+    /// <remarks>The surrogate pairs are placed so that both cuts would fall inside one.</remarks>
+    [Fact]
+    public void ALongRunKeepsItsEnds()
+    {
+        // Arrange
+        string preview = "iVBOR" + string.Concat(Enumerable.Repeat("\U0001F600", 5_000)) + "gg==,";
+
+        // Act
+        string written = RecordedText($$"""{"preview":"{{preview}}"event":"FILE_INFO"}""");
+
+        // Assert
+        written.Should().StartWith("""{"preview":"iVBOR""")
+               .And.Contain($"<{preview.Length - 126} characters elided>")
+               .And.NotContain("\uFFFD", "half a character would be written as one the printer never sent")
+               .And.EndWith("""gg==,"event":"FILE_INFO"}""")
+               .And.Match(text => text.Length < 300);
+    }
+
+    [Fact]
+    public void OffByDefaultAMessageThatIsNotJsonIsNotWritten()
+    {
+        // Act
+        Off.RecordUnparseable(1, Bytes("/"));
+
+        // Assert
+        Records().Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The printer picks these bytes, up to a megabyte of them, so looking for secrets in them must take
+    /// time in proportion to their number and not to its square.
+    /// </summary>
+    /// <param name="start">What the message starts with.</param>
+    /// <param name="filler">What the rest of the megabyte is made of, but for one last character: the
+    /// end of the text ends a value too, and running into it would hide a slow search for one.</param>
+    [Theory]
+    [InlineData("\"key\":x", " ")]
+    [InlineData("\"key\":\"", " ")]
+    [InlineData("\"key\"", " ")]
+    [InlineData("\"key\":x", "}")]
+    [InlineData("\"key\":x", ", ")]
+    [InlineData("\"key\":x", ",\"")]
+    [InlineData("\"key\":\"", "\",")]
+    [InlineData("\"key\":x", ",\"a\" ")]
+    [InlineData("\"key\":\"", "\" ")]
+    [InlineData("\"key\":\"", "\\")]
+    [InlineData("", "key")]
+    [InlineData("", "\"key\":")]
+    [InlineData("", "\"key\":1,\"")]
+    [InlineData("", "\"")]
+    public void AMegabyteOfAnythingIsRecordedPromptly(string start, string filler)
+    {
+        // Arrange
+        string message = start + string.Concat(Enumerable.Repeat(filler, 1024 * 1024 / filler.Length)) + "x";
+        Stopwatch taken = Stopwatch.StartNew();
+
+        // Act
+        RecordedText(message);
+
+        // Assert - seconds, where the square of a million is most of an hour
+        taken.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10));
     }
 
     /// <summary>

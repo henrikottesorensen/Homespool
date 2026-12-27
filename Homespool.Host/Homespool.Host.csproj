@@ -92,6 +92,9 @@
         wwwroot/lib by hand, since nothing removes a file this list no longer names. wwwroot/lib is
         gitignored: everything in it comes from this list.
 
+        Each library's package.json comes with it, because that is what names the library and its
+        version in a release's SBOM: without one, tools/image-sboms.sh lists no such package.
+
         Bootstrap names @popperjs/core as a peer, so npm installs that too. It is not copied: the
         bundle carries its own Popper.
     -->
@@ -105,11 +108,13 @@
             dist/js/bootstrap.bundle.js.map;
             dist/js/bootstrap.bundle.min.js;
             dist/js/bootstrap.bundle.min.js.map;
+            package.json;
             LICENSE" />
         <ClientLibraryFile Library="aspnet-client-validation" Include="
             dist/aspnet-validation.js;
             dist/aspnet-validation.min.js;
             dist/aspnet-validation.min.js.map;
+            package.json;
             LICENSE" />
     </ItemGroup>
 

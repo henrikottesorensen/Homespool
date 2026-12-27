@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Localization;
@@ -343,12 +344,21 @@ public class RegisterModel : PageModel
                                                   cancellationToken);
             }
 
-            await _invitationService.MarkUsedAsync(invitation, cancellationToken);
+            if (!await _invitationService.TryMarkUsedAsync(invitation, cancellationToken))
+            {
+                // Revoked or spent since it was validated above. The same answer as an invite that
+                // was dead on arrival, and nothing this transaction wrote survives.
+                InviteValid = false;
+
+                return Page();
+            }
 
             await transaction.CommitAsync(cancellationToken);
         }
-        catch (DbUpdateException ex)
+        catch (Exception ex) when (ex is DbUpdateException or SqliteException)
         {
+            // Both, because an update or delete run as one statement throws the provider's exception
+            // unwrapped.
             _logger.LogError(ex, "Failed to accept invitation {InviteUuid}; rolling back the account.", InviteUuid);
             ModelState.AddModelError(string.Empty, _localiser["Account_RegistrationFailed"]);
 
@@ -475,12 +485,21 @@ public class RegisterModel : PageModel
             revoked = await _apiTokens.RevokeAllForUserAsync(subject.Id, cancellationToken);
             silenced = await _destinations.RemoveAllAsync(subject.Id, cancellationToken);
 
-            await _invitationService.MarkUsedAsync(invitation, cancellationToken);
+            if (!await _invitationService.TryMarkUsedAsync(invitation, cancellationToken))
+            {
+                // Revoked or spent since it was validated above. The same answer as an invite that
+                // was dead on arrival, and nothing this transaction wrote survives.
+                InviteValid = false;
+
+                return Page();
+            }
 
             await transaction.CommitAsync(cancellationToken);
         }
-        catch (DbUpdateException ex)
+        catch (Exception ex) when (ex is DbUpdateException or SqliteException)
         {
+            // Both, because an update or delete run as one statement throws the provider's exception
+            // unwrapped.
             _logger.LogError(ex, "Failed to redeem recovery invitation {InviteUuid}; rolling back.", InviteUuid);
             ModelState.AddModelError(string.Empty, _localiser["Account_RegistrationFailed"]);
 

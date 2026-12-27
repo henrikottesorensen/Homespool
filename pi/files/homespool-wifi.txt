@@ -1,74 +1,25 @@
-# Homespool Wi-Fi setup
+# Homespool Wi-Fi setup (optional - leave blank for wired Ethernet)
 #
-# Fill in ssid and psk below, save this file, eject the card and boot the Pi.
-# This partition is FAT32, so you can edit it on Windows, macOS or Linux - it is
-# the only partition that appears when you plug the card into a desktop machine.
+# Fill in ssid and psk below, save, eject the card, and boot the Pi.
+# Values are used verbatim (spaces included) - do not add quotes.
 #
-# On the first boot after editing, the Pi copies these details into its own
-# configuration and then BLANKS the psk line here, because this partition has no
-# file permissions - anyone who later reads the card would otherwise find your
-# Wi-Fi password just by opening this file. The ssid line is left alone so you
-# can see what it joined.
-#
-# That rewrites the file rather than scrubbing the card, though: the old bytes
-# may still be in free space, and on an SD card no software can reliably
-# overwrite them, because the controller decides which flash cells a write lands
-# on. Anyone holding the card may still be able to recover it.
-#
-# Leave both blank to use a wired connection instead; nothing here is required.
+# On boot, psk is blanked from this file (ssid stays so you can see what was set).
+# Note: SD flash may still retain old bytes in free space.
 
 ssid=
 psk=
 
-# Two-letter country code (DK, GB, DE, US ...). Optional, and only a hint to the
-# kernel, but on some hardware the regulatory domain decides which channels are
-# usable at all - so if the network is visible from a laptop and not from the Pi,
-# set this first.
+# Optional two-letter country code (e.g. DK, GB, DE, US).
+# Set this if your network is visible on other devices but not on the Pi.
 country=
 
-# ---------------------------------------------------------------------------
-# IF IT WILL NOT CONNECT: check whether your network uses WPA3
-# ---------------------------------------------------------------------------
+# Troubleshooting - WPA3 is not supported on built-in Pi Wi-Fi:
 #
-# WPA3 does not work with the wi-fi firmware and software this image ships, and
-# has been unreliable on Raspberry Pi built-in wi-fi for years. The chip has
-# been sold to two other companies since it was designed, and its firmware is
-# not something Raspberry Pi control.
+#                                  Pi 4/5 (USB-C)  Pi 3B (micro-USB)
+#   WPA2                           works           works
+#   WPA2/WPA3 mixed / transition   works           will not connect
+#   WPA3-only                      will not        will not connect
 #
-# What that means in practice, and it depends on which Pi you have:
-#
-#                                 Pi 4              Pi 3B
-#   WPA2 network                  works             works
-#   WPA2/WPA3 "mixed" or
-#     "transition" mode           works             WILL NOT CONNECT
-#   WPA3-only network             will not          WILL NOT CONNECT
-#
-# On a Pi 4, look at your router's wireless settings. If that network is set to
-# WPA3-only, change it to WPA2/WPA3 mixed and the Pi will join. Every other
-# device you own carries on using WPA3; only the Pi drops to WPA2.
-#
-# On a Pi 3B that is not enough. Mixed mode fails there too, because that
-# board's wi-fi firmware is older and cannot finish joining a network that
-# offers WPA3 at all - even when the Pi is only trying to use the WPA2 part of
-# it. A Pi 3B needs a network offering WPA2 and nothing else.
-#
-# (If you are unsure which board you have: a Pi 3B takes micro-USB power and
-# has one full-size HDMI socket. A Pi 4 takes USB-C power and has two smaller
-# micro-HDMI sockets.)
-#
-# So, two alternatives - and on a Pi 3B one of them is usually necessary:
-#
-#   - Give the Pi a wired connection. It is going to sit next to a printer
-#     forever, so this is often the easiest answer.
-#   - Add a second, WPA2-only network on your router for older devices. Most
-#     routers can broadcast several. Put the Pi on that one.
-#
-# This image is configured to stop trying WPA3 rather than fail slowly, because
-# attempting it produces no useful error - just a connection that never
-# completes.
-#
-# It is reportedly possible to get WPA3 working on a Pi 4 by installing newer
-# firmware directly from Infineon, which no distribution packages. We have not
-# done that: a hand-fetched binary that no one updates is a poor thing to build
-# an appliance on. If you want the detail, see the "Wi-Fi" section of
-# pi/README.md in the Homespool repository.
+# - Pi 4 / Pi 5: switch your router from WPA3-only to WPA2/WPA3 mixed mode.
+# - Pi 3B: use a WPA2-only SSID (many routers support a second SSID) or Ethernet.
+# See the Wi-Fi section of pi/README.md for details.

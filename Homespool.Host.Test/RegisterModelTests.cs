@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -40,18 +41,19 @@ public sealed class RegisterModelTests : IDisposable
 {
     private readonly string _databasePath = Path.Combine(Path.GetTempPath(), $"ps-register-{Guid.NewGuid():N}.db");
 
-    private HomespoolDbContext NewContext()
+    private HomespoolDbContext NewContext(params IInterceptor[] interceptors)
     {
         DbContextOptions<HomespoolDbContext> options = new DbContextOptionsBuilder<HomespoolDbContext>()
                                                        .UseSqlite($"Data Source={_databasePath}")
+                                                       .AddInterceptors(interceptors)
                                                        .Options;
 
         return new HomespoolDbContext(options);
     }
 
-    private async Task<HomespoolDbContext> MigratedContextAsync()
+    private async Task<HomespoolDbContext> MigratedContextAsync(params IInterceptor[] interceptors)
     {
-        HomespoolDbContext context = NewContext();
+        HomespoolDbContext context = NewContext(interceptors);
         await context.Database.MigrateAsync(TestContext.Current.CancellationToken);
 
         return context;
@@ -180,7 +182,7 @@ public sealed class RegisterModelTests : IDisposable
         (Invitation used, string usedToken) = await invitationService.CreateAsync(
             "used@example.com", null, 1, null, CancellationToken.None);
         Invitation usedTracked = (await invitationService.ValidateAsync(used.Uuid, usedToken, [InvitationType.Signup], CancellationToken.None))!;
-        await invitationService.MarkUsedAsync(usedTracked, CancellationToken.None);
+        (await invitationService.TryMarkUsedAsync(usedTracked, CancellationToken.None)).Should().BeTrue();
 
         // Assert: unknown uuid
         (RegisterModel unknown, _, _) = NewModel(context, invitationService, smtpConfigured: false);
@@ -364,7 +366,7 @@ public sealed class RegisterModelTests : IDisposable
 
         // Someone else raced this invite between the GET and the submit.
         Invitation tracked = (await invitationService.ValidateAsync(invitation.Uuid, plaintext, [InvitationType.Signup], CancellationToken.None))!;
-        await invitationService.MarkUsedAsync(tracked, CancellationToken.None);
+        (await invitationService.TryMarkUsedAsync(tracked, CancellationToken.None)).Should().BeTrue();
 
         // Act
         IActionResult result = await model.OnPostAsync("/dashboard", CancellationToken.None);
@@ -494,5 +496,78 @@ public sealed class RegisterModelTests : IDisposable
             .Be(0, "the whole transaction rolled back, including the user row");
         (await invitationService.ValidateAsync(invitation.Uuid, plaintext, [InvitationType.Signup], CancellationToken.None)).Should()
             .NotBeNull("a rolled-back accept must not spend the invite");
+    }
+
+    /// <summary>
+    /// An invite revoked after the post validated it, and before the accept's transaction opened, creates
+    /// nothing: the page answers as it does for any dead link, and the account goes with the rollback.
+    /// </summary>
+    [Fact]
+    public async Task OnPostAsyncCreatesNoAccountIfTheInviteIsRevokedAfterItWasValidated()
+    {
+        // Arrange
+        RivalWrite rival = new();
+        await using HomespoolDbContext context = await MigratedContextAsync(rival);
+        InvitationService invitationService = NewInvitationService(context);
+        (Invitation invitation, string plaintext) = await invitationService.CreateAsync(
+            "invitee@example.com", null, 1, null, CancellationToken.None);
+
+        (RegisterModel model, DefaultHttpContext httpContext, _) = NewModel(context, invitationService, smtpConfigured: false);
+        SetInvite(model, invitation.Uuid, plaintext);
+        SetValidInput(model);
+
+        bool revoked = false;
+        rival.BeforeTransaction = async () =>
+        {
+            await using HomespoolDbContext administrator = NewContext();
+            revoked = await NewInvitationService(administrator).RevokeAsync(invitation.Uuid, CancellationToken.None);
+        };
+
+        // Act
+        IActionResult result = await model.OnPostAsync("/dashboard", CancellationToken.None);
+
+        // Assert
+        revoked.Should().BeTrue("the race this test is about has to have happened");
+        result.Should().BeOfType<PageResult>();
+        model.InviteValid.Should().BeFalse();
+        httpContext.Response.Headers.Should().NotContainKey(HeaderNames.SetCookie, "nobody is signed in");
+
+        await using HomespoolDbContext stored = NewContext();
+        (await stored.Users.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        (await stored.TeamMembers.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
+        (await stored.Invitations.SingleAsync(TestContext.Current.CancellationToken)).UsedAt.Should().BeNull();
+    }
+
+    /// <summary>
+    /// A write refused as the invite is spent is a form error and a rollback, not a fault. That write is an
+    /// update run as one statement, whose failure arrives as the provider's own exception.
+    /// </summary>
+    [Fact]
+    public async Task OnPostAsyncRollsBackTheAcceptIfTheInviteCannotBeSpent()
+    {
+        // Arrange
+        await using HomespoolDbContext context = await MigratedContextAsync();
+        InvitationService invitationService = NewInvitationService(context);
+        (Invitation invitation, string plaintext) = await invitationService.CreateAsync(
+            "invitee@example.com", null, 1, null, CancellationToken.None);
+
+        await context.Database.ExecuteSqlRawAsync(
+            "CREATE TRIGGER \"RefuseSpending\" BEFORE UPDATE OF \"UsedAt\" ON \"Invitations\" " +
+            "BEGIN SELECT RAISE(ABORT, 'the test refuses this write'); END;",
+            TestContext.Current.CancellationToken);
+
+        (RegisterModel model, _, _) = NewModel(context, invitationService, smtpConfigured: false);
+        SetInvite(model, invitation.Uuid, plaintext);
+        SetValidInput(model);
+
+        // Act
+        IActionResult result = await model.OnPostAsync("/dashboard", CancellationToken.None);
+
+        // Assert
+        result.Should().BeOfType<PageResult>();
+        model.ModelState[string.Empty]!.Errors.Should().ContainSingle(e => e.ErrorMessage.Contains("try again"));
+
+        await using HomespoolDbContext stored = NewContext();
+        (await stored.Users.CountAsync(TestContext.Current.CancellationToken)).Should().Be(0);
     }
 }

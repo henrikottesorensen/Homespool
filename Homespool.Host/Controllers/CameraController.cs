@@ -22,6 +22,12 @@ using Homespool.Host.Http;
 using Homespool.Model;
 using Homespool.Model.Entities;
 
+// Its two statuses share an arm because a union holds six and this action answers with seven. They are
+// the two that are about the stream server: it was not asked, or it did not answer.
+using OfferNotAnswered = Microsoft.AspNetCore.Http.HttpResults.Results<
+    Homespool.Host.Controllers.TooManyRequestsProblem,
+    Homespool.Host.Controllers.BadGatewayProblem>;
+
 namespace Homespool.Host.Controllers;
 
 /// <summary>
@@ -54,6 +60,7 @@ public class CameraController : ControllerBase
     private readonly CameraStreamRelay _relay;
     private readonly CameraLiveAvailability _liveView;
     private readonly MjpegStreamLimiter _streamLimiter;
+    private readonly WebRtcOfferLimiter _offerLimiter;
     private readonly UserManager<HSUser> _userManager;
 
     public CameraController(CameraAccessService access,
@@ -62,6 +69,7 @@ public class CameraController : ControllerBase
                             CameraStreamRelay relay,
                             CameraLiveAvailability liveView,
                             MjpegStreamLimiter streamLimiter,
+                            WebRtcOfferLimiter offerLimiter,
                             UserManager<HSUser> userManager)
     {
         _access = access;
@@ -70,6 +78,7 @@ public class CameraController : ControllerBase
         _relay = relay;
         _liveView = liveView;
         _streamLimiter = streamLimiter;
+        _offerLimiter = offerLimiter;
         _userManager = userManager;
     }
 
@@ -434,11 +443,22 @@ public class CameraController : ControllerBase
     /// The check comes last, after the camera and its transport, so a refusal for those still
     /// answers as it would for any offer.
     /// </para>
+    /// <para>
+    /// <b>An account may have only <see cref="WebRtcOfferLimiter.PermitLimit"/> offers forwarded in a
+    /// <see cref="WebRtcOfferLimiter.Window"/></b>, and one more is answered 429 without the sidecar being
+    /// asked. An offer refused for any other reason here costs the sidecar nothing and is not counted.
+    /// </para>
     /// </remarks>
     [HttpPost]
     [Route("{uuid:guid}/webrtc")]
+
+    // The body is read whole, copied as text and parsed again by the sidecar, so without a cap a few
+    // requests of Kestrel's thirty-odd megabytes are hundreds of megabytes on the board. Browsers send
+    // four to seven kilobytes, more with every network address the machine has; this leaves room for
+    // several hundred of those.
+    [RequestSizeLimit(64 * 1024)]
     public async Task<Results<Ok<WebRtcDescription>, BadRequestProblem, ForbiddenProblem, NotFoundProblem,
-        ConflictProblem, BadGatewayProblem>> WebRtc(
+        ConflictProblem, OfferNotAnswered>> WebRtc(
         Guid uuid,
         [FromBody] WebRtcDescription offer,
         CancellationToken cancellationToken)
@@ -478,6 +498,11 @@ public class CameraController : ControllerBase
             return this.BadRequestProblem("An offer to watch a camera may only receive.");
         }
 
+        if (!_offerLimiter.TryAcquire(userId.Value))
+        {
+            return (OfferNotAnswered)this.TooManyRequestsProblem("This account has asked for live view too often. Wait a minute and try again.");
+        }
+
         WebRtcOffer answer = await _streamServer.OfferAsync(camera.Uuid, offer.Sdp, cancellationToken)
                                                 .ConfigureAwait(false);
 
@@ -491,7 +516,7 @@ public class CameraController : ControllerBase
 
         if (answer.Outcome != WebRtcOfferOutcome.Answered || answer.Sdp is null)
         {
-            return this.BadGatewayProblem("The stream server did not answer the offer.");
+            return (OfferNotAnswered)this.BadGatewayProblem("The stream server did not answer the offer.");
         }
 
         return TypedResults.Ok(new WebRtcDescription("answer", answer.Sdp));

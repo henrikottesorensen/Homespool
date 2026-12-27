@@ -215,7 +215,7 @@ jobs:
   # libraries on the runner is a hundred-odd packages from Ubuntu's mirror, and on a slow day that
   # alone outlasted the whole job. The image is Ubuntu 26.04 like the runner, so the ICU argument on
   # the unit job holds here too. It floats with the package version, as the application's base image
-  # floats with 10.0: Microsoft publishes both.
+  # floats with 10.0-resolute: Microsoft publishes both.
   browser:
     needs: playwright-version
     runs-on: ubuntu-26.04

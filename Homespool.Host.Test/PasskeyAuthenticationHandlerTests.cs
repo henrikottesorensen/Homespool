@@ -633,8 +633,8 @@ public sealed class PasskeyAuthenticationHandlerTests : IDisposable
     // ---------- the algorithms a passkey may be made with ----------
 
     /// <summary>
-    /// The browser is sent the five algorithms a new passkey may use and none of the four others the
-    /// framework can verify - ES512, ES384, PS384, RS384 and ES256.
+    /// The browser is sent the six algorithms a new passkey may use and none of the three others the
+    /// framework can verify - ES512, ES384, PS384, RS384, RS256 and ES256.
     /// </summary>
     [Fact]
     public async Task CreationOptionsOfferOnlyTheAllowedAlgorithms()
@@ -650,7 +650,7 @@ public sealed class PasskeyAuthenticationHandlerTests : IDisposable
         using JsonDocument options = JsonDocument.Parse(creation.CreationOptionsJson);
         int[] offered = [.. options.RootElement.GetProperty("pubKeyCredParams").EnumerateArray().Select(p => p.GetProperty("alg").GetInt32())];
 
-        offered.Should().BeEquivalentTo([-36, -35, -38, -258, -7]);
+        offered.Should().BeEquivalentTo([-36, -35, -38, -258, -257, -7]);
         offered.Should().BeEquivalentTo(IdentityConfiguration.PasskeyAlgorithms);
     }
 
@@ -692,6 +692,39 @@ public sealed class PasskeyAuthenticationHandlerTests : IDisposable
 
         // ...and used on a server that no longer allows it.
         await using Rig rig = await Rig.CreateAsync(this, passkeys: options => options.IsAllowedAlgorithm = algorithm => algorithm != -7);
+
+        (PasskeyAuthenticationHandler challengeHandler, DefaultHttpContext challenge) = await rig.NewRequestAsync();
+        await challengeHandler.ChallengeAsync(new AuthenticationProperties());
+
+        authenticator.SignCount = 1;
+        string credential = authenticator.Assert(await rig.BodyOf(challenge), user.Id.ToString());
+        (PasskeyAuthenticationHandler handler, _) = await rig.NewRequestAsync(credential: credential, cookie: Rig.CookieOf(challenge));
+
+        // Act
+        AuthenticateResult result = await handler.AuthenticateAsync();
+
+        // Assert
+        result.Succeeded.Should().BeTrue(result.Failure?.Message);
+        result.Principal!.FindFirstValue(JwtClaimTypes.Subject).Should().Be(user.Id.ToString());
+    }
+
+    /// <summary>
+    /// A passkey on each allowed algorithm registers and then signs in, on the key its algorithm is
+    /// meant to have.
+    /// </summary>
+    [Theory]
+    [InlineData(-36, 521)]
+    [InlineData(-35, 384)]
+    [InlineData(-38, 2048)]
+    [InlineData(-258, 2048)]
+    [InlineData(-257, 2048)]
+    [InlineData(-7, 256)]
+    public async Task APasskeyOnEachAllowedAlgorithmSignsIn(int algorithm, int keyBits)
+    {
+        // Arrange
+        await using Rig rig = await Rig.CreateAsync(this);
+        using FakeAuthenticator authenticator = new(algorithm, keyBits);
+        HSUser user = await rig.EnrolAsync(authenticator);
 
         (PasskeyAuthenticationHandler challengeHandler, DefaultHttpContext challenge) = await rig.NewRequestAsync();
         await challengeHandler.ChallengeAsync(new AuthenticationProperties());

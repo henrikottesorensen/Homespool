@@ -153,8 +153,8 @@ public sealed class PasskeyAddTests(Browsers browsers)
         await page.ClickAsync("#passkey-add");
         await Expect(page.Locator("#passkey-error")).Not.ToBeEmptyAsync();
 
-        // ES512, ES384, PS384, RS384, ES256 - and none of the four others the framework can verify.
+        // ES512, ES384, PS384, RS384, RS256, ES256 - and none of the three others the framework can verify.
         int[] offered = await page.EvaluateAsync<int[]>("() => window.offeredAlgorithms");
-        offered.Should().Equal(-36, -35, -38, -258, -7);
+        offered.Should().Equal(-36, -35, -38, -258, -257, -7);
     }
 }

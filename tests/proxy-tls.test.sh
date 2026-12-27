@@ -93,8 +93,8 @@ expect cipher_for "a TLS 1.2 client with only AES still gets a connection" ECDHE
 expect group_for "a client that puts the hybrid last still gets it" X25519MLKEM768 \
     -tls1_3 -groups X25519:P-256:P-384:X25519MLKEM768
 
-expect group_for "a client without the hybrid gets P-384" secp384r1 \
-    -tls1_3 -groups X25519:P-256:P-384
+expect group_for "a client without the hybrid that puts X448 above P-384 gets P-384" secp384r1 \
+    -tls1_3 -groups X25519:P-256:X448:P-384
 
 echo
 echo "passed: $passed  failed: $failed"

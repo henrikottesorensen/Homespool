@@ -72,7 +72,12 @@ public class MjpegFirstPartBufferTests
     [Fact]
     public async Task AStreamIsPassedOnInLargePieces()
     {
-        byte[] input = [.. Part(FrameWithoutTables()), .. Part(new byte[80_000]), .. Part(new byte[80_000])];
+        // Four frames, because the first read takes in 128 KB of them along with the first part.
+        byte[] input =
+        [
+            .. Part(FrameWithoutTables()),
+            .. Part(new byte[80_000]), .. Part(new byte[80_000]), .. Part(new byte[80_000]), .. Part(new byte[80_000]),
+        ];
 
         using SmallCopyStream upstream = new(input);
         using WriteCountingStream downstream = new();
@@ -83,7 +88,7 @@ public class MjpegFirstPartBufferTests
         await firstPart.CopyToAsync(downstream, CancellationToken.None);
 
         downstream.ToArray().Should().Equal(input);
-        downstream.Writes.Should().BeLessThanOrEqualTo(4, "two 80 KB frames are two or three 64 KB pieces");
+        downstream.Writes.Should().BeLessThanOrEqualTo(4, "what was read first is one piece, and the 189 KB after it three of 64 KB");
     }
 
     [Fact]

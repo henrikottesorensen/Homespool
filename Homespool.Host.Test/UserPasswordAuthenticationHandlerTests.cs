@@ -274,6 +274,33 @@ public sealed class UserPasswordAuthenticationHandlerTests : IDisposable
         (await rig.Users.GetAccessFailedCountAsync(user)).Should().Be(0, "a remembered machine owes no code");
     }
 
+    /// <summary>
+    /// Two-factor switched on with nothing to answer it with owes no code: the login page signs the
+    /// account straight in, so no code's scheme will ever clear the count and the password has to.
+    /// </summary>
+    /// <remarks>
+    /// Confirmation is not required here because a confirmed address is itself a provider, so an account
+    /// without one is refused before its password is compared wherever confirmation is required.
+    /// </remarks>
+    [Fact]
+    public async Task ARightPasswordResetsTheFailedCountWhenNoProviderCanAnswerForACode()
+    {
+        await using LocalSchemeRig rig = await LocalSchemeRig.CreateAsync(
+            _databasePath,
+            services => services.Configure<IdentityOptions>(options => options.SignIn.RequireConfirmedAccount = false));
+        HSUser user = await rig.AddUserAsync("owner@example.com", confirmed: false);
+        (await rig.Users.SetTwoFactorEnabledAsync(user, true)).Succeeded.Should().BeTrue();
+
+        await LocalSchemeRig.AuthenticateAsync(rig.NewRequest(), Schemes.UserPassword, Credential("owner", "not it")); // betterleaks:allow
+        int counted = await rig.Users.GetAccessFailedCountAsync(user);
+        AuthenticateResult right = await LocalSchemeRig.AuthenticateAsync(rig.NewRequest(), Schemes.UserPassword, Credential("owner", LocalSchemeRig.Password));
+
+        (await rig.Users.GetValidTwoFactorProvidersAsync(user)).Should().BeEmpty();
+        counted.Should().Be(1);
+        right.Succeeded.Should().BeTrue(right.Failure?.Message);
+        (await rig.Users.GetAccessFailedCountAsync(user)).Should().Be(0);
+    }
+
     [Fact]
     public async Task AnUnconfirmedAccountIsNotAllowedEvenWithTheRightPassword()
     {

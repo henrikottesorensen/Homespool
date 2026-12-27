@@ -43,6 +43,12 @@ public sealed class MjpegFirstPartBuffer
     /// </summary>
     private const int MaxHeaderBytes = 4 * 1024;
 
+    /// <summary>
+    /// How much of the stream is passed on at a time once the first part is sent: most of a frame,
+    /// and below the size at which .NET puts an array on the large object heap.
+    /// </summary>
+    private const int RelayBufferBytes = 64 * 1024;
+
     private const string ContentLengthName = "Content-Length:";
 
     private readonly Stream _upstream;
@@ -90,7 +96,16 @@ public sealed class MjpegFirstPartBuffer
         _buffer = [];
         _length = 0;
 
-        await _upstream.CopyToAsync(downstream, cancellationToken).ConfigureAwait(false);
+        // Not Stream.CopyToAsync: HttpClient's streams ignore its buffer size and write out about 4 KB
+        // at a time, which is twenty sends a frame. A read returns what has arrived, so nothing waits
+        // for the buffer to fill.
+        byte[] relay = new byte[RelayBufferBytes];
+        int read;
+
+        while ((read = await _upstream.ReadAsync(relay, cancellationToken).ConfigureAwait(false)) > 0)
+        {
+            await downstream.WriteAsync(relay.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>

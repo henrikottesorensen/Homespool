@@ -1,10 +1,14 @@
+using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 
 using AwesomeAssertions;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 
+using Homespool.Data;
 using Homespool.Host.E2ETest;
 
 using static Microsoft.Playwright.Assertions;
@@ -99,6 +103,187 @@ public sealed class CameraStillTests(Browsers browsers)
     }
 
     /// <summary>
+    /// The Set ready dialog has its own view of the camera, and asks for pictures only while it is
+    /// open: closed, it kept the camera capturing underneath a live view of the same camera. Opened
+    /// again it shows a new picture and not the one it closed on, which would answer "is the sheet
+    /// clear?" with the past.
+    /// </summary>
+    [Theory]
+    [InlineData(Browsers.Chromium)]
+    [InlineData(Browsers.WebKit)]
+    public async Task TheSetReadyDialogAsksForPicturesOnlyWhileItIsOpen(string engine)
+    {
+        await using CameraScenario scenario = await CameraScenario.OpenAsync(browsers, engine, "still-dialog", FakeCamera.Jpeg);
+
+        AllowRemoteReady(scenario);
+        await scenario.Page.ReloadAsync();
+
+        ILocator dialog = scenario.Page.Locator("#set-ready");
+        ILocator picture = dialog.Locator(".camera-image");
+
+        // Live, so the page's own view has stopped asking and only the dialog's could be.
+        await scenario.WatchLiveAsync();
+        (await FramesAskedForAsync(scenario)).Should().Be(0, "nobody can see the dialog's picture");
+
+        await OpenAsync(scenario, dialog);
+        await Expect(picture).ToBeVisibleAsync(new() { Timeout = 15_000 });
+        string? closedOn = await picture.GetAttributeAsync("src");
+
+        await dialog.Locator(".btn-close").ClickAsync();
+        await Expect(dialog).ToBeHiddenAsync();
+        (await FramesAskedForAsync(scenario)).Should().Be(0, "the dialog is closed again");
+        (await picture.GetAttributeAsync("src")).Should().BeNull("an old frame kept anywhere is one that can come back");
+
+        await OpenAsync(scenario, dialog);
+        await Expect(picture).ToBeVisibleAsync(new() { Timeout = 15_000 });
+        await Expect(picture).Not.ToHaveAttributeAsync("src", closedOn!);
+    }
+
+    /// <summary>
+    /// The drop dialog's camera is asked for pictures only while its step is on show, and once at a
+    /// time however often the step is come back to.
+    /// </summary>
+    /// <remarks>
+    /// The dialog's content is written here, in the shape of <c>_TileDrop.cshtml</c>: the server offers
+    /// the camera's step only for a printer that is connected.
+    /// </remarks>
+    [Theory]
+    [InlineData(Browsers.Chromium)]
+    [InlineData(Browsers.WebKit)]
+    public async Task TheDropDialogAsksForPicturesOnlyOnItsCameraStep(string engine)
+    {
+        await using CameraScenario scenario = await CameraScenario.OpenAsync(browsers, engine, "still-drop", FakeCamera.Jpeg);
+
+        IPage page = scenario.Page;
+        string? frame = await scenario.View.GetAttributeAsync("data-camera-frame");
+
+        await page.RouteAsync("**/*handler=Conflicts*", route => route.FulfillAsync(new()
+        {
+            ContentType = "text/html",
+            Body = $"""
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                <div data-drop-step="action"><button type="button" data-drop-goto="ready">Ready</button></div>
+                <div data-drop-step="ready" class="d-none">
+                    <div class="camera-view" data-camera-frame="{frame}" data-label-capturing="Capturing">
+                        <img class="camera-image d-none" alt="" /><div class="camera-status"></div>
+                    </div>
+                    <button type="button" data-drop-goto="action">Back</button>
+                </div>
+                """,
+        }));
+
+        await page.GotoAsync("/");
+
+        int asked = 0;
+        page.Request += (_, request) =>
+        {
+            if (request.Url.EndsWith("/frame", System.StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref asked);
+            }
+        };
+
+        ILocator dialog = page.Locator("[data-drop-dialog]");
+        ILocator picture = dialog.Locator(".camera-image");
+
+        await DropAsync();
+        (await AskedAsync()).Should().Be(0, "the camera's step has not been shown");
+
+        await dialog.Locator("[data-drop-goto=ready]").ClickAsync();
+        await Expect(picture).ToBeVisibleAsync(new() { Timeout = 15_000 });
+
+        await dialog.Locator("[data-drop-goto=action]").ClickAsync();
+        (await AskedAsync()).Should().Be(0, "the camera's step has been left");
+        (await picture.GetAttributeAsync("src")).Should().BeNull("an old frame kept anywhere is one that can come back");
+
+        await dialog.Locator("[data-drop-goto=ready]").ClickAsync();
+        await Expect(picture).ToBeVisibleAsync(new() { Timeout = 15_000 });
+        (await AskedAsync()).Should().BeInRange(1, 3, "one poll every two seconds is at most three");
+
+        await dialog.Locator(".btn-close").ClickAsync();
+        await Expect(dialog).ToBeHiddenAsync();
+        (await AskedAsync()).Should().Be(0, "the dialog is closed");
+
+        // The next drop brings a new view, and the one before it stays quiet.
+        await DropAsync();
+        (await AskedAsync()).Should().Be(0, "the new camera's step has not been shown");
+
+        async Task DropAsync()
+        {
+            IJSHandle files = await page.EvaluateHandleAsync("""
+                () => {
+                    const transfer = new DataTransfer();
+                    transfer.items.add(new File(["G28"], "part.gcode"));
+                    return transfer;
+                }
+                """);
+
+            await page.Locator("[data-drop-target]").First.DispatchEventAsync("drop", new { dataTransfer = files });
+            await Expect(dialog.Locator("[data-drop-goto=ready]")).ToBeVisibleAsync();
+        }
+
+        // Over a little more than two polls' time, after a moment for one already on its way.
+        async Task<int> AskedAsync()
+        {
+            await Task.Delay(500);
+            int before = Volatile.Read(ref asked);
+            await Task.Delay(4500);
+
+            return Volatile.Read(ref asked) - before;
+        }
+    }
+
+    /// <summary>
+    /// A picture with no caption cannot say how old it is, so one the server has held for a while is
+    /// not shown there: the dialog waits for the next.
+    /// </summary>
+    [Theory]
+    [InlineData(Browsers.Chromium)]
+    [InlineData(Browsers.WebKit)]
+    public async Task ADialogDoesNotShowAnOldPicture(string engine)
+    {
+        await using CameraScenario scenario = await CameraScenario.OpenAsync(browsers, engine, "still-dialog-old", FakeCamera.Jpeg);
+
+        AllowRemoteReady(scenario);
+
+        // Every answer is a picture taken half a minute ago, which the server still serves.
+        await scenario.Page.RouteAsync("**/frame", async route =>
+        {
+            System.DateTimeOffset now = System.DateTimeOffset.UtcNow;
+
+            await route.FulfillAsync(new()
+            {
+                Status = 200,
+                ContentType = "image/jpeg",
+                BodyBytes = FakeCamera.FrameWithTables.ToArray(),
+                Headers = new System.Collections.Generic.Dictionary<string, string>
+                {
+                    ["Date"] = now.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+                    ["X-Frame-Captured-At"] = now.AddSeconds(-30).ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+                },
+            });
+        });
+        await scenario.Page.ReloadAsync();
+
+        ILocator dialog = scenario.Page.Locator("#set-ready");
+
+        // The page's own view shows it, because its caption gives the age.
+        await Expect(scenario.Page.Locator("[data-deck-camera] .camera-image")).ToBeVisibleAsync(new() { Timeout = 15_000 });
+
+        await OpenAsync(scenario, dialog);
+
+        for (int answered = 0; answered < 3; answered++)
+        {
+            await scenario.Page.WaitForResponseAsync(
+                response => response.Url.EndsWith("/frame", System.StringComparison.Ordinal),
+                new() { Timeout = 15_000 });
+        }
+
+        await Expect(dialog.Locator(".camera-image")).ToBeHiddenAsync();
+        await Expect(dialog.Locator(".camera-status")).ToBeVisibleAsync();
+    }
+
+    /// <summary>
     /// A camera that stops answering has its picture taken down and is said to be not answering,
     /// rather than leaving its last frame on screen looking like now.
     /// </summary>
@@ -141,5 +326,44 @@ public sealed class CameraStillTests(Browsers browsers)
         await Expect(scenario.Image).ToBeHiddenAsync();
         (await scenario.Image.GetAttributeAsync("src")).Should().BeNull("an old frame kept anywhere is one that can come back");
         await Expect(scenario.Caption).ToBeEmptyAsync();
+    }
+
+    /// <summary>Lets the scenario's printer be readied from the page, which is what puts the dialog on it.</summary>
+    private static void AllowRemoteReady(CameraScenario scenario)
+    {
+        using IServiceScope scope = scenario.Host.Factory.Services.CreateScope();
+        HomespoolDbContext context = scope.ServiceProvider.GetRequiredService<HomespoolDbContext>();
+
+        context.Printers.Single().RemoteReadyAllowed = true;
+        context.SaveChanges();
+    }
+
+    /// <summary>
+    /// How many pictures the sidecar is asked for over three polls' time, after a moment for one
+    /// already on its way.
+    /// </summary>
+    private static async Task<int> FramesAskedForAsync(CameraScenario scenario)
+    {
+        await Task.Delay(1500);
+        int before = Frames();
+        await Task.Delay(6000);
+
+        return Frames() - before;
+
+        int Frames()
+        {
+            return scenario.Host.Sidecar.Requests.Count(
+                request => request.Contains("/api/frame.jpeg", System.StringComparison.Ordinal));
+        }
+    }
+
+    /// <summary>
+    /// Opens the dialog as the page's button does. The button itself is offered only for a printer that
+    /// is connected and could be readied, which this one is not.
+    /// </summary>
+    private static async Task OpenAsync(CameraScenario scenario, ILocator dialog)
+    {
+        await scenario.Page.EvaluateAsync("() => bootstrap.Modal.getOrCreateInstance('#set-ready').show()");
+        await Expect(dialog).ToBeVisibleAsync();
     }
 }

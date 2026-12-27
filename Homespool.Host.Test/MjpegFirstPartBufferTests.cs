@@ -65,6 +65,32 @@ public class MjpegFirstPartBufferTests
         output.Should().Equal(input);
     }
 
+    /// <summary>
+    /// The stream after the first part goes on in large pieces, though HttpClient's own copy would
+    /// write it in small ones: each piece is a send, which a Raspberry Pi pays for on every frame.
+    /// </summary>
+    [Fact]
+    public async Task AStreamIsPassedOnInLargePieces()
+    {
+        // Four frames, because the first read takes in 128 KB of them along with the first part.
+        byte[] input =
+        [
+            .. Part(FrameWithoutTables()),
+            .. Part(new byte[80_000]), .. Part(new byte[80_000]), .. Part(new byte[80_000]), .. Part(new byte[80_000]),
+        ];
+
+        using SmallCopyStream upstream = new(input);
+        using WriteCountingStream downstream = new();
+
+        MjpegFirstPartBuffer firstPart = new(upstream);
+
+        (await firstPart.TryBufferFirstPartAsync(CancellationToken.None)).Should().BeTrue();
+        await firstPart.CopyToAsync(downstream, CancellationToken.None);
+
+        downstream.ToArray().Should().Equal(input);
+        downstream.Writes.Should().BeLessThanOrEqualTo(4, "what was read first is one piece, and the 189 KB after it three of 64 KB");
+    }
+
     [Fact]
     public async Task InputThatIsNotMultipartFallsThroughUnmodified()
     {
@@ -102,5 +128,36 @@ public class MjpegFirstPartBufferTests
         using CancellationTokenSource timeout = new(TimeSpan.FromMilliseconds(200));
 
         (await firstPart.TryBufferFirstPartAsync(timeout.Token)).Should().BeFalse();
+    }
+
+    /// <summary>Copies itself about 4 KB at a time whatever buffer size it is given, as HttpClient's streams do.</summary>
+    private sealed class SmallCopyStream : MemoryStream
+    {
+        public SmallCopyStream(byte[] buffer)
+            : base(buffer)
+        {
+        }
+
+        public override async Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
+        {
+            byte[] piece = new byte[4000];
+            int read;
+
+            while ((read = await ReadAsync(piece, cancellationToken)) > 0)
+            {
+                await destination.WriteAsync(piece.AsMemory(0, read), cancellationToken);
+            }
+        }
+    }
+
+    private sealed class WriteCountingStream : MemoryStream
+    {
+        public int Writes { get; private set; }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            Writes++;
+            return base.WriteAsync(buffer, cancellationToken);
+        }
     }
 }

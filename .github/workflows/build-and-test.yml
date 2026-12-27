@@ -282,11 +282,15 @@ jobs:
       - name: Build the container images
         run: ./build.sh
 
-      # The one shell suite that needs a daemon and an image, so it is here and not in the scripts job.
+      # The two shell suites that need a daemon and an image are here and not in the scripts job.
       # OpenSSL says nothing about a configuration file it does not read: without this, the application's
       # own connections could go back to a 256-bit curve and nothing would fail.
       - name: Test the application image's TLS key agreement
         run: ./tests/image-tls.test.sh
+
+      # nginx says nothing either when a cipher order is not in force, and a Pi would pay for it in CPU.
+      - name: Test the proxy image's cipher preference
+        run: ./tests/proxy-tls.test.sh
 
   # The shell scripts' own suites. Each stubs what it talks to, so none needs .NET, a daemon or a
   # network beyond the package install noted on its step.

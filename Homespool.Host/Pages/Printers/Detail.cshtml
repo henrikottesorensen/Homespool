@@ -709,11 +709,15 @@
                 <div class="modal-body">
                     @* The same polled frame the page uses, not a second snapshot path - camera.js
                        binds every [data-camera-frame] it finds. Seeing the sheet is what makes
-                       answering the question honest rather than a guess. *@
+                       answering the question honest rather than a guess. Parked, because the dialog
+                       starts closed: camera.js asks for pictures once it opens. *@
                     @if (Model.Cameras.Count > 0)
                     {
                         <div class="camera-view ratio ratio-16x9 border rounded bg-body-tertiary overflow-hidden mb-3"
-                             data-camera-frame="@Url.Action("Frame", "Camera", new { uuid = Model.Cameras[0].Uuid })">
+                             data-camera-parked
+                             data-camera-frame="@Url.Action("Frame", "Camera", new { uuid = Model.Cameras[0].Uuid })"
+                             data-label-capturing="@Localiser["Cameras_Capturing"]"
+                             data-label-not-answering="@Localiser["Cameras_NotAnswering"]">
                             <img class="camera-image w-100 h-100 object-fit-contain d-none" alt="" />
                             <div class="camera-status d-flex align-items-center justify-content-center text-body-secondary small">
                                 @Localiser["Cameras_Capturing"]

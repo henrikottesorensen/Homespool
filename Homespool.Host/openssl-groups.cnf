@@ -1,0 +1,18 @@
+# The key agreement groups TLS in this container offers, for every program that uses OpenSSL: the
+# application's own connections to mail servers, identity providers and push services, and Kestrel's
+# optional HTTPS listener. Ubuntu's openssl.cnf includes this directory, and its settings stay.
+#
+# OpenSSL's own order puts X25519 straight after the hybrid, so a server without the hybrid agrees a
+# 256-bit curve even when it has P-384. Here a group marked * is sent with its key share, which is what
+# most servers go by, and a / separates groups in order of preference. X448 and P-384 rank the same;
+# P-384 has the key share because nearly every server has it and few have X448. The 256-bit curves come
+# last rather than going: a server that has nothing else, or a TLS 1.2 server whose certificate is on
+# P-256, would refuse the connection.
+[openssl_init]
+ssl_conf = homespool_ssl
+
+[homespool_ssl]
+system_default = homespool_tls
+
+[homespool_tls]
+Groups = *X25519MLKEM768 / *secp384r1:X448:secp521r1 / X25519:secp256r1

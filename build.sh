@@ -13,7 +13,7 @@
 # that compose cannot do.
 #
 # It also passes --pull, which is the other thing a bare `docker compose build` does not do. The
-# Dockerfiles name their base images by floating tag - aspnet:10.0, nginx-unprivileged:stable,
+# Dockerfiles name their base images by floating tag - aspnet:10.0-resolute, nginx-unprivileged:stable,
 # alpine:3 - so that their publishers' security rebuilds arrive without an edit here. That only
 # works if the build asks the registry what the tag points at now. Without --pull the build reuses
 # whatever copy this machine pulled first, for as long as it keeps it, and a rebuild months later

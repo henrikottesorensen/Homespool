@@ -51,15 +51,30 @@ They age differently, and that decides what is urgent.
 
 | Where | Was | Is now |
 |---|---|---|
-| Key agreement on every people-facing TLS listener (`nginx/homespool-http.conf`) | `X25519MLKEM768`, then X25519, P-256, P-384 | `X25519MLKEM768`, then P-384 |
+| Key agreement on every people-facing TLS listener (`nginx/homespool-http.conf`) | `X25519MLKEM768`, then X25519, P-256, P-384 | `X25519MLKEM768`, then P-384 or X448 |
+| Key agreement on the connections the application opens itself: mail servers, push services, identity providers and Prusa (`Homespool.Host/openssl-groups.cnf`) | X25519, P-256, then larger curves | `X25519MLKEM768`, then P-384, X448 and P-521, with X25519 and P-256 last |
 | The SSH key the Pi image's documentation tells people to make | ed25519 | ECDSA P-384 |
 | Key agreement for live camera view (`go2rtc/patches/0006`) | X25519 | P-384 |
 | The camera sidecar's certificate for live view (the same patch) | ECDSA P-256 | ECDSA P-384 |
 | The algorithms a new passkey may be made with (`IdentityConfiguration.ConfigurePasskeys`, `passkeys.js`) | The nine the framework can verify, P-256 first | P-521, P-384, RSA under SHA-384, RSA under SHA-256, then P-256, and no others |
 
 The hybrid group stays although half of it is X25519: a hybrid holds for as long as either half
-does, and ML-KEM is not implicated. A client that offers neither the hybrid nor P-384 can no longer
-connect; TLS 1.2 clients, PrusaSlicer on macOS among them, have no hybrid and always land on P-384.
+does, and ML-KEM is not implicated. A client that offers none of the hybrid, P-384 and X448 can no
+longer connect. TLS 1.2 clients have no hybrid and land on one of the other two; PrusaSlicer on macOS,
+which is one, has P-384.
+
+X448 is beside P-384 as its equal, not its fallback. It is not a 256-bit curve, and that the advisory
+is not reported to name it says little, since the NSA's list never had it. Few servers or clients have
+it. The ones that do are mostly OpenSSL, whose versions before 3.5 have no hybrid and rank X448 above
+P-384, so to nginx those now agree X448.
+
+On the application's own connections the 256-bit curves stay, as a last resort, because there the other
+end is a server somebody else runs. One that has nothing larger would refuse the connection, and so
+would a TLS 1.2 server whose certificate is on P-256. The order is a preference and the server has the
+last word: most TLS 1.3 servers that would rather have X25519 still take the P-384 key share they are
+sent, but one that insists on its own order can pick a 256-bit curve, and so can a TLS 1.2 server,
+where there is no key share to take. The order is OpenSSL's configuration in the container image, so
+the application run outside it uses its host's defaults.
 
 A new passkey is made with the first algorithm on the page's list that the authenticator can do.
 What that changes, and what it does not:
@@ -160,11 +175,12 @@ post-quantum signature is something browsers and the framework accept.
 
 ### What belongs to someone else's defaults
 
-- **The optional direct HTTPS listener** (`Listeners:UserHttpsPort`) is Kestrel with no cipher or
-  group policy of ours, so it takes whatever .NET and the operating system's OpenSSL offer. The
+- **The optional direct HTTPS listener** (`Listeners:UserHttpsPort`) is Kestrel with no cipher policy
+  of ours, so it takes whatever .NET and OpenSSL offer. Its key agreement follows the order the
+  application's own connections use, 256-bit curves last, since both read the same configuration. The
   shipped `compose.yaml` does not set it; nginx is in front.
-- **Outbound TLS** to mail servers, push services, identity providers and Prusa is the same
-  runtime's defaults, meeting whatever the other end offers.
+- **Outbound TLS** has its key agreement ordered, as above. The versions and ciphers are the runtime's
+  defaults, and the certificate, often on P-256, is the other end's.
 - **Sign-in through an external identity provider** trusts tokens signed with the provider's
   choice of algorithm.
 - **SSH on the Pi image** is Debian's sshd, unconfigured. Its host keys and key exchange are

@@ -232,17 +232,23 @@ public class CameraSourcePolicyTests
     }
 
     /// <summary>
-    /// A source with no host is refused: go2rtc reads <c>rtsp:NAME</c> as another stream it holds.
+    /// A source with no host, or with backslashes for the <c>//</c> before it, is refused: go2rtc
+    /// reads <c>rtsp:NAME</c> as another stream it holds, and only a literal <c>//</c> stops it.
     /// </summary>
     /// <remarks>
     /// Asked the way a stored source is, with an unresolvable name accepted, because that is the
     /// caller for whom the missing host would otherwise pass as a name with no answer.
+    /// <see cref="System.Uri"/> finds <c>camera.example</c> in every backslash form here.
     /// </remarks>
     [Theory]
     [InlineData("rtsp:0b9c1f1e-0000-4000-8000-000000000001")]
     [InlineData("rtsp:camera#media=video")]
     [InlineData("rtsp:/camera")]
     [InlineData("rtsp:///camera")]
+    [InlineData(@"rtsp:\\camera.example/live")]
+    [InlineData(@"rtsp:/\camera.example/live")]
+    [InlineData(@"rtsp:\/camera.example/live")]
+    [InlineData(@"http:\\camera.example/snapshot.jpg")]
     public async Task ASourceWithNoHostIsRefused(string source)
     {
         CameraSourcePolicy policy = Build();

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Henrik=20O=2E=20S=C3=B8rensen?= <henrik.sorensen@gmail.com>
 Date: Tue, 29 Sep 2026 13:23:57 +0200
-Subject: [PATCH 3/6] Merge a config PATCH into an empty config file without
+Subject: [PATCH] Merge a config PATCH into an empty config file without
  panicking
 
 PATCH /api/config unmarshals the config file into a map and merges the

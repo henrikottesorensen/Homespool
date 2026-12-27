@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Henrik=20O=2E=20S=C3=B8rensen?= <henrik.sorensen@gmail.com>
 Date: Sat, 5 Dec 2026 22:42:23 +0000
-Subject: [PATCH 6/6] Keep the WebRTC handshake off 256-bit curves
+Subject: [PATCH] Keep the WebRTC handshake off 256-bit curves
 
 A viewer's media is keyed by a DTLS handshake, and left to pion that
 handshake agrees its key on X25519 and is signed with a P-256
@@ -24,10 +24,10 @@ here fails on exactly that.
 Co-Authored-By: Claude <noreply@anthropic.com>
 ---
  internal/webrtc/webrtc.go      |   6 +-
- pkg/webrtc/api.go              |  11 ++
- pkg/webrtc/certificate.go      |  31 ++++++
- pkg/webrtc/certificate_test.go | 190 +++++++++++++++++++++++++++++++++
- 4 files changed, 235 insertions(+), 3 deletions(-)
+ pkg/webrtc/api.go              |  11 +++
+ pkg/webrtc/certificate.go      |  31 +++++++
+ pkg/webrtc/certificate_test.go | 193 +++++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 238 insertions(+), 3 deletions(-)
  create mode 100644 pkg/webrtc/certificate.go
  create mode 100644 pkg/webrtc/certificate_test.go
 
@@ -124,10 +124,10 @@ index 0000000..6240656
 +}
 diff --git a/pkg/webrtc/certificate_test.go b/pkg/webrtc/certificate_test.go
 new file mode 100644
-index 0000000..b11ad1d
+index 0000000..f291f27
 --- /dev/null
 +++ b/pkg/webrtc/certificate_test.go
-@@ -0,0 +1,190 @@
+@@ -0,0 +1,193 @@
 +package webrtc
 +
 +import (
@@ -303,8 +303,11 @@ index 0000000..b11ad1d
 +		t.Fatal(err)
 +	}
 +	key, ok := cert.PublicKey.(*ecdsa.PublicKey)
-+	if !ok || key.Curve != elliptic.P384() {
-+		t.Fatalf("certificate key is not on P-384: %T", cert.PublicKey)
++	if !ok {
++		t.Fatalf("certificate key is a %T, not ECDSA", cert.PublicKey)
++	}
++	if key.Curve != elliptic.P384() {
++		t.Fatalf("certificate key is on %s, not P-384", key.Curve.Params().Name)
 +	}
 +}
 +

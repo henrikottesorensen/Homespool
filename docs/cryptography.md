@@ -108,9 +108,9 @@ go2rtc sidecar. Three things about it are not obvious, and the patch's message h
   1.10.0 as released, with the handshake read off the wire: P-384 agreed, a P-384 certificate
   accepted, video playing. Unpatched 1.10.0 agrees X25519 and presents P-256 to the same browser.
   As the server, go2rtc also picks the SRTP profile, and Chromium then lands on AEAD_AES_256_GCM
-  rather than AES128_CM_HMAC_SHA1_80. On 1.11.0 live view was played in Chromium 156, on the
-  client's side and with the same SRTP profile; that the curve is P-384 there rests on the patch's
-  own test, not on a capture. **Firefox and Safari have not been tried.** A browser
+  rather than AES128_CM_HMAC_SHA1_80. On 1.11.0 live view was played in Chromium 156, with
+  go2rtc on the server's side and the same SRTP profile; that the curve is P-384 there rests on
+  the patch's own test, not on a capture. **Firefox and Safari have not been tried.** A browser
   that will not agree P-384 gets no live view and keeps the still picture, which is the fallback
   for every other failure too.
 

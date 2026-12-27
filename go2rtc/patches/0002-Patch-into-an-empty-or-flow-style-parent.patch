@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Henrik=20O=2E=20S=C3=B8rensen?= <henrik.sorensen@gmail.com>
 Date: Sun, 27 Sep 2026 14:17:51 +0200
-Subject: [PATCH 2/6] Patch into an empty or flow-style parent without breaking
+Subject: [PATCH] Patch into an empty or flow-style parent without breaking
  the config
 
 Patch inserts a new key by splicing text below its parent, which assumes the

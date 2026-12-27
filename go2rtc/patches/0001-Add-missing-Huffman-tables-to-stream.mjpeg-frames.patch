@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Henrik=20O=2E=20S=C3=B8rensen?= <henrik.sorensen@gmail.com>
 Date: Sun, 27 Sep 2026 12:31:30 +0200
-Subject: [PATCH 1/6] Add missing Huffman tables to stream.mjpeg frames
+Subject: [PATCH] Add missing Huffman tables to stream.mjpeg frames
 
 api/frame.jpeg repairs AVI1 frames via FixJPEG, adding the standard DHT
 tables that MJPEG cameras omit. api/stream.mjpeg writes frames through

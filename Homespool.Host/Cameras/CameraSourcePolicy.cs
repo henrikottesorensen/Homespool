@@ -367,12 +367,12 @@ public sealed class CameraSourcePolicy
             return CameraSourceCheck.Refused("Cameras_SourceScheme", uri.Scheme);
         }
 
-        // go2rtc reads rtsp:NAME, with no host, as the stream of that name it already holds - which
-        // may be anybody's camera, reached without the loopback address refused below. There is no
-        // host here to resolve, so the checks that follow would see only a name with no answer, which
-        // a stored source is allowed to be. Ahead of the address switch because it is not a question
-        // about where an address points.
-        if (string.IsNullOrEmpty(uri.Host))
+        // go2rtc reads an rtsp: source without a literal // as the name of a stream it already holds,
+        // which may be anybody's camera. Uri takes \\ for // and finds a host in it, so the delimiter
+        // is checked as written; CameraSourceDisplay looks for the same one to split a password out.
+        // Ahead of the address switch because it is not a question about where an address points.
+        if (!trimmed.StartsWith(uri.Scheme + Uri.SchemeDelimiter, StringComparison.OrdinalIgnoreCase) ||
+            string.IsNullOrEmpty(uri.Host))
         {
             return CameraSourceCheck.Refused("Cameras_SourceIncomplete");
         }

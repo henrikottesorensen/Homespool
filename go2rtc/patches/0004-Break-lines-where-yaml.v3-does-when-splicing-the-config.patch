@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: =?UTF-8?q?Henrik=20O=2E=20S=C3=B8rensen?= <henrik.sorensen@gmail.com>
 Date: Wed, 30 Sep 2026 00:51:19 +0200
-Subject: [PATCH 4/6] Break lines where yaml.v3 does when splicing the config
+Subject: [PATCH] Break lines where yaml.v3 does when splicing the config
 
 Patch finds the text to replace or remove from the line numbers yaml.v3
 puts on a node, and turns them into offsets by counting LF. yaml.v3 also

@@ -64,9 +64,11 @@ connect; TLS 1.2 clients, PrusaSlicer on macOS among them, have no hybrid and al
 
 On the application's own connections the 256-bit curves stay, as a last resort, because there the other
 end is a server somebody else runs. One that has nothing larger would refuse the connection, and so
-would a TLS 1.2 server whose certificate is on P-256. A server that has the hybrid or P-384 gets it, even
-one that would rather have X25519. The order is OpenSSL's configuration in the container image, so the
-application run outside it uses its host's defaults.
+would a TLS 1.2 server whose certificate is on P-256. The order is a preference and the server has the
+last word: most TLS 1.3 servers that would rather have X25519 still take the P-384 key share they are
+sent, but one that insists on its own order can pick a 256-bit curve, and so can a TLS 1.2 server,
+where there is no key share to take. The order is OpenSSL's configuration in the container image, so
+the application run outside it uses its host's defaults.
 
 A new passkey is made with the first algorithm on the page's list that the authenticator can do.
 What that changes, and what it does not:

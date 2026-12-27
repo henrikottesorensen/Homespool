@@ -25,6 +25,21 @@
 (function () {
     "use strict";
 
+    // What the printer page renders for a camera that may be watched live, and the button on it.
+    /**
+     * @typedef {HTMLElement & {
+     *     dataset: { cameraLive: string, cameraWebrtc: string, cameraStream: string, cameraStop: string }
+     * }} LiveView
+     */
+    /**
+     * @typedef {HTMLButtonElement & {
+     *     dataset: {
+     *         labelWatch: string, labelStop: string, labelConnecting: string,
+     *         labelFailed: string, labelLive: string, labelStalled: string
+     *     }
+     * }} LiveToggle
+     */
+
     // How long to wait for pictures before giving up and going back to the still. Generous against
     // the measured worst case: an H.264 camera cannot produce anything until its next keyframe, and
     // the one this was built against has a 2.25s GOP.
@@ -57,6 +72,7 @@
     // route is the server's to spell, not this file's.
     const NO_VIEW = "00000000-0000-0000-0000-000000000000";
 
+    /** @param {() => void} fn */
     function ready(fn) {
         if (document.readyState !== "loading") {
             fn();
@@ -67,6 +83,10 @@
 
     // Resolves once the browser has no more addresses to add, or once waiting has gone on long
     // enough to stop being worth it.
+    /**
+     * @param {RTCPeerConnection} connection
+     * @returns {Promise<void>}
+     */
     function gathered(connection) {
         return new Promise(function (resolve) {
             if (connection.iceGatheringState === "complete") {
@@ -92,52 +112,68 @@
         });
     }
 
+    /** @param {LiveView} view */
     function attach(view) {
-        const controls = view.parentElement.querySelector(".camera-live-controls");
+        const controls = /** @type {HTMLElement} */ (view.parentElement).querySelector(".camera-live-controls");
 
         if (!controls) {
             return;
         }
 
         // In the picture now, not in the controls row - the row keeps only the note.
+        /** @type {LiveToggle | null} */
         const button = view.querySelector(".camera-live-toggle");
 
-        if (!button) {
-            return;
+        if (button) {
+            drive(view, controls, button);
         }
+    }
 
-        const note = controls.querySelector(".camera-live-note");
-        const image = view.querySelector(".camera-image");
-        const video = view.querySelector(".camera-live-video");
-        const status = view.querySelector(".camera-status");
+    /**
+     * @param {LiveView} view
+     * @param {Element} controls
+     * @param {LiveToggle} button
+     */
+    function drive(view, controls, button) {
+        const note = /** @type {HTMLElement} */ (controls.querySelector(".camera-live-note"));
+        const image = /** @type {HTMLImageElement} */ (view.querySelector(".camera-image"));
+        const video = /** @type {HTMLVideoElement} */ (view.querySelector(".camera-live-video"));
+        const status = /** @type {HTMLElement} */ (view.querySelector(".camera-status"));
 
         // The same caption the still uses for its age. While live it says so instead, and the poller
         // is paused, so the two never write to it at once.
-        const age = view.parentElement.querySelector(".camera-age");
+        const age = /** @type {HTMLElement} */ (/** @type {HTMLElement} */ (view.parentElement).querySelector(".camera-age"));
 
+        /** @type {RTCPeerConnection | null} */
         let connection = null;
+        /** @type {number | null} */
         let deadline = null;
+        /** @type {number | null} */
         let stats = null;
 
         // Which way the server said to watch - 'webrtc' or 'mjpeg' - decided there from the
         // camera's probed codec. For 'mjpeg' the still's own <img> is pointed at the relayed
         // multipart stream, which every browser renders natively.
+        /** @type {"webrtc" | "mjpeg" | null} */
         let transport = null;
         let streaming = false;
 
         // This MJPEG view's name, given to the server with the stream so the view can be stopped there.
+        /** @type {string | null} */
         let viewName = null;
 
         // The MJPEG path's poll for "has a frame decoded yet". Separate from the WebRTC path's
         // stats interval because they watch different things and stop() must clear both.
+        /** @type {number | null} */
         let framePoll = null;
 
+        /** @param {string} text */
         function say(text) {
             note.textContent = text || "";
         }
 
-        const play = button.querySelector(".camera-live-play");
-        const stopIcon = button.querySelector(".camera-live-stop");
+        const play = /** @type {Element} */ (button.querySelector(".camera-live-play"));
+        const stopIcon = /** @type {Element} */ (button.querySelector(".camera-live-stop"));
 
         // The button used to be its own status display: its text said watch, stop, connecting,
         // failed. As an icon in the picture it has no room for that, so the label becomes the
@@ -145,6 +181,10 @@
         //
         // aria-label and title together on purpose - the first is what a screen reader announces,
         // the second is what a pointer reveals, and an icon-only control needs both.
+        /**
+         * @param {string} text
+         * @param {boolean} showStop
+         */
         function label(text, showStop) {
             button.setAttribute("aria-label", text);
             button.setAttribute("title", text);
@@ -156,6 +196,7 @@
         // Everything that undoes a live view, in one place: called by the stop button, by the
         // failure deadline, by a connection that drops, and by the tab being hidden. Doing it in
         // four places is how one of them ends up leaving a dead <video> on screen.
+        /** @param {string} message */
         function stop(message) {
             if (deadline) {
                 window.clearTimeout(deadline);
@@ -347,7 +388,7 @@
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
                         type: "offer",
-                        sdp: connection.localDescription.sdp,
+                        sdp: /** @type {RTCSessionDescription} */ (connection.localDescription).sdp,
                     }),
                 });
 
@@ -546,6 +587,7 @@
     }
 
     ready(function () {
+        /** @type {NodeListOf<LiveView>} */
         const views = document.querySelectorAll("[data-camera-live]");
 
         for (let i = 0; i < views.length; i++) {

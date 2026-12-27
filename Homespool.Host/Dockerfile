@@ -27,7 +27,7 @@ EXPOSE 8080
 EXPOSE 8081
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0-resolute AS build
-# Node.js for ESLint and frontend libs during build (signing key pinned in gpg/nodesource.asc).
+# Node.js for ESLint, TypeScript and frontend libs during build (signing key pinned in gpg/nodesource.asc).
 ARG NODE_MAJOR=24
 COPY ["gpg/nodesource.asc", "/etc/apt/keyrings/nodesource.asc"]
 RUN printf 'Types: deb\nURIs: https://deb.nodesource.com/node_%s.x/\nSuites: nodistro\nComponents: main\nSigned-By: /etc/apt/keyrings/nodesource.asc\n' \
@@ -48,7 +48,7 @@ COPY ["Homespool.Analysers/Homespool.Analysers.csproj", "Homespool.Analysers/"]
 COPY ["Homespool.Analysers.CodeFixes/Homespool.Analysers.CodeFixes.csproj", "Homespool.Analysers.CodeFixes/"]
 RUN dotnet restore "Homespool.Host/Homespool.Host.csproj" --use-current-runtime
 
-# Install frontend/ESLint packages on lockfile layer.
+# Install frontend, ESLint and TypeScript packages on lockfile layer.
 COPY ["Homespool.Host/package.json", "Homespool.Host/package-lock.json", "Homespool.Host/"]
 RUN cd Homespool.Host && npm ci --no-audit --no-fund
 COPY . .

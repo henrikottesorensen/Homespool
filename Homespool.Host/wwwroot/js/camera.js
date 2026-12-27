@@ -15,6 +15,14 @@
 (function () {
     "use strict";
 
+    // What a camera view carries, and its caption where it has one.
+    /**
+     * @typedef {HTMLElement & {
+     *     dataset: { cameraFrame: string, labelCapturing: string, labelNotAnswering: string }
+     * }} CameraView
+     */
+    /** @typedef {HTMLElement & { dataset: { labelNow: string, labelSecondsAgo: string } }} AgeCaption */
+
     // Comfortably under the server's own refresh floor, so the poll is bounded by the camera rather
     // than by this. A faster interval would only ask more often for the same frame.
     const INTERVAL_MS = 2000;
@@ -35,6 +43,7 @@
     // has missed a capture, and says how old it is.
     const FRESH_MS = INTERVAL_MS + 1000;
 
+    /** @param {() => void} fn */
     function ready(fn) {
         if (document.readyState !== "loading") {
             fn();
@@ -44,6 +53,10 @@
     }
 
     // Worded by the page, in its own language: the caption carries both forms.
+    /**
+     * @param {AgeCaption} element
+     * @param {number} captured
+     */
     function describeAge(element, captured) {
         const ageMs = Math.max(0, Date.now() - captured);
 
@@ -51,15 +64,16 @@
             return element.dataset.labelNow;
         }
 
-        return element.dataset.labelSecondsAgo.replace("{0}", Math.round(ageMs / 1000));
+        return element.dataset.labelSecondsAgo.replace("{0}", String(Math.round(ageMs / 1000)));
     }
 
     // When the frame was taken, on this page's clock. The server keeps serving its last frame while a
     // camera is dead, so arrival says nothing about age. The age is measured against the server's own
     // Date header, not this machine's clock, so a skewed clock cannot make a frame look old or new.
+    /** @param {Response} response */
     function captureTime(response) {
-        const taken = Date.parse(response.headers.get("X-Frame-Captured-At"));
-        const served = Date.parse(response.headers.get("Date"));
+        const taken = Date.parse(response.headers.get("X-Frame-Captured-At") || "");
+        const served = Date.parse(response.headers.get("Date") || "");
 
         if (isNaN(taken)) {
             return Date.now();
@@ -72,8 +86,10 @@
 
     // The views already bound. The drop dialog asks again whenever its camera step is shown, and a
     // second binding would poll beside the first.
+    /** @type {WeakSet<CameraView>} */
     const attached = new WeakSet();
 
+    /** @param {CameraView} view */
     function attach(view) {
         if (attached.has(view)) {
             return;
@@ -82,13 +98,16 @@
         attached.add(view);
 
         const url = view.dataset.cameraFrame;
-        const image = view.querySelector(".camera-image");
-        const status = view.querySelector(".camera-status");
+        const image = /** @type {HTMLImageElement} */ (view.querySelector(".camera-image"));
+        const status = /** @type {HTMLElement} */ (view.querySelector(".camera-status"));
+
         // Absent where the picture has no caption - the front page's drop dialog - so everything
         // touching it checks first: touching nothing throws, and it threw at the end of the first
         // poll, before the next was scheduled, so that picture never refreshed.
-        const age = view.parentElement.querySelector(".camera-age");
+        /** @type {AgeCaption | null} */
+        const age = /** @type {HTMLElement} */ (view.parentElement).querySelector(".camera-age");
 
+        /** @type {string | null} */
         let objectUrl = null;
         let lastFrameAt = 0;
 
@@ -114,6 +133,7 @@
         // is still queued leaves two chains running against the same camera for the life of the
         // page - each scheduling its own successor, so it never settles back to one. Live view makes
         // it easy, because stopping usually happens within one interval of starting.
+        /** @type {number | null} */
         let timer = null;
 
         // Poll now rather than at the next tick. A poll already in flight is left to finish instead,
@@ -138,6 +158,7 @@
             }
         }
 
+        /** @param {string} text */
         function caption(text) {
             if (age) {
                 age.textContent = text;
@@ -149,6 +170,7 @@
         // `status.hidden = true` left every message that had ever been shown painted over the
         // picture for the life of the page. camera-live.js learned this once already; this is the
         // same lesson in the other file.
+        /** @param {string} text */
         function show(text) {
             status.textContent = text;
             status.classList.remove("d-none");
@@ -342,7 +364,9 @@
         poll();
     }
 
+    /** @param {ParentNode} root */
     function attachWithin(root) {
+        /** @type {NodeListOf<CameraView>} */
         const views = (root || document).querySelectorAll("[data-camera-frame]");
 
         for (let i = 0; i < views.length; i++) {

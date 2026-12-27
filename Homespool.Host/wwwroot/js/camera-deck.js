@@ -17,6 +17,7 @@
 
     const STORAGE_PREFIX = "homespool.camera-deck.";
 
+    /** @param {() => void} fn */
     function ready(fn) {
         if (document.readyState !== "loading") {
             fn();
@@ -25,8 +26,11 @@
         }
     }
 
+    /** @param {HTMLElement} deck */
     function attach(deck) {
+        /** @type {HTMLElement[]} */
         const items = Array.prototype.slice.call(deck.querySelectorAll("[data-deck-camera]"));
+        /** @type {HTMLElement | null} */
         const thumbnail = deck.querySelector("[data-deck-thumbnail]");
         const slot = thumbnail ? thumbnail.querySelector("[data-deck-thumbnail-slot]") : null;
         const count = items.length;
@@ -41,6 +45,11 @@
         }
 
         // The camera after `from` going `direction`, stepping over `skip` - the one on show beside it.
+        /**
+         * @param {number} from
+         * @param {number} direction
+         * @param {number} skip
+         */
         function next(from, direction, skip) {
             let candidate = from;
 
@@ -51,6 +60,7 @@
             return candidate;
         }
 
+        /** @param {string} camera */
         function positionOf(camera) {
             for (let index = 0; index < count; index++) {
                 if (items[index].dataset.deckCamera === camera) {
@@ -95,6 +105,10 @@
             }
         }
 
+        /**
+         * @param {HTMLElement} item
+         * @param {boolean} onShow
+         */
         function place(item, onShow) {
             const view = item.querySelector("[data-camera-frame]");
             const wasOnShow = !item.hidden;
@@ -143,13 +157,14 @@
         }
 
         deck.addEventListener("click", function (event) {
-            const button = event.target.closest("[data-deck-step]");
+            /** @type {HTMLElement & { dataset: { deckStep: string } } | null} */
+            const button = /** @type {Element} */ (event.target).closest("[data-deck-step]");
 
             if (!button || !deck.contains(button)) {
                 return;
             }
 
-            const position = items.indexOf(button.closest("[data-deck-camera]"));
+            const position = items.indexOf(/** @type {HTMLElement} */ (button.closest("[data-deck-camera]")));
             const direction = parseInt(button.dataset.deckStep, 10);
             let shown;
 
@@ -168,6 +183,7 @@
 
             // The button pressed has just been hidden with its camera. Focus goes to the same button
             // on the camera that replaced it, so stepping on with the keyboard needs no hunting.
+            /** @type {HTMLElement | null} */
             const same = items[shown].querySelector('[data-deck-step="' + button.dataset.deckStep + '"]');
 
             if (same) {
@@ -178,13 +194,16 @@
         // The status card's poll carries the preview for whatever is printing now. Replaced only
         // when it names a different print, which is what a print starting or ending looks like.
         document.addEventListener("live-region-updated", function (event) {
-            const template = event.target.querySelector("template[data-print-thumbnail-template]");
+            /** @type {HTMLTemplateElement | null} */
+            const template = /** @type {Element} */ (event.target).querySelector("template[data-print-thumbnail-template]");
 
             if (!template || !slot) {
                 return;
             }
 
+            /** @type {HTMLElement | null} */
             const incoming = template.content.querySelector("[data-print-thumbnail]");
+            /** @type {HTMLElement | null} */
             const current = slot.querySelector("[data-print-thumbnail]");
             const incomingPrint = incoming ? incoming.dataset.printThumbnail : "";
             const currentPrint = current ? current.dataset.printThumbnail : "";
@@ -201,7 +220,7 @@
         // image. Captured, because an image's error does not bubble.
         if (slot) {
             slot.addEventListener("error", function (event) {
-                if (event.target.tagName === "IMG") {
+                if (/** @type {Element} */ (event.target).tagName === "IMG") {
                     slot.replaceChildren();
                     layout();
                 }
@@ -213,6 +232,7 @@
     }
 
     ready(function () {
+        /** @type {NodeListOf<HTMLElement>} */
         const decks = document.querySelectorAll("[data-camera-deck]");
 
         for (let index = 0; index < decks.length; index++) {

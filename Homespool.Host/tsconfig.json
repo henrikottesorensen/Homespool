@@ -1,0 +1,26 @@
+// Type-checks the site's own scripts as they stand: nothing is emitted, and the file the browser runs
+// is the file that was written. Types are JSDoc comments in the scripts, and what they find on window
+// is in globals.d.ts. push-worker.js runs in a service worker, not a page, so it has a config of its
+// own beside this one.
+//
+// A lookup's type says what the page renders. "| null" where some page leaves the element out, and then
+// the script has to check; without it where every page that loads the script has the element.
+//
+// A check made before a function declaration is not known to hold inside it, because a declaration is
+// hoisted above the check. A function that leans on one is therefore a const, or is handed what was
+// checked as a parameter.
+{
+    "compilerOptions": {
+        "allowJs": true,
+        "checkJs": true,
+        "noEmit": true,
+        "strict": true,
+        "target": "es2022",
+        "lib": ["es2022", "dom", "dom.iterable"],
+        "module": "preserve",
+        "moduleResolution": "bundler",
+        "types": []
+    },
+    "include": ["wwwroot/js/**/*.js", "globals.d.ts"],
+    "exclude": ["wwwroot/js/push-worker.js"]
+}

@@ -12,6 +12,7 @@
 (function () {
     "use strict";
 
+    /** @param {Element} container */
     function refresh(container) {
         const url = container.getAttribute("data-unload-tools-url");
 
@@ -41,7 +42,7 @@
     }
 
     document.addEventListener("show.bs.modal", function (event) {
-        const container = event.target.querySelector("[data-unload-tools]");
+        const container = /** @type {Element} */ (event.target).querySelector("[data-unload-tools]");
 
         if (container) {
             refresh(container);

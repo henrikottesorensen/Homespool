@@ -1,7 +1,7 @@
 {
   "name": "homespool-host",
   "private": true,
-  "description": "The client libraries the site serves, and the lint tooling for wwwroot/js. Installed by the build, which copies the served files into wwwroot/lib - see Homespool.Host.csproj.",
+  "description": "The client libraries the site serves, and the tooling that lints and type-checks wwwroot/js. Installed by the build, which copies the served files into wwwroot/lib - see Homespool.Host.csproj.",
   "license": "UNLICENSED",
   "engines": {
     "node": "^20.19.0 || ^22.13.0 || >=24"
@@ -14,6 +14,7 @@
     "@eslint/js": "10.0.1",
     "@stylistic/eslint-plugin": "5.10.0",
     "eslint": "10.17.0",
-    "globals": "17.12.0"
+    "globals": "17.12.0",
+    "typescript": "7.1.2"
   }
 }

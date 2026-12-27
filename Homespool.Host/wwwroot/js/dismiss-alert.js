@@ -17,6 +17,7 @@
     // before the thing it describes stops being recent.
     const DISMISS_AFTER_MS = 12000;
 
+    /** @param {() => void} fn */
     function ready(fn) {
         if (document.readyState !== "loading") {
             fn();

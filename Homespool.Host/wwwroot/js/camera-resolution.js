@@ -11,6 +11,7 @@
 (function () {
     "use strict";
 
+    /** @param {() => void} fn */
     function ready(fn) {
         if (document.readyState !== "loading") {
             fn();
@@ -19,8 +20,9 @@
         }
     }
 
+    /** @param {HTMLSelectElement & { dataset: { resolutionTarget: string } }} devices */
     function attach(devices) {
-        const target = document.getElementById(devices.dataset.resolutionTarget);
+        const target = /** @type {HTMLSelectElement | null} */ (document.getElementById(devices.dataset.resolutionTarget));
 
         if (!target) {
             return;
@@ -30,7 +32,7 @@
         // repopulation - it is the one choice no camera can refuse.
         const fallback = target.options[0];
 
-        function repopulate() {
+        const repopulate = function () {
             const option = devices.options[devices.selectedIndex];
             const sizes = option && option.dataset.sizes ? option.dataset.sizes.split(" ") : [];
 
@@ -47,13 +49,14 @@
                 entry.textContent = sizes[i];
                 target.appendChild(entry);
             }
-        }
+        };
 
         devices.addEventListener("change", repopulate);
         repopulate();
     }
 
     ready(function () {
+        /** @type {NodeListOf<HTMLSelectElement & { dataset: { resolutionTarget: string } }>} */
         const selects = document.querySelectorAll("[data-resolution-target]");
 
         for (let i = 0; i < selects.length; i++) {

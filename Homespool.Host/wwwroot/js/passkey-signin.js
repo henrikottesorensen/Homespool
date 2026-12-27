@@ -9,8 +9,15 @@
 (function () {
     "use strict";
 
-    const form = document.getElementById("passkey-form");
-    const button = document.getElementById("passkey-signin");
+    // The form the page renders: where to ask, what to say, and the field the answer goes back in.
+    /**
+     * @typedef {HTMLFormElement & {
+     *     dataset: { passkeyOptions: string, passkeyCancelled: string },
+     *     elements: { credential: HTMLInputElement, rememberMe?: HTMLInputElement }
+     * }} PasskeyForm
+     */
+    const form = /** @type {PasskeyForm | null} */ (document.getElementById("passkey-form"));
+    const button = /** @type {HTMLButtonElement | null} */ (document.getElementById("passkey-signin"));
     const error = document.getElementById("passkey-error");
 
     if (!form || !button || !error) {
@@ -23,6 +30,7 @@
 
     button.hidden = false;
 
+    /** @param {string} text */
     function fromBase64Url(text) {
         const base64 = text.replace(/-/g, "+").replace(/_/g, "/");
         const padded = base64 + "===".slice((base64.length + 3) % 4);
@@ -36,6 +44,7 @@
         return bytes.buffer;
     }
 
+    /** @param {ArrayBuffer} buffer */
     function toBase64Url(buffer) {
         const bytes = new Uint8Array(buffer);
         let binary = "";
@@ -50,20 +59,22 @@
     // The request options as the server sends them, with the two binary fields decoded. What
     // PublicKeyCredential.parseRequestOptionsFromJSON does in browsers that have it, done by hand so
     // that the ones that do not are not left out.
+    /** @param {PublicKeyCredentialRequestOptionsJSON} json */
     function toRequestOptions(json) {
         const options = {
             challenge: fromBase64Url(json.challenge),
             rpId: json.rpId,
             timeout: json.timeout,
-            userVerification: json.userVerification,
+            userVerification: /** @type {UserVerificationRequirement | undefined} */ (json.userVerification),
+            /** @type {PublicKeyCredentialDescriptor[]} */
             allowCredentials: [],
         };
 
         (json.allowCredentials || []).forEach(function (descriptor) {
             options.allowCredentials.push({
-                type: descriptor.type,
+                type: /** @type {"public-key"} */ (descriptor.type),
                 id: fromBase64Url(descriptor.id),
-                transports: descriptor.transports || [],
+                transports: /** @type {AuthenticatorTransport[]} */ (descriptor.transports || []),
             });
         });
 
@@ -72,8 +83,9 @@
 
     // The credential as the server expects it: what credential.toJSON() returns, done by hand for the
     // same reason as above.
+    /** @param {PublicKeyCredential} credential */
     function toCredentialJson(credential) {
-        const response = credential.response;
+        const response = /** @type {AuthenticatorAssertionResponse} */ (credential.response);
 
         return JSON.stringify({
             id: credential.id,
@@ -90,11 +102,12 @@
         });
     }
 
-    function showError(message) {
+    /** @param {string} message */
+    const showError = function (message) {
         error.textContent = message;
         error.hidden = false;
         button.disabled = false;
-    }
+    };
 
     form.addEventListener("submit", function (event) {
         event.preventDefault();
@@ -105,6 +118,7 @@
         // The remember-me choice is on the password form, and it means the same thing here. The
         // re-authentication page has neither: it confirms a session rather than starting one.
         if (form.elements.rememberMe) {
+            /** @type {HTMLInputElement | null} */
             const remember = document.querySelector("#account input[type=checkbox]");
             form.elements.rememberMe.value = remember && remember.checked ? "true" : "false";
         }
@@ -134,7 +148,7 @@
                     throw new DOMException("No credential", "NotAllowedError");
                 }
 
-                form.elements.credential.value = toCredentialJson(credential);
+                form.elements.credential.value = toCredentialJson(/** @type {PublicKeyCredential} */ (credential));
 
                 // A native submit from here on: the server answers with a redirect or the page with
                 // its message, exactly as the password form's post does.

@@ -114,5 +114,5 @@ TestResults/
 __pycache__/
 *.pyc
 
-# npm install for the ESLint tooling in Homespool.Host
+# npm install for the client libraries and the script checks in Homespool.Host
 node_modules/

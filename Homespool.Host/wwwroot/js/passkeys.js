@@ -5,8 +5,15 @@
 (function () {
     "use strict";
 
-    const form = document.getElementById("passkey-register-form");
-    const button = document.getElementById("passkey-add");
+    // The form the page renders: where to ask, what to say, and the field the answer goes back in.
+    /**
+     * @typedef {HTMLFormElement & {
+     *     dataset: { passkeyOptions: string, passkeyCancelled: string, passkeyAlreadyThere: string },
+     *     elements: { credential: HTMLInputElement }
+     * }} PasskeyForm
+     */
+    const form = /** @type {PasskeyForm | null} */ (document.getElementById("passkey-register-form"));
+    const button = /** @type {HTMLButtonElement | null} */ (document.getElementById("passkey-add"));
     const error = document.getElementById("passkey-error");
 
     if (!form || !button || !error) {
@@ -19,6 +26,7 @@
 
     button.hidden = false;
 
+    /** @param {string} text */
     function fromBase64Url(text) {
         const base64 = text.replace(/-/g, "+").replace(/_/g, "/");
         const padded = base64 + "===".slice((base64.length + 3) % 4);
@@ -32,6 +40,7 @@
         return bytes.buffer;
     }
 
+    /** @param {ArrayBuffer} buffer */
     function toBase64Url(buffer) {
         const bytes = new Uint8Array(buffer);
         let binary = "";
@@ -59,6 +68,7 @@
     // docs/cryptography.md has why a 256-bit curve is the last resort and not simply gone.
     const OFFERED_ALGORITHMS = [-36, -35, -38, -258, -257, -7];
 
+    /** @param {PublicKeyCredentialParameters[]} parameters */
     function offered(parameters) {
         return parameters.filter(function (parameter) {
             return OFFERED_ALGORITHMS.indexOf(parameter.alg) !== -1;
@@ -70,6 +80,7 @@
     // The creation options as the server sends them, with the binary fields decoded: what
     // PublicKeyCredential.parseCreationOptionsFromJSON does in browsers that have it - and
     // pubKeyCredParams narrowed and reordered, which it does not do.
+    /** @param {PublicKeyCredentialCreationOptionsJSON} json */
     function toCreationOptions(json) {
         const options = {
             rp: json.rp,
@@ -81,16 +92,17 @@
             challenge: fromBase64Url(json.challenge),
             pubKeyCredParams: offered(json.pubKeyCredParams || []),
             timeout: json.timeout,
+            /** @type {PublicKeyCredentialDescriptor[]} */
             excludeCredentials: [],
             authenticatorSelection: json.authenticatorSelection,
-            attestation: json.attestation,
+            attestation: /** @type {AttestationConveyancePreference | undefined} */ (json.attestation),
         };
 
         (json.excludeCredentials || []).forEach(function (descriptor) {
             options.excludeCredentials.push({
-                type: descriptor.type,
+                type: /** @type {"public-key"} */ (descriptor.type),
                 id: fromBase64Url(descriptor.id),
-                transports: descriptor.transports || [],
+                transports: /** @type {AuthenticatorTransport[]} */ (descriptor.transports || []),
             });
         });
 
@@ -98,8 +110,9 @@
     }
 
     // The credential as the server expects it: what credential.toJSON() returns.
+    /** @param {PublicKeyCredential} credential */
     function toCredentialJson(credential) {
-        const response = credential.response;
+        const response = /** @type {AuthenticatorAttestationResponse} */ (credential.response);
 
         return JSON.stringify({
             id: credential.id,
@@ -116,17 +129,19 @@
     }
 
     // Marks the server's refusal apart from everything the browser can reject with.
+    /** @param {string} message */
     function refused(message) {
-        const refusal = new Error(message);
+        const refusal = /** @type {Error & { refusal?: boolean }} */ (new Error(message));
         refusal.refusal = true;
         return refusal;
     }
 
-    function showError(message) {
+    /** @param {string} message */
+    const showError = function (message) {
         error.textContent = message;
         error.hidden = false;
         button.disabled = false;
-    }
+    };
 
     // Listened for on the document, not on the form, so that one press starts one ceremony. The form
     // has a validated field, and the validation library holds a submit back at the form, validates, and
@@ -179,7 +194,7 @@
                     throw new DOMException("No credential", "NotAllowedError");
                 }
 
-                form.elements.credential.value = toCredentialJson(credential);
+                form.elements.credential.value = toCredentialJson(/** @type {PublicKeyCredential} */ (credential));
 
                 // A native submit from here on: the server answers with a redirect or the page with
                 // its message.

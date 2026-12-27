@@ -20,14 +20,14 @@
         return;
     }
 
-    Array.prototype.forEach.call(inputs, function (input) {
+    Array.prototype.forEach.call(inputs, function (/** @type {HTMLInputElement} */ input) {
         const form = input.form;
 
         if (!form) {
             return;
         }
 
-        Array.prototype.forEach.call(form.querySelectorAll("[data-submit-fallback]"), function (button) {
+        Array.prototype.forEach.call(form.querySelectorAll("[data-submit-fallback]"), function (/** @type {HTMLElement} */ button) {
             button.hidden = true;
         });
 

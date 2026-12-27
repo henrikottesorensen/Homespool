@@ -37,7 +37,9 @@ namespace Homespool.Host.Accounts;
 /// <see cref="UsernameValidator"/> runs beside the framework's user validator, the user store is
 /// <see cref="HSUserStore"/>, and the user manager is <see cref="HSUserManager"/> - each commented
 /// where it is added, and
-/// all here rather than in <c>Program</c> because the test harness must apply the same rules. The one thing the framework does that this cannot is walk the
+/// all here rather than in <c>Program</c> because the test harness must apply the same rules.
+/// <c>AddHttpContextAccessor</c> is left out: the framework's <c>SignInManager</c> is what reads the
+/// accessor, and the helpers that replace it are handed the request's context. The one thing the framework does that this cannot is walk the
 /// type hierarchy to pick a store: <c>AddEntityFrameworkStores</c> reflects over the context to find
 /// the six framework entity types, where <see cref="AddHomespoolStores"/> simply names the ones
 /// <see cref="HomespoolDbContext"/> inherits. A change to that base class therefore has to be

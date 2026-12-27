@@ -26,8 +26,12 @@
 # answered - a source that did not load, or a header this can no longer read. A header that has moved
 # or been rewritten is an unanswered question, never a pass.
 #
+# Everything is read through GitHub's API, the headers included. raw.githubusercontent.com serves the
+# same files, but takes no notice of who asks and turns busy addresses away, which a hosted runner's
+# often is.
+#
 # Needs curl and jq. GITHUB_TOKEN, when set, is sent to GitHub's API and nowhere else; without it the
-# API allows sixty requests an hour from one address, and this makes one.
+# API allows sixty requests an hour from one address, and this makes eleven.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -50,6 +54,22 @@ done
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/firmware-tls.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
+
+# Fetches a path of the repository's API into a file, and prints the HTTP status when it could not.
+# curl waits twice as long before each retry, so six of them ride out about a minute of an outage.
+#
+# The token goes in on standard input rather than as an argument, which every process on the machine
+# can read.
+fetch() {
+    local config=""
+    [ -z "${GITHUB_TOKEN:-}" ] || config="header = \"Authorization: Bearer $GITHUB_TOKEN\""
+
+    printf '%s\n' "$config" |
+        curl -fsSL --proto '=https' --retry 6 --retry-max-time 120 --max-time 30 --config - \
+            -H "Accept: $2" -o "$3" -w '%{http_code}' \
+            "https://api.github.com/repos/$repository/$1" > "$work/status" ||
+        { cat "$work/status"; return 1; }
+}
 
 # The arguments of a directive, one use per line. Anchored to the start of the line, which leaves out
 # the comments, where these names appear more often than they do in force.
@@ -134,11 +154,12 @@ require_accepted() {
 }
 
 check_release() {
-    local suites="" curves="" protocols="" value buffer
+    local suites="" curves="" protocols="" value buffer status
 
-    curl -fsSL --proto '=https' --retry 3 --max-time 30 -o "$work/header" \
-        "https://raw.githubusercontent.com/$repository/$tag/$header_path" ||
-        die "could not fetch $header_path at $tag; if it has moved, this check has to follow it"
+    if ! status="$(fetch "contents/$header_path?ref=refs/tags/$tag" application/vnd.github.raw+json "$work/header")"; then
+        [ "$status" != 404 ] || die "there is no $header_path at $tag; it has moved, and this check has to follow it"
+        die "could not fetch $header_path at $tag (HTTP $status); GitHub may be unavailable"
+    fi
 
     for value in $(defined 'MBEDTLS_SSL_CIPHERSUITES[[:space:]]+(.*)' | tr ',' ' '); do
         suites="$suites $(suite_name "$value")"
@@ -179,14 +200,8 @@ check_release() {
     printf '| `%s` | %s | %s | %s | %s |\n' "$tag" "${protocols# }" "${curves# }" "${suites# }" "$buffer"
 }
 
-# On standard input rather than as an argument, which every process on the machine can read.
-curl_config=""
-[ -z "${GITHUB_TOKEN:-}" ] || curl_config="header = \"Authorization: Bearer $GITHUB_TOKEN\""
-
-printf '%s\n' "$curl_config" |
-    curl -fsSL --proto '=https' --retry 3 --max-time 30 --config - -o "$work/releases.json" \
-        "https://api.github.com/repos/$repository/releases?per_page=100" ||
-    die "could not list the releases of $repository"
+status="$(fetch "releases?per_page=100" application/vnd.github+json "$work/releases.json")" ||
+    die "could not list the releases of $repository (HTTP $status)"
 
 # Sorted here because GitHub orders releases by the date of the tagged commit, not of publication.
 jq -r --argjson count "$releases_checked" \

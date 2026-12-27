@@ -8,10 +8,11 @@
 #
 # No test framework, for the reason tests/setup-env.test.sh gives at length.
 #
-# curl is a stub on PATH that answers from files: releases.json for the API and <tag>.h for a
-# release's header. jq is real, because picking the releases is jq. The listener's configuration is
-# written here, except in the one test that reads the real one, so that no test turns on which
-# ciphersuites are deployed.
+# curl is a stub on PATH that answers from files: releases.json for the list and <tag>.h for a
+# release's header, with 404 for a file that is not there and 503 for one named <file>.unavailable. As
+# GitHub does, it wraps a header in JSON unless asked for the raw file. jq is real, because picking
+# the releases is jq. The listener's configuration is written here, except in the one test that reads
+# the real one, so that no test turns on which ciphersuites are deployed.
 set -uo pipefail
 
 tests_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -72,24 +73,31 @@ test_case() {
 #!/bin/sh
 printf '%s\n' "$*" >> "$STUB_DIR/curl.log"
 output=""
+accept=""
 while [ $# -gt 0 ]; do
     case "$1" in
         -o) output="$2"; shift ;;
+        -H) accept="$2"; shift ;;
         --config) cat >> "$STUB_DIR/config.log"; shift ;;
         https://*) url="$1" ;;
     esac
     shift
 done
 case "$url" in
-    https://api.github.com/*) source="$STUB_DIR/releases.json" ;;
-    https://raw.githubusercontent.com/*/include/mbedtls/cipher_config_ece.h)
-        tag="${url%/include/*}"
-        source="$STUB_DIR/${tag##*/}.h"
+    https://api.github.com/repos/*/releases\?*) source="$STUB_DIR/releases.json" ;;
+    https://api.github.com/repos/*/contents/include/mbedtls/cipher_config_ece.h\?ref=refs/tags/*)
+        source="$STUB_DIR/${url##*/}.h"
         ;;
     *) source=/nonexistent ;;
 esac
-[ -f "$source" ] || { echo "curl: (22) 404" >&2; exit 22; }
-cat "$source" > "$output"
+[ ! -f "$source.unavailable" ] || { printf 503; exit 22; }
+[ -f "$source" ] || { printf 404; exit 22; }
+printf 200
+case "$url $accept" in
+    */contents/*" Accept: application/vnd.github.raw+json") cat "$source" > "$output" ;;
+    */contents/*) printf '{"encoding": "base64", "content": "I3ByYWdtYSBvbmNlCg=="}\n' > "$output" ;;
+    *) cat "$source" > "$output" ;;
+esac
 STUB
     chmod 755 "$scratch/bin/curl"
 
@@ -249,16 +257,27 @@ if test_case "reads the ten most recently published, drafts left out"; then
     release v2.0 2026-02-01T00:00:00Z true
     run
     assert_status "$status" 0 "accepted, with no header for the draft"
-    assert_contains "$log" "/v1.12/" "the newest"
-    assert_contains "$log" "/v1.03/" "the tenth"
-    assert_lacks "$log" "/v1.02/" "not the eleventh"
+    assert_contains "$log" "/v1.12" "the newest"
+    assert_contains "$log" "/v1.03" "the tenth"
+    assert_lacks "$log" "/v1.02" "not the eleventh"
 fi
 
-if test_case "a header that cannot be fetched is an error, not a pass"; then
+if test_case "a header that has moved is an error, not a pass"; then
     release v10.0.0 2027-01-01T00:00:00Z
     run
     assert_status "$status" 2 "unanswered"
-    assert_contains "$stderr" "at v10.0.0" "says which release"
+    assert_contains "$stderr" "at v10.0.0; it has moved" "says which release, and that the file is gone"
+    assert_lacks "$output" "accepts everything" "no verdict"
+fi
+
+if test_case "an outage is an error, not a pass, and is not called a moved header"; then
+    release v10.0.0 2027-01-01T00:00:00Z
+    header v10.0.0 "$chacha"
+    : > "$scratch/v10.0.0.h.unavailable"
+    run
+    assert_status "$status" 2 "unanswered"
+    assert_contains "$stderr" "at v10.0.0 (HTTP 503)" "says which release, and what GitHub answered"
+    assert_lacks "$stderr" "moved" "nothing about the header"
     assert_lacks "$output" "accepts everything" "no verdict"
 fi
 
@@ -301,7 +320,7 @@ if test_case "refuses a tag that is not a plain name, without fetching it"; then
     release '../../else/where' 2027-01-01T00:00:00Z
     run
     assert_status "$status" 2 "refused"
-    assert_lacks "$log" "raw.githubusercontent.com" "nothing is fetched"
+    assert_lacks "$log" "/contents/" "nothing is fetched"
 fi
 
 if test_case "the token goes to the API, and not as an argument"; then
@@ -310,7 +329,8 @@ if test_case "the token goes to the API, and not as an argument"; then
     export GITHUB_TOKEN=not-a-real-token
     run
     assert_status "$status" 0 "accepted"
-    assert_equals "$(cat "$scratch/config.log")" 'header = "Authorization: Bearer not-a-real-token"' "sent once, on standard input"
+    assert_equals "$(sort -u "$scratch/config.log")" 'header = "Authorization: Bearer not-a-real-token"' "sent on standard input"
+    assert_equals "$(grep -c . "$scratch/config.log")" 2 "with the list and with the header"
     assert_lacks "$log" "not-a-real-token" "never an argument"
 fi
 

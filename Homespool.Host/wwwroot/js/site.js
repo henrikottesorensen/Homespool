@@ -13,7 +13,7 @@
     // the files page leaves out uploadMax.
     /**
      * @type {HTMLElement & {
-     *     dataset: { uploadProgress: string, uploadTooMany: string, uploadConfirmBatch: string, uploadMax?: string }
+     *     dataset: { uploadProgress: string, uploadTooMany: string, uploadConfirmBatch?: string, uploadMax?: string }
      * } | null}
      */
     const zone = document.querySelector("[data-upload-dropzone]");
@@ -95,7 +95,12 @@
 
     /** @param {FileList} files */
     const uploadDropped = function (files) {
-        const form = /** @type {HTMLFormElement} */ (input.form);
+        const form = input.form;
+
+        if (!form) {
+            return;
+        }
+
         const status = document.createElement("p");
 
         status.className = "text-body-secondary small mb-0 mt-2";
@@ -166,7 +171,10 @@
             return;
         }
 
-        if (window.confirm(format(zone.dataset.uploadConfirmBatch, dropped.length))) {
+        // A zone that gives no question is not asked one, as with data-confirm below.
+        const question = zone.dataset.uploadConfirmBatch;
+
+        if (question === undefined || window.confirm(format(question, dropped.length))) {
             uploadDropped(dropped);
         }
     });

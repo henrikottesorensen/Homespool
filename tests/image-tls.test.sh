@@ -19,8 +19,17 @@
 # command, not .NET; both take their groups from the same configuration.
 set -uo pipefail
 
-image="${HOMESPOOL_IMAGE:-homespool:latest}"
+tests_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd "$tests_dir/.." && pwd)"
 filter="${1:-}"
+
+# The name ./build.sh gave it, asked of compose because REGISTRY and HOMESPOOL_TAG in .env are part of it.
+# A name written here would find nothing, or an older image from before they were set.
+image="${HOMESPOOL_IMAGE:-$(docker compose -f "$repo_root/compose.yaml" config --images homespool)}"
+if [ -z "$image" ]; then
+    echo "$0: compose did not name the application's image; name one in HOMESPOOL_IMAGE" >&2
+    exit 1
+fi
 
 passed=0
 failed=0
@@ -31,6 +40,7 @@ if ! docker image inspect "$image" >/dev/null 2>&1; then
     echo "$0: no image $image; build it with ./build.sh, or name one in HOMESPOOL_IMAGE" >&2
     exit 1
 fi
+echo "testing $image"
 
 # What the image's client agrees with a server given these s_server arguments, as "protocol group" - TLS
 # 1.2 names the curve on the same line as 1.3 does. Empty when there was no connection.

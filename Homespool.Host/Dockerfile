@@ -1,5 +1,7 @@
-# Optional base digest is pinned by ./build.sh via tools/base-digest.sh.
-ARG HOMESPOOL_BASE_IMAGE=mcr.microsoft.com/dotnet/aspnet:10.0
+# Ubuntu 26.04 by name, because plain 10.0 is 24.04 and its OpenSSL 3.0: 3.5 is the first with ML-KEM,
+# which outbound TLS then offers, and ML-DSA. build-and-test.yml's runners are the same release and move
+# with this. Optional base digest is pinned by ./build.sh via tools/base-digest.sh.
+ARG HOMESPOOL_BASE_IMAGE=mcr.microsoft.com/dotnet/aspnet:10.0-resolute
 ARG HOMESPOOL_BASE_DIGEST=
 FROM ${HOMESPOOL_BASE_IMAGE}${HOMESPOOL_BASE_DIGEST:+@${HOMESPOOL_BASE_DIGEST}} AS base
 WORKDIR /app
@@ -20,7 +22,7 @@ USER $APP_UID
 EXPOSE 8080
 EXPOSE 8081
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0-resolute AS build
 # Node.js for ESLint and frontend libs during build (signing key pinned in gpg/nodesource.asc).
 ARG NODE_MAJOR=24
 COPY ["gpg/nodesource.asc", "/etc/apt/keyrings/nodesource.asc"]

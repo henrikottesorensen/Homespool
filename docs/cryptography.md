@@ -164,7 +164,9 @@ post-quantum signature is something browsers and the framework accept.
   group policy of ours, so it takes whatever .NET and the operating system's OpenSSL offer. The
   shipped `compose.yaml` does not set it; nginx is in front.
 - **Outbound TLS** to mail servers, push services, identity providers and Prusa is the same
-  runtime's defaults, meeting whatever the other end offers.
+  runtime's defaults, meeting whatever the other end offers. In the container image that is
+  OpenSSL 3.5, which offers `X25519MLKEM768` first and falls back to X25519 for a server without
+  it. Images built on Ubuntu 24.04, with OpenSSL 3.0, offered X25519 and no hybrid.
 - **Sign-in through an external identity provider** trusts tokens signed with the provider's
   choice of algorithm.
 - **SSH on the Pi image** is Debian's sshd, unconfigured. Its host keys and key exchange are

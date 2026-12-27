@@ -170,7 +170,7 @@ else
     # substitution), so it is computed here; see tools/gitref.sh.
     #
     # --pull for the reason ../build.sh gives: the base images float so that their security rebuilds
-    # arrive, and without it this bakes whatever copy of aspnet:10.0 the build host happened to keep
+    # arrive, and without it this bakes whatever copy of the base the build host happened to keep
     # - onto a card that will then run it for months.
     #
     # HOMESPOOL_APT_REFRESH for the same reason ../build.sh passes it: without a value that changes,

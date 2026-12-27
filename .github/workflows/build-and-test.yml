@@ -32,8 +32,11 @@ jobs:
     # and .NET formats dates and numbers with the host's ICU: on another release, a CLDR change fails
     # a test the deployment would pass, or passes one it would fail. The shell-script tests run on the
     # runner's coreutils too, so a new release is a change to them as well, and one to make on
-    # purpose. Moves when mcr.microsoft.com/dotnet/aspnet:10.0 moves, and so does every runs-on below.
-    runs-on: ubuntu-24.04
+    # purpose. Moves when the base image in Homespool.Host/Dockerfile does, and so does every runs-on
+    # below. The workflows that publish and scan images run no tests of ours and stay on 24.04: the
+    # Docker on GitHub's 26.04 runners, 29.4.2, can fail to `docker save` an image it pulled, which they
+    # do, until it is 29.9 or later.
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
 
     steps:
@@ -97,7 +100,7 @@ jobs:
   # One WebApplicationFactory host per test, so this is the longest suite and the one that most needs
   # the four cores to itself.
   e2e:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     env:
       # Read by MSBuild as a property. The unit job lints, and here it would only repeat it. The npm
@@ -128,7 +131,7 @@ jobs:
           retention-days: 14
 
   integration:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     env:
       ESLint: 'false'
@@ -184,7 +187,7 @@ jobs:
   # image carrying exactly those browsers. A container image has to be named before a job's first
   # step, so this cannot be a step of that job.
   playwright-version:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
       version: ${{ steps.read.outputs.version }}
@@ -210,15 +213,15 @@ jobs:
   #
   # In Playwright's own image rather than on the runner, because installing the browsers' system
   # libraries on the runner is a hundred-odd packages from Ubuntu's mirror, and on a slow day that
-  # alone outlasted the whole job. The image is Ubuntu 24.04 like the runner, so the ICU argument on
+  # alone outlasted the whole job. The image is Ubuntu 26.04 like the runner, so the ICU argument on
   # the unit job holds here too. It floats with the package version, as the application's base image
   # floats with 10.0: Microsoft publishes both.
   browser:
     needs: playwright-version
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     container:
-      image: mcr.microsoft.com/playwright/dotnet:v${{ needs.playwright-version.outputs.version }}-noble
+      image: mcr.microsoft.com/playwright/dotnet:v${{ needs.playwright-version.outputs.version }}-resolute
       # Chromium's shared memory, which Docker's default /dev/shm is too small for. Playwright's own
       # guidance for running it in a container.
       options: --ipc=host
@@ -258,7 +261,7 @@ jobs:
           retention-days: 14
 
   images:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
 
     steps:
@@ -282,7 +285,7 @@ jobs:
   # The shell scripts' own suites. Each stubs what it talks to, so none needs .NET, a daemon or a
   # network beyond the package install noted on its step.
   scripts:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
 
     steps:

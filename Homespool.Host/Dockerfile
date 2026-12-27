@@ -19,21 +19,9 @@ RUN apt-get update && \
     apt-get install -y --no-install-recommends curl hwdata sqlite3 && \
     rm -rf /var/lib/apt/lists/*
 
-# Outbound TLS prefers P-384 to the 256-bit curves. OpenSSL ignores a file its configuration does not
-# include, so the build proves the order: a server that prefers X25519 has to end up on P-384.
+# Outbound TLS prefers P-384 to the 256-bit curves. OpenSSL is silent about a file it does not read, so
+# tests/image-tls.test.sh asks the built image what it agrees.
 COPY ["Homespool.Host/openssl-groups.cnf", "/etc/ssl/openssl.conf.d/homespool-groups.cnf"]
-RUN dir="$(mktemp -d)" && cd "$dir" && \
-    openssl req -x509 -newkey rsa:2048 -nodes -keyout key -out cert -subj /CN=localhost -days 1 2>/dev/null && \
-    { openssl s_server -accept 127.0.0.1:4433 -key key -cert cert -www -serverpref \
-          -groups X25519:P-256:P-384 >server.log 2>&1 & } && \
-    for attempt in 1 2 3 4 5 6 7 8 9 10; do \
-        agreed="$(openssl s_client -connect 127.0.0.1:4433 </dev/null 2>&1 | grep 'Temp Key')" && break; sleep 1; \
-    done; \
-    kill $!; cd / && rm -rf "$dir"; \
-    case "$agreed" in \
-        *secp384r1*) echo "TLS key agreement: $agreed" ;; \
-        *) echo "openssl-groups.cnf is not in effect: agreed '$agreed', not secp384r1" >&2; exit 1 ;; \
-    esac
 USER $APP_UID
 EXPOSE 8080
 EXPOSE 8081

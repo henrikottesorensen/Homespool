@@ -1,0 +1,10 @@
+// The one script that runs in a service worker rather than a page: no document or window, and the
+// worker's own globals instead.
+{
+    "extends": "./tsconfig.json",
+    "compilerOptions": {
+        "lib": ["es2022", "webworker"]
+    },
+    "include": ["wwwroot/js/push-worker.js"],
+    "exclude": []
+}

@@ -57,10 +57,10 @@ jobs:
           dotnet-version: '10.0.x'
 
       # The Host's build needs Node: npm installs the client libraries it copies into wwwroot/lib, and
-      # ESLint, which it runs over wwwroot/js. Stated rather than taken from the runner image, whose Node
-      # version is the image's to change, and ESLint refuses one too old. 24 to match NODE_MAJOR in
-      # Homespool.Host/Dockerfile. This is the one job that lints; the others build the same scripts
-      # and set ESLint off, and need Node for the libraries alone.
+      # the ESLint and TypeScript it checks wwwroot/js with. Stated rather than taken from the runner
+      # image, whose Node version is the image's to change, and ESLint refuses one too old. 24 to match
+      # NODE_MAJOR in Homespool.Host/Dockerfile. This is the one job that runs the two checks; the
+      # others build the same scripts and set both off, and need Node for the libraries alone.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
@@ -103,9 +103,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     env:
-      # Read by MSBuild as a property. The unit job lints, and here it would only repeat it. The npm
-      # install and the copy into wwwroot/lib still run.
+      # Read by MSBuild as properties. The unit job runs both checks, and here they would only repeat.
+      # The npm install and the copy into wwwroot/lib still run.
       ESLint: 'false'
+      TypeCheck: 'false'
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -135,6 +136,7 @@ jobs:
     timeout-minutes: 15
     env:
       ESLint: 'false'
+      TypeCheck: 'false'
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -227,6 +229,7 @@ jobs:
       options: --ipc=host
     env:
       ESLint: 'false'
+      TypeCheck: 'false'
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

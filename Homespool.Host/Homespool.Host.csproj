@@ -60,30 +60,32 @@
 
     <!--
         package.json, which holds two things: the client libraries the site serves, copied into
-        wwwroot/lib, and ESLint over wwwroot/js, where a problem is a build error with a file and a
-        position, the same as a C# one. The rules are in eslint.config.mjs.
+        wwwroot/lib, and the tooling that checks wwwroot/js - ESLint, whose rules are in
+        eslint.config.mjs, and TypeScript, which type-checks the scripts under tsconfig.json and emits
+        nothing. A problem from either is a build error with a file and a position, the same as a C# one.
 
-        npm ci installs both, and checks every package against the sha512 the lock file records. That
+        npm ci installs them all, and checks every package against the sha512 the lock file records. That
         check is why the served libraries come through npm: the files are fetched at build time, in CI
         and in the image, and a download is only as good as what verifies it.
 
         Node is therefore needed to build, and a build without it fails - unless node_modules already
-        holds an install of the current lock file, which is all the copy needs. ESLint without Node
-        is skipped with a warning, so such a build can still finish. ESLint failing to run at all - a
+        holds an install of the current lock file, which is all the copy needs. The two checks without
+        Node are skipped with a warning, so such a build can still finish. One failing to run at all - a
         broken config, a Node too old for it - is an error: a check that cannot run must not read as a
         check that passed.
 
-        All three steps are incremental. npm ci runs when the lock file is newer than the install, the
-        copy skips a file that has not changed, and ESLint runs when a script, the config or the lock
-        file is newer than the last clean run. The stamp is written only on a clean run, so a failure
-        is reported again on the next build.
+        All the steps are incremental. npm ci runs when the lock file is newer than the install, the
+        copy skips a file that has not changed, and each check runs when a script, its config or the
+        lock file is newer than its last clean run. The stamp is written only on a clean run, so a
+        failure is reported again on the next build.
 
-        -p:ESLint=false skips ESLint, not the install or the copy.
+        -p:ESLint=false skips ESLint and -p:TypeCheck=false the type check, not the install or the copy.
     -->
     <ItemGroup>
-        <Content Remove="package.json;package-lock.json" />
-        <None Include="package.json;package-lock.json;eslint.config.mjs;eslint-msbuild-formatter.cjs" />
+        <Content Remove="package.json;package-lock.json;tsconfig.json;tsconfig.worker.json" />
+        <None Include="package.json;package-lock.json;eslint.config.mjs;eslint-msbuild-formatter.cjs;tsconfig.json;tsconfig.worker.json;globals.d.ts" />
         <ESLintInput Include="wwwroot/js/**/*.js;eslint.config.mjs;eslint-msbuild-formatter.cjs;package-lock.json" />
+        <TypeCheckInput Include="wwwroot/js/**/*.js;tsconfig.json;tsconfig.worker.json;globals.d.ts;package-lock.json" />
     </ItemGroup>
 
     <!--
@@ -176,6 +178,32 @@
         <Error Condition="'$(_ESLintExitCode)' != '' And '$(_ESLintExitCode)' != '0' And '$(_ESLintExitCode)' != '1'"
                Text="ESLint could not run (exit code $(_ESLintExitCode))." />
         <Touch Condition="'$(_ESLintExitCode)' == '0'" Files="$(IntermediateOutputPath)eslint.stamp" AlwaysCreate="true" />
+    </Target>
+
+    <!--
+        tsc writes its problems in MSBuild's own shape, so Exec logs each as an error by itself. Whether
+        it ran at all is read from what it wrote rather than from its exit code: a problem found is 2,
+        and so is a crash of a native program built with Go, which tsc is.
+    -->
+    <Target Name="TypeCheck"
+            BeforeTargets="CoreCompile"
+            DependsOnTargets="NpmInstall"
+            Condition="'$(TypeCheck)' != 'false' And '$(DesignTimeBuild)' != 'true'"
+            Inputs="@(TypeCheckInput)"
+            Outputs="$(IntermediateOutputPath)typecheck.stamp">
+        <Warning Condition="'$(_NodeExitCode)' != '0'"
+                 Text="Node is not installed, so the types in wwwroot/js were not checked." />
+        <Exec Condition="'$(_NodeExitCode)' == '0'"
+              Command="npx --no-install tsc --pretty false --project tsconfig.json &amp;&amp; npx --no-install tsc --pretty false --project tsconfig.worker.json"
+              WorkingDirectory="$(MSBuildProjectDirectory)"
+              ConsoleToMSBuild="true"
+              IgnoreExitCode="true">
+            <Output TaskParameter="ExitCode" PropertyName="_TypeCheckExitCode" />
+            <Output TaskParameter="ConsoleOutput" PropertyName="_TypeCheckOutput" />
+        </Exec>
+        <Error Condition="'$(_TypeCheckExitCode)' != '' And '$(_TypeCheckExitCode)' != '0' And !$(_TypeCheckOutput.Contains('error TS'))"
+               Text="TypeScript could not run (exit code $(_TypeCheckExitCode))." />
+        <Touch Condition="'$(_TypeCheckExitCode)' == '0'" Files="$(IntermediateOutputPath)typecheck.stamp" AlwaysCreate="true" />
     </Target>
     
 </Project>

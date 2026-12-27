@@ -10,6 +10,7 @@ using Duende.IdentityModel;
 
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -206,7 +207,10 @@ public class ExternalClaimsTests
         FakeLogCollector logs = new();
         ServiceCollection services = new();
         services.AddLogging(logging => logging.AddProvider(new FakeLoggerProvider(logs)));
-        services.AddDataProtection();
+
+        // Keys in memory. The default is a folder in the home directory, and in a container opening it
+        // logs a warning of its own beside the one a test here counts.
+        services.AddDataProtection().UseEphemeralDataProtectionProvider();
         services.AddSingleton(TimeProvider.System);
         services.AddAuthentication().AddOidcAuthentication(configuration);
 

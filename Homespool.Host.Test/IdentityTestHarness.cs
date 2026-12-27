@@ -7,6 +7,7 @@ using AwesomeAssertions;
 
 using Duende.IdentityModel;
 
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -33,6 +34,16 @@ namespace Homespool.Host.Test;
 internal static class IdentityTestHarness
 {
     /// <summary>
+    /// Data Protection's keys, in memory rather than in the default folder in the home directory.
+    /// </summary>
+    /// <remarks>
+    /// One for every harness, because a test may build two over the same database, as two requests to one
+    /// server. With keys of their own, a token made in one would be refused by the other for being
+    /// unreadable, and a test expecting a refusal would pass without reaching the rule it is about.
+    /// </remarks>
+    private static readonly EphemeralDataProtectionProvider Keys = new();
+
+    /// <summary>
     /// Wires up Identity against <paramref name="context"/> (the same tracked instance the test asserts
     /// against) and returns the pieces a PageModel constructor needs, plus the <see cref="DefaultHttpContext"/>
     /// backing them so the test can set <c>HttpContext.User</c> before calling into the model.
@@ -45,6 +56,7 @@ internal static class IdentityTestHarness
         ServiceCollection services = new();
         services.AddLogging();
         services.AddDataProtection();
+        services.AddSingleton<IDataProtectionProvider>(Keys);
 
         // UsernameValidator words its refusals through the shared resources, and it runs here because
         // it decides what is accepted. Bare AddLocalization is enough: the strings resolve from the

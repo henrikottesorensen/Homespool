@@ -207,8 +207,9 @@ public class HomespoolDbContext : IdentityDbContext<HSUser, IdentityRole<long>, 
 
             // One JSON column for everything about the credential: public key, sign count, name, the
             // backup flags, and the raw attestation object and client data from enrolment. Nothing
-            // inside it is queryable, and at one-to-tens-of-users nothing needs to be - the two
-            // screens that list passkeys read them in memory. A WHERE on any of it is a schema change.
+            // inside it is indexed, and at one-to-tens-of-users nothing needs to be: the two screens
+            // that list passkeys find them by account and project the fields they show. A WHERE on any
+            // of it is a schema change.
             //
             // The public key is written into that JSON as hex text, which is how SQLite's provider
             // writes any byte array there. Read back with the record it comes out right; projected on

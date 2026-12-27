@@ -403,16 +403,24 @@ public class DetailModel : StatusMessagePageModel
                                  select membership.UserId)
                                 .AnyAsync(cancellationToken);
 
+        // The fields are named in the query so that only they leave the database: the record also holds
+        // the attestation object and client data, which a browser sized and nothing here shows.
         Passkeys =
         [
             .. (await _context.Set<IdentityUserPasskey<long>>()
-                              .AsNoTracking()
                               .Where(passkey => passkey.UserId == account.Id)
+                              .Select(passkey => new
+                              {
+                                  passkey.CredentialId,
+                                  passkey.Data.Name,
+                                  passkey.Data.CreatedAt,
+                                  passkey.Data.IsBackupEligible,
+                              })
                               .ToListAsync(cancellationToken))
                .Select(passkey => new PasskeyRow(Base64Url.EncodeToString(passkey.CredentialId),
-                                                 passkey.Data.Name,
-                                                 passkey.Data.CreatedAt,
-                                                 passkey.Data.IsBackupEligible))
+                                                 passkey.Name,
+                                                 passkey.CreatedAt,
+                                                 passkey.IsBackupEligible))
                .OrderBy(row => row.CreatedAt)
         ];
 

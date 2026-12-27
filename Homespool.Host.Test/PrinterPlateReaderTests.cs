@@ -207,7 +207,7 @@ public sealed class PrinterPlateReaderTests : IDisposable
             return Volatile.Read(ref asked) == 2;
         });
 
-        reader.Read(PrinterId, jobId: 7).Settled.Should().BeFalse("giving up is not an answer");
+        reader.Read(PrinterId, jobId: 7).Settled.Should().BeFalse("the printer has answered neither question");
     }
 
     /// <summary>

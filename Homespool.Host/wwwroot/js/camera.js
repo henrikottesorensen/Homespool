@@ -95,8 +95,9 @@
         let yielded = false;
 
         // Set while this camera is not on show - the printer page shows two places for however many
-        // cameras there are, and camera-deck.js parks the rest. Nobody is looking, so nothing is
-        // asked for; the attribute is how a camera hidden from the start knows before its first poll.
+        // cameras there are, and camera-deck.js parks the rest; a view in a dialog is parked while the
+        // dialog is closed. Nobody is looking, so nothing is asked for; the attribute is how a camera
+        // hidden from the start knows before its first poll.
         let parked = view.hasAttribute("data-camera-parked");
 
         // The pending poll, so that resuming can cancel it first. Without this, resuming while one
@@ -179,7 +180,12 @@
                     return response.blob();
                 })
                 .then(function (blob) {
-                    if (!blob || yielded) {
+                    if (!blob || yielded || parked) {
+                        return;
+                    }
+
+                    // With no caption to say how old it is, an old picture would pass for the present.
+                    if (!age && Date.now() - capturedAt > FRESH_MS) {
                         return;
                     }
 
@@ -265,24 +271,49 @@
             }
         });
 
-        view.addEventListener("camera-parked", function () {
+        function park() {
             parked = true;
 
             if (timer) {
                 window.clearTimeout(timer);
                 timer = null;
             }
-        });
+        }
+
+        view.addEventListener("camera-parked", park);
 
         // Back on show. Its last frame may be minutes old by now, so the age is put right at once,
         // as for a tab coming back to the front, and a fresh picture asked for.
-        view.addEventListener("camera-unparked", function () {
+        function unpark() {
             if (parked) {
                 parked = false;
                 showAge();
                 resume();
             }
-        });
+        }
+
+        view.addEventListener("camera-unparked", unpark);
+
+        const dialog = view.closest(".modal");
+
+        if (dialog) {
+            dialog.addEventListener("show.bs.modal", function () {
+                // The front page's drop dialog replaces its content on every drop, and the view that
+                // was in it is then nobody's.
+                if (view.isConnected) {
+                    unpark();
+                }
+            });
+
+            // The picture goes too. The dialog asks whether the sheet is clear, and opening on the one
+            // it was closed with would answer with the past.
+            dialog.addEventListener("hidden.bs.modal", function () {
+                park();
+                lastFrameAt = 0;
+                image.classList.add("d-none");
+                show(view.dataset.labelCapturing);
+            });
+        }
 
         poll();
     }

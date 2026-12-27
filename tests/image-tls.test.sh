@@ -80,6 +80,11 @@ expect "a server with the hybrid agrees the hybrid" "TLSv1.3 X25519MLKEM768" \
 expect "a server that prefers X25519 but has P-384 agrees P-384" "TLSv1.3 secp384r1" \
     -key rsa.key -cert rsa.crt -serverpref -groups X25519:P-256:P-384
 
+# No key share is sent for X448, so the server has to ask for it. OpenSSL's servers do, going by the
+# client's order when they are not told to prefer their own.
+expect "a server with X448 and no P-384 agrees X448" "TLSv1.3 X448" \
+    -key rsa.key -cert rsa.crt -groups X25519:X448
+
 # These two are why the 256-bit curves are last in the file and not left out of it.
 expect "a server with only 256-bit curves still gets a connection" "TLSv1.3 X25519" \
     -key rsa.key -cert rsa.crt -groups X25519:P-256

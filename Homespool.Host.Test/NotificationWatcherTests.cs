@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Data.Common;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -135,6 +136,56 @@ public sealed class NotificationWatcherTests : IAsyncLifetime
         first.Should().HaveCount(3, "finished, stopped and failed are news; a row closed as Unknown is a guess")
              .And.AllBeOfType<PrintEnded>();
         second.Should().BeEmpty("an end already announced is not announced again");
+    }
+
+    /// <summary>
+    /// Looking for new ends seeks to them, rather than reading every print there has ever been.
+    /// </summary>
+    /// <remarks>
+    /// History is never trimmed and the look repeats every few seconds, so a scan here is a cost that
+    /// grows for as long as the installation is used. The plan is asked of the very command the watcher
+    /// ran, with its own values.
+    /// </remarks>
+    [Fact]
+    public async Task LookingForEndsSeeksRatherThanScansTheHistory()
+    {
+        await AddEndedJobAsync(PrintState.Finished, DateTimeOffset.UtcNow);
+
+        using SeenCommands commands = SeenCommands.On(_databasePath);
+        await LookAsync();
+
+        SeenCommand looked = commands.All.Should()
+                                     .ContainSingle(command => command.Text.Contains("\"EndedAt\" >="))
+                                     .Subject;
+
+        List<string> plan = [];
+
+        await WithDbAsync(async db =>
+        {
+            await db.Database.OpenConnectionAsync(TestContext.Current.CancellationToken);
+
+            await using DbCommand explain = db.Database.GetDbConnection().CreateCommand();
+#pragma warning disable CA2100 // The text is Entity Framework's own, with its values still parameters.
+            explain.CommandText = "EXPLAIN QUERY PLAN " + looked.Text;
+#pragma warning restore CA2100
+
+            foreach ((string name, object? value) in looked.Parameters)
+            {
+                DbParameter parameter = explain.CreateParameter();
+                parameter.ParameterName = name;
+                parameter.Value = value;
+                explain.Parameters.Add(parameter);
+            }
+
+            await using DbDataReader reader = await explain.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+
+            while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+            {
+                plan.Add(reader.GetString(3));
+            }
+        });
+
+        plan.Should().ContainSingle().Which.Should().StartWith("SEARCH").And.Contain("IX_PrintJobs_EndedAt");
     }
 
     /// <summary>

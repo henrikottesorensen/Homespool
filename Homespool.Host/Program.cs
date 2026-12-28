@@ -746,7 +746,11 @@ public static class Program
             // writes through Serilog's process-wide static, which is this host's only when it owns it
             // (see OwnsTheStaticLogger above). Every deployment does, so nothing changes there; a host
             // that does not would send its request lines to whoever does.
-            app.UseSerilogRequestLogging(options => options.Logger = app.Services.GetRequiredService<Serilog.ILogger>());
+            app.UseSerilogRequestLogging(options =>
+            {
+                options.Logger = app.Services.GetRequiredService<Serilog.ILogger>();
+                options.GetLevel = Middleware.RequestLogLevel.For;
+            });
 
             // A failure a person meets in a browser is answered with the error page and its trace id;
             // everything machine-facing keeps the bare 500 (ErrorPageScope). Development keeps the

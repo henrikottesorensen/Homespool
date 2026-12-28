@@ -541,6 +541,22 @@ public sealed class FakeGo2Rtc : IAsyncDisposable
                 await AnswerAsync(context, StatusCodes.Status404NotFound, StreamNotFound);
                 break;
 
+            case { HoldsStill: true }:
+                using (CancellationTokenSource asking =
+                           CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, _stopping.Token))
+                {
+                    try
+                    {
+                        await Task.Delay(Timeout.InfiniteTimeSpan, asking.Token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        // The asker gave up, or the sidecar is stopping.
+                    }
+                }
+
+                break;
+
             case { Producing: false }:
                 // A 200 with nothing in it and no content type, which go2rtc gives after about five
                 // seconds of trying the camera. The wait is left out.
@@ -952,13 +968,19 @@ public enum FakeOfferAnswer
 /// MJPEG camera that sent its headers and then went quiet. Only for a camera that is
 /// <paramref name="Producing"/>; one that is not is never connected to stall.
 /// </param>
+/// <param name="HoldsStill">
+/// Whether <c>frame.jpeg</c> is left unanswered until the asker gives up: the seconds go2rtc spends
+/// trying a camera, which every other answer here leaves out. For a test of what is said while a
+/// still is being asked for, which an answer that comes at once would race.
+/// </param>
 public sealed record FakeCamera(IReadOnlySet<string> Codecs,
                                 bool Producing,
                                 FakeOfferAnswer Offer,
                                 bool TablesInStream = true,
                                 bool Garbled = false,
                                 TimeSpan FirstPartDelay = default,
-                                bool Stalls = false)
+                                bool Stalls = false,
+                                bool HoldsStill = false)
 {
     /// <summary>
     /// A USB camera's usual shape: Motion-JPEG, producing - and never watchable over WebRTC, which

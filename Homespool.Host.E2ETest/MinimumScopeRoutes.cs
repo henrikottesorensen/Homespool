@@ -311,11 +311,11 @@ public static class MinimumScopeRoutes
               _ => Get("/api/v1/cameras"),
               HttpStatusCode.OK, ScopeRefusal.EmptyList),
 
-        // A camera sending nothing has no current frame, and a stale one is never served - an answer
-        // from past the gate, and one that does not race the sidecar's first picture.
+        // A camera still being asked has no current frame and has not failed - an answer from past the
+        // gate. Held there, because a first picture or a failure arriving would each change it.
         Route(typeof(CameraController), nameof(CameraController.Frame), null,
               [Capability.ViewCamera],
-              world => world.AddCameraAsync(FakeCamera.H264 with { Producing = false }),
+              world => world.AddCameraStillBeingAskedAsync(),
               world => Get($"/api/v1/cameras/{world.Camera}/frame"),
               HttpStatusCode.NoContent, ScopeRefusal.Forbidden),
 

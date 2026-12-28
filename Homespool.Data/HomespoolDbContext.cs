@@ -711,6 +711,11 @@ public class HomespoolDbContext : IdentityDbContext<HSUser, IdentityRole<long>, 
             // several rows here. "What became of my enqueue" is the lookup this serves.
             entity.HasIndex(e => e.PrintUuid);
 
+            // "Which prints ended since I last looked", across every printer, asked every few seconds
+            // by NotificationWatcher. History is never trimmed, so without this each look reads all of
+            // it.
+            entity.HasIndex(e => e.EndedAt);
+
             // At most one active print per printer, enforced in the database because application code
             // cannot make it atomic - the same partial-index trick TeamMember uses for "exactly one
             // default team per user". Worth having for a reason this branch demonstrated: the

@@ -254,6 +254,15 @@ public sealed class MinimumScopeWorld : IAsyncDisposable
         Camera = added.Uuid;
     }
 
+    /// <summary>A camera whose next still is asked for and never comes.</summary>
+    /// <remarks>Held only once it is added, because adding one takes a still and waits for it.</remarks>
+    public async Task AddCameraStillBeingAskedAsync()
+    {
+        await AddCameraAsync();
+
+        _sidecar.AddCamera(CameraSource, FakeCamera.H264 with { HoldsStill = true });
+    }
+
     /// <summary>A live view of <see cref="Camera"/>, open over the owner's session until the world is disposed.</summary>
     public async Task OpenViewAsync()
     {

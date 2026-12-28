@@ -150,6 +150,10 @@ public class DetailModel : PageModel
 
     public PrinterStatistics Statistics { get; private set; } = null!;
 
+    /// <summary>What the printer last reported, newest first. Read by the full load alone: no poll
+    /// renders it.</summary>
+    public IReadOnlyList<PrinterEvent> RecentEvents { get; private set; } = [];
+
     public bool Connected { get; private set; }
 
     /// <summary>
@@ -835,6 +839,7 @@ public class DetailModel : PageModel
         }
 
         Cameras = await _cameraAccess.ListForPrinterAsync(Statistics.Printer.Id, caller, cancellationToken);
+        RecentEvents = await _printerQueryService.GetRecentEventsForUserAsync(uuid, caller, cancellationToken) ?? [];
 
         await LoadThumbnailAsync(cancellationToken);
         await LoadChartAsync(uuid, caller, cancellationToken);
@@ -1137,13 +1142,15 @@ public class DetailModel : PageModel
             return true;
         }
 
+        // One reading for both, so the hold and what the queue waits on describe the same moment.
+        QueueSnapshot snapshot = await _snapshots.ReadAsync(statistics.Printer.Id, cancellationToken);
+
         // Both of these arrive as keys and are said here, which is the only place that knows who is
         // reading. The loop that recorded the hold had no request to take a culture from.
-        MessageKey? hold = await _historyService.GetHoldReasonAsync(statistics.Printer.Id, caller, cancellationToken);
+        MessageKey? hold = await _historyService.GetHoldReasonAsync(statistics.Printer.Id, snapshot, caller, cancellationToken);
 
         HoldReason = hold is null ? null : _errors.For(hold);
 
-        QueueSnapshot snapshot = await _snapshots.ReadAsync(statistics.Printer.Id, cancellationToken);
         QueueAction decision = QueueRules.Decide(snapshot);
         MessageKey? waiting = QueueWaitDescription.For(decision, snapshot.Head?.FileName);
 

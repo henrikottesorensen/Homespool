@@ -1186,6 +1186,62 @@ public sealed class PrintQueueServiceTests : IDisposable
     }
 
     /// <summary>
+    /// A hold is told as the snapshot has it: one stored after the reading, one lifted since, and one
+    /// replaced by another all say nothing, until a reading that agrees.
+    /// </summary>
+    /// <remarks>
+    /// The page takes the hold's kind and what the queue waits on from the same snapshot, so a sentence
+    /// from a newer row would stand beside a page that knows of no hold, or of a different one.
+    /// </remarks>
+    [Theory]
+    [InlineData(null, PrintHoldReason.InsufficientSpace, null)]
+    [InlineData(PrintHoldReason.InsufficientSpace, null, null)]
+    [InlineData(PrintHoldReason.InsufficientSpace, PrintHoldReason.TransferStopped, null)]
+    [InlineData(PrintHoldReason.InsufficientSpace, PrintHoldReason.InsufficientSpace, "Queue_HoldInsufficientSpace")]
+    public async Task AHoldIsToldOnlyAsTheSnapshotHasIt(PrintHoldReason? read, PrintHoldReason? stored, string? expected)
+    {
+        await using HomespoolDbContext context = await MigratedContextAsync();
+        Printer printer = await SeedAsync(context, CapabilityPresets.Operator);
+        await UploadAsync(context, "large.gcode");
+
+        HSFile file = await context.Files.SingleAsync(TestContext.Current.CancellationToken);
+        context.FilesOnPrinters.Add(new FileOnPrinter
+        {
+            PrinterId = printer.Id,
+            FileId = file.Id,
+            HoldReason = stored,
+            HoldPrinterFreeBytes = 10,
+        });
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        QueueSnapshot snapshot = new(Connected: true, PrinterStatus.Ready,
+                                     new QueueHead(1, file.Id, file.Name, FileHasArrived: false, PrinterPath: null),
+                                     TransferInFlight: false, HoldReason: read);
+
+        MessageKey? hold = await NewHistory(context).GetHoldReasonAsync(
+            printer.Id, snapshot, TestCallers.Scoped(Alice, Capability.ViewPrinter, Capability.ViewQueue),
+            TestContext.Current.CancellationToken);
+
+        hold?.Key.Should().Be(expected);
+        (hold is null).Should().Be(expected is null);
+    }
+
+    /// <summary>Holding a snapshot already is no way past the queue's own permission.</summary>
+    [Fact]
+    public async Task AHoldFromASnapshotIsRefusedToACredentialThatCannotViewTheQueue()
+    {
+        await using HomespoolDbContext context = await MigratedContextAsync();
+        Printer printer = await SeedAsync(context, CapabilityPresets.Operator);
+        QueueSnapshot snapshot = new(Connected: true, PrinterStatus.Ready, Head: null, TransferInFlight: false);
+
+        Func<Task> ask = () => NewHistory(context).GetHoldReasonAsync(printer.Id, snapshot,
+                                                                      TestCallers.Scoped(Alice, Capability.ViewPrinter),
+                                                                      TestContext.Current.CancellationToken);
+
+        (await ask.Should().ThrowAsync<CredentialScopeDeniedException>()).Which.Missing.Should().Be(Capability.ViewQueue);
+    }
+
+    /// <summary>
     /// The front page's "3 queued", counted per printer in one query.
     /// </summary>
     /// <remarks>

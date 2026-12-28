@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -10,7 +11,9 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
@@ -216,7 +219,12 @@ public sealed class DetailModelTests : IDisposable
                                 users)
         {
             PageContext = IdentityTestHarness.NewPageContext(httpContext),
+
+            // What a handler answering with a partial builds its view data from.
+            MetadataProvider = new EmptyModelMetadataProvider(),
         };
+
+        model.PageContext.ViewData = new ViewDataDictionary(model.MetadataProvider, model.ModelState);
 
         return (model, user, team, connectionRegistry, users);
     }
@@ -1165,8 +1173,96 @@ public sealed class DetailModelTests : IDisposable
         result.Should().BeOfType<PageResult>();
         model.Statistics.Printer.Id.Should().Be(printer.Id);
         model.Statistics.LiveState.Should().BeNull();
-        model.Statistics.RecentSamples.Should().BeEmpty();
-        model.Statistics.RecentEvents.Should().BeEmpty();
+        model.RecentEvents.Should().BeEmpty();
+    }
+
+    /// <summary>The page lists what the printer last reported, and a poll does not read it.</summary>
+    [Fact]
+    public async Task TheRecentEventsAreReadForThePageAndForNoPoll()
+    {
+        // Arrange
+        await using HomespoolDbContext context = await MigratedContextAsync();
+        (DetailModel model, _, Team team, _) = await NewModelAsync(context);
+
+        Printer printer = NewPrinter(team.Id);
+        context.Printers.Add(printer);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        context.PrinterEvents.Add(new PrinterEvent
+        {
+            PrinterId = printer.Id,
+            Timestamp = DateTimeOffset.UtcNow,
+            EventType = PrinterEventType.Finished,
+            Status = PrinterStatus.Finished,
+        });
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        // Act and assert
+        await model.OnGetStatusAsync(printer.Uuid, CancellationToken.None);
+        model.RecentEvents.Should().BeEmpty();
+
+        await model.OnGetAsync(printer.Uuid, CancellationToken.None);
+        model.RecentEvents.Should().ContainSingle().Which.EventType.Should().Be(PrinterEventType.Finished);
+    }
+
+    /// <summary>
+    /// A poll reads neither the telemetry nor the events a printer has stored, and reads the queue and
+    /// what is known of its head once - with the queue's own region reading the list it shows besides.
+    /// </summary>
+    /// <remarks>
+    /// The three regions each poll every few seconds for as long as the page is open, so what one of
+    /// them reads is paid for all day. None of it changes what is rendered, so nothing else here would
+    /// notice it coming back.
+    /// </remarks>
+    [Theory]
+    [InlineData("Status", 1)]
+    [InlineData("Plate", 1)]
+    [InlineData("Queue", 2)]
+    public async Task APollReadsNoHistoryAndTheQueueOnce(string region, int queueReads)
+    {
+        // Arrange
+        using SeenCommands commands = SeenCommands.On(_databasePath);
+        await using HomespoolDbContext context = await MigratedContextAsync();
+        (DetailModel model, HSUser user, Team team, _) = await NewModelAsync(context);
+
+        Printer printer = NewPrinter(team.Id);
+        HSFile file = new() { Type = FileType.GCode, UserId = user.Id, Name = "benchy.gcode", Size = 1024 };
+        context.Printers.Add(printer);
+        context.Files.Add(file);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        context.QueuedPrints.Add(new QueuedPrint
+        {
+            PrintUuid = Guid.NewGuid(),
+            PrinterId = printer.Id,
+            FileId = file.Id,
+            QueuedByUserId = user.Id,
+            Position = 1,
+            QueuedByScope = CapabilitySet.Format(CapabilitySet.Everything),
+        });
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        int before = commands.All.Count;
+
+        // Act
+        IActionResult result = region switch
+        {
+            "Status" => await model.OnGetStatusAsync(printer.Uuid, CancellationToken.None),
+            "Plate" => await model.OnGetPlateAsync(printer.Uuid, CancellationToken.None),
+            _ => await model.OnGetQueueAsync(printer.Uuid, CancellationToken.None),
+        };
+
+        // Assert
+        result.Should().BeOfType<PartialViewResult>();
+
+        List<SeenCommand> polled = [.. commands.All.Skip(before)];
+        polled.Should().Contain(command => command.Text.Contains("\"PrinterLiveStates\""),
+                                "the telemetry database has to have been heard for its silence to mean anything");
+        polled.Should().NotContain(command => command.Text.Contains("\"TelemetrySamples\"") ||
+                                               command.Text.Contains("\"PrinterEvents\""));
+        polled.Where(command => command.Text.Contains("FROM \"QueuedPrints\"")).Should().HaveCount(queueReads);
+        polled.Should().ContainSingle(command => command.Text.Contains("FROM \"FilesOnPrinters\""),
+                                      "nothing holds the queue, so there is no hold to read the details of");
     }
 
     [Fact]

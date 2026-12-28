@@ -277,26 +277,62 @@ public class PrintHistoryService
     /// </remarks>
     public async Task<MessageKey?> GetHoldReasonAsync(int printerId, Caller caller, CancellationToken cancellationToken)
     {
+        // Ahead of the reading, so a caller who may not see the queue is refused before it is read.
         await _access.RequireAsync(printerId, caller, Capability.ViewQueue, cancellationToken);
 
-        // The file comes with it because a compatibility hold has no (file, printer) row to read a
-        // name from: it can stop a queue before anything has ever been sent to the printer.
-        QueuedPrint? head = await _dbContext.QueuedPrints
-                                            .AsNoTracking()
-                                            .Include(queued => queued.File)
-                                            .Where(queued => queued.PrinterId == printerId)
-                                            .OrderBy(queued => queued.Position)
-                                            .ThenBy(queued => queued.Id)
-                                            .FirstOrDefaultAsync(cancellationToken);
+        QueueSnapshot snapshot = await _snapshots.ReadAsync(printerId, cancellationToken);
 
-        if (head is null)
+        return await GetHoldReasonAsync(printerId, snapshot, caller, cancellationToken);
+    }
+
+    /// <summary>
+    /// The same answer from a snapshot of this printer's queue the caller has already read, for a
+    /// page that shows both.
+    /// </summary>
+    /// <param name="printerId">The printer the snapshot was read for.</param>
+    /// <param name="snapshot">Its queue, as <see cref="QueueSnapshotReader"/> read it.</param>
+    /// <param name="caller">Who is asking.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    public async Task<MessageKey?> GetHoldReasonAsync(int printerId,
+                                                      QueueSnapshot snapshot,
+                                                      Caller caller,
+                                                      CancellationToken cancellationToken)
+    {
+        await _access.RequireAsync(printerId, caller, Capability.ViewQueue, cancellationToken);
+
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        QueueHead? head = snapshot.Head;
+
+        // The loop's own answer, so the banner cannot say "nothing is in the way" while the queue
+        // refuses to move - nor name a hold the rest of the page was not told of. Undefined is not a
+        // hold, and neither is null.
+        PrintHoldReason? reason = snapshot.HoldReason;
+
+        if (head is null || reason is null or PrintHoldReason.Undefined)
         {
             return null;
         }
 
+        // These need only the file's name, and take it from the head because they can stop a queue
+        // before anything has been sent to the printer.
+        if (reason is PrintHoldReason.AbrasiveFilamentNeedsHardenedNozzle or
+            PrintHoldReason.IncompatiblePrinterModel)
+        {
+            return MessageKey.For(reason == PrintHoldReason.AbrasiveFilamentNeedsHardenedNozzle ?
+                                      "Queue_HoldAbrasiveFilament" :
+                                      "Queue_HoldIncompatibleModel",
+                                  head.FileName);
+        }
+
+        // Every other hold is stored, and the columns beside it are the numbers and words its sentence
+        // carries. Matched on the reason as well, because they belong to that hold alone: one lifted or
+        // replaced since the snapshot says nothing until the next reading, rather than a wrong number.
         var hold = await _dbContext.FilesOnPrinters
                                    .AsNoTracking()
-                                   .Where(row => row.PrinterId == printerId && row.FileId == head.FileId)
+                                   .Where(row => row.PrinterId == printerId &&
+                                                 row.FileId == head.FileId &&
+                                                 row.HoldReason == reason)
                                    .Select(row => new
                                    {
                                        row.HoldReason,
@@ -311,20 +347,6 @@ public class PrintHistoryService
                                        OurBytes = row.File!.Size,
                                    })
                                    .SingleOrDefaultAsync(cancellationToken);
-
-        // The loop's own answer, so the banner cannot say "nothing is in the way" while the queue
-        // refuses to move. The stored columns above still supply the numbers the space and name
-        // sentences carry; the compatibility ones need only the file's name.
-        PrintHoldReason? reason = (await _snapshots.ReadAsync(printerId, cancellationToken)).HoldReason;
-
-        if (reason is PrintHoldReason.AbrasiveFilamentNeedsHardenedNozzle or
-            PrintHoldReason.IncompatiblePrinterModel)
-        {
-            return MessageKey.For(reason == PrintHoldReason.AbrasiveFilamentNeedsHardenedNozzle ?
-                                      "Queue_HoldAbrasiveFilament" :
-                                      "Queue_HoldIncompatibleModel",
-                                  hold?.FileName ?? head.File?.Name ?? string.Empty);
-        }
 
         return hold?.HoldReason switch
         {
@@ -370,8 +392,8 @@ public class PrintHistoryService
 
             PrintHoldReason.PrinterPathUnknown => MessageKey.For("Queue_HoldPrinterPathUnknown", hold.FileName),
 
-            // Undefined is not a hold, and neither is null. Both answer "nothing is in the way"
-            // rather than inventing a sentence for a value nothing writes.
+            // Lifted since the snapshot, or a value with no sentence of its own: nothing is said rather
+            // than invented.
             _ => null,
         };
     }

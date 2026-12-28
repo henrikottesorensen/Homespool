@@ -310,7 +310,7 @@ public sealed class PrinterQueryServiceTests : IDisposable
               .ThrowAsync<CredentialScopeDeniedException>("and a UUID naming nothing answers the same way");
     }
 
-    /// <summary>As <see cref="GetPrinterWithStateForUserAsyncRefusesACredentialThatCannotView"/>, for the detail page's history.</summary>
+    /// <summary>As <see cref="GetPrinterWithStateForUserAsyncRefusesACredentialThatCannotView"/>, for the detail page.</summary>
     [Fact]
     public async Task GetPrinterStatisticsForUserAsyncRefusesACredentialThatCannotView()
     {
@@ -607,10 +607,9 @@ public sealed class PrinterQueryServiceTests : IDisposable
         statistics.Should().BeNull();
     }
 
-    /// <summary>A printer with no telemetry yet returns a null live state and empty history,
-    /// not an exception.</summary>
+    /// <summary>A printer with no telemetry yet returns a null live state, not an exception.</summary>
     [Fact]
-    public async Task GetPrinterStatisticsForUserAsyncReturnsEmptyHistoryForAPrinterWithNoTelemetryYet()
+    public async Task GetPrinterStatisticsForUserAsyncReturnsNoLiveStateForAPrinterWithNoTelemetryYet()
     {
         // Arrange
         await using HomespoolDbContext context = await MigratedContextAsync();
@@ -627,13 +626,11 @@ public sealed class PrinterQueryServiceTests : IDisposable
         // Assert
         statistics.Should().NotBeNull();
         statistics!.LiveState.Should().BeNull();
-        statistics.RecentSamples.Should().BeEmpty();
-        statistics.RecentEvents.Should().BeEmpty();
     }
 
-    /// <summary>Live state, samples and events are all returned, samples and events newest first.</summary>
+    /// <summary>The live state comes with the printer.</summary>
     [Fact]
-    public async Task GetPrinterStatisticsForUserAsyncReturnsLiveStateAndHistoryNewestFirst()
+    public async Task GetPrinterStatisticsForUserAsyncReturnsTheLiveState()
     {
         // Arrange
         await using HomespoolDbContext context = await MigratedContextAsync();
@@ -649,74 +646,93 @@ public sealed class PrinterQueryServiceTests : IDisposable
             Progress = 42,
         });
 
-        DateTimeOffset now = DateTimeOffset.UtcNow;
-        context.TelemetrySamples.AddRange(
-            new TelemetrySample
-                { PrinterId = printer.Id, Timestamp = now.AddMinutes(-2), Status = PrinterStatus.Printing, Progress = 40 },
-            new TelemetrySample { PrinterId = printer.Id, Timestamp = now, Status = PrinterStatus.Printing, Progress = 42 });
-        context.PrinterEvents.AddRange(
-            new PrinterEvent
-            {
-                PrinterId = printer.Id, Timestamp = now.AddMinutes(-1), EventType = PrinterEventType.Info, Status = PrinterStatus.Printing,
-            },
-            new PrinterEvent
-            {
-                PrinterId = printer.Id, Timestamp = now, EventType = PrinterEventType.Finished, Status = PrinterStatus.Printing,
-                Reason = "No print to pause",
-            });
-
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         // Act
         PrinterStatistics? statistics =
-            await new PrinterQueryService(context, TestTelemetryContext.For(context), new PrinterAccessService(context, NullLogger<PrinterAccessService>.Instance), new TeamCapabilityLookup(context), TimeProvider.System)
-                .GetPrinterStatisticsForUserAsync(printer.Uuid, TestCallers.Scoped(1, Capability.ViewPrinter),
-                                                  CancellationToken.None);
+            await NewService(context).GetPrinterStatisticsForUserAsync(printer.Uuid,
+                                                                      TestCallers.Scoped(1, Capability.ViewPrinter),
+                                                                      CancellationToken.None);
 
         // Assert
         statistics.Should().NotBeNull();
-        statistics!.LiveState.Should().NotBeNull();
+        statistics!.Printer.Id.Should().Be(printer.Id);
         statistics.LiveState!.Progress.Should().Be(42);
-
-        statistics.RecentSamples.Should().HaveCount(2);
-        statistics.RecentSamples[0].Progress.Should().Be(42, "newest first");
-        statistics.RecentSamples[1].Progress.Should().Be(40);
-
-        statistics.RecentEvents.Should().HaveCount(2);
-        statistics.RecentEvents[0].EventType.Should().Be(PrinterEventType.Finished, "newest first");
-        statistics.RecentEvents[0].Reason.Should().Be("No print to pause");
-        statistics.RecentEvents[1].EventType.Should().Be(PrinterEventType.Info);
     }
 
-    /// <summary>More rows exist than the display cap - only the newest RecentSampleCount survive.</summary>
+    // ---------- GetRecentEventsForUserAsync ----------
+
+    /// <summary>Newest first, of this printer alone, and no more than the page lists.</summary>
     [Fact]
-    public async Task GetPrinterStatisticsForUserAsyncCapsTheSampleCountAtFifty()
+    public async Task GetRecentEventsForUserAsyncReturnsTheNewestTwentyOfThisPrinterFirst()
     {
         // Arrange
         await using HomespoolDbContext context = await MigratedContextAsync();
 
         TeamMember membership = await AddTeamAsync(context, userId: 1, CapabilityPresets.Manager);
         Printer printer = await AddPrinterAsync(context, membership.TeamId);
+        Printer another = await AddPrinterAsync(context, membership.TeamId);
 
         DateTimeOffset now = DateTimeOffset.UtcNow;
-        for (int i = 0; i < 60; i++)
+
+        for (int i = 0; i < 25; i++)
         {
-            context.TelemetrySamples.Add(new TelemetrySample
-            {
-                PrinterId = printer.Id, Timestamp = now.AddSeconds(-i), Status = PrinterStatus.Printing, Progress = i,
-            });
+            context.PrinterEvents.Add(NewEvent(printer.Id, now.AddSeconds(-i), $"{i} seconds ago"));
         }
 
+        context.PrinterEvents.Add(NewEvent(another.Id, now.AddMinutes(1), "another printer's"));
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         // Act
-        PrinterStatistics? statistics =
-            await new PrinterQueryService(context, TestTelemetryContext.For(context), new PrinterAccessService(context, NullLogger<PrinterAccessService>.Instance), new TeamCapabilityLookup(context), TimeProvider.System)
-                .GetPrinterStatisticsForUserAsync(printer.Uuid, TestCallers.Scoped(1, Capability.ViewPrinter),
-                                                  CancellationToken.None);
+        IReadOnlyList<PrinterEvent>? events =
+            await NewService(context).GetRecentEventsForUserAsync(printer.Uuid,
+                                                                 TestCallers.Scoped(1, Capability.ViewPrinter),
+                                                                 CancellationToken.None);
 
         // Assert
-        statistics!.RecentSamples.Should().HaveCount(50);
-        statistics.RecentSamples[0].Progress.Should().Be(0, "the most recent (i=0, latest timestamp) sample must survive the cap");
+        events.Should().NotBeNull();
+        events!.Select(printerEvent => printerEvent.Reason)
+               .Should().Equal(Enumerable.Range(0, 20).Select(i => $"{i} seconds ago"));
+    }
+
+    /// <summary>
+    /// A printer the caller may not read answers as one that does not exist, and a credential that
+    /// cannot view printers is refused before anything is looked up.
+    /// </summary>
+    [Fact]
+    public async Task GetRecentEventsForUserAsyncTellsNothingToACallerWhoCannotSeeThePrinter()
+    {
+        // Arrange
+        await using HomespoolDbContext context = await MigratedContextAsync();
+
+        TeamMember someoneElses = await AddTeamAsync(context, userId: 2, CapabilityPresets.Manager);
+        Printer printer = await AddPrinterAsync(context, someoneElses.TeamId);
+
+        context.PrinterEvents.Add(NewEvent(printer.Id, DateTimeOffset.UtcNow, "theirs"));
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        PrinterQueryService service = NewService(context);
+        Caller viewing = TestCallers.Scoped(1, Capability.ViewPrinter);
+
+        // Act and assert
+        (await service.GetRecentEventsForUserAsync(printer.Uuid, viewing, CancellationToken.None)).Should().BeNull();
+        (await service.GetRecentEventsForUserAsync(Guid.NewGuid(), viewing, CancellationToken.None)).Should().BeNull();
+
+        await service.Awaiting(it => it.GetRecentEventsForUserAsync(printer.Uuid,
+                                                                    TestCallers.Scoped(2, Capability.ViewQueue),
+                                                                    CancellationToken.None))
+                     .Should().ThrowAsync<CredentialScopeDeniedException>();
+    }
+
+    private static PrinterEvent NewEvent(int printerId, DateTimeOffset at, string reason)
+    {
+        return new PrinterEvent
+        {
+            PrinterId = printerId,
+            Timestamp = at,
+            EventType = PrinterEventType.Info,
+            Status = PrinterStatus.Idle,
+            Reason = reason,
+        };
     }
 }

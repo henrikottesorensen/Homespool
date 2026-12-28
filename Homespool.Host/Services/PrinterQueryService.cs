@@ -25,10 +25,8 @@ namespace Homespool.Host.Services;
 /// </summary>
 public class PrinterQueryService
 {
-    /// <summary>Rows shown on the printer detail page - a display choice, not a protocol knob, so
-    /// fixed constants rather than a config option.</summary>
-    private const int RecentSampleCount = 50;
-
+    /// <summary>Rows shown on the printer detail page - a display choice, not a protocol knob, so a
+    /// fixed constant rather than a config option.</summary>
     private const int RecentEventCount = 20;
 
     /// <summary>
@@ -355,10 +353,14 @@ public class PrinterQueryService
     }
 
     /// <summary>
-    /// A printer's live state plus recent telemetry/event history, for the detail page. Same
+    /// A printer and its live state, for the detail page and every one of its polls. Same
     /// "doesn't exist or caller can't even read it" rule as <see cref="GetPrinterForUserAsync"/> -
     /// both cases return <c>null</c> so a 404 never confirms a UUID belongs to someone else's team.
     /// </summary>
+    /// <remarks>
+    /// No history comes with it: an open page asks for this about once a second, and only the page
+    /// itself lists events. See <see cref="GetRecentEventsForUserAsync"/>.
+    /// </remarks>
     /// <exception cref="CredentialScopeDeniedException">The credential's scope does not name <see cref="Capability.ViewPrinter"/>.</exception>
     public async Task<PrinterStatistics?> GetPrinterStatisticsForUserAsync(Guid uuid,
                                                                            Caller caller,
@@ -384,21 +386,34 @@ public class PrinterQueryService
                                                       .AsNoTracking()
                                                       .SingleOrDefaultAsync(s => s.PrinterId == printer.Id, cancellationToken);
 
-        List<TelemetrySample> samples = await _telemetry.TelemetrySamples
-                                                        .AsNoTracking()
-                                                        .Where(s => s.PrinterId == printer.Id)
-                                                        .OrderByDescending(s => s.Timestamp)
-                                                        .Take(RecentSampleCount)
-                                                        .ToListAsync(cancellationToken);
+        return new PrinterStatistics(printer, liveState);
+    }
 
-        List<PrinterEvent> events = await _telemetry.PrinterEvents
-                                                    .AsNoTracking()
-                                                    .Where(e => e.PrinterId == printer.Id)
-                                                    .OrderByDescending(e => e.Timestamp)
-                                                    .Take(RecentEventCount)
-                                                    .ToListAsync(cancellationToken);
+    /// <summary>
+    /// The newest events a printer reported, newest first, for the detail page's list. Null for a
+    /// printer that does not exist or that the caller cannot read, as everything else here answers.
+    /// </summary>
+    /// <exception cref="CredentialScopeDeniedException">The credential's scope does not name <see cref="Capability.ViewPrinter"/>.</exception>
+    public async Task<IReadOnlyList<PrinterEvent>?> GetRecentEventsForUserAsync(Guid uuid,
+                                                                                Caller caller,
+                                                                                CancellationToken cancellationToken)
+    {
+        // Ahead of the lookup for the reason GetPrinterWithStateForUserAsync gives.
+        CredentialScope.Require(caller, Capability.ViewPrinter);
 
-        return new PrinterStatistics(printer, liveState, samples, events);
+        Printer? printer = await GetPrinterForUserAsync(uuid, caller, cancellationToken);
+
+        if (printer is null)
+        {
+            return null;
+        }
+
+        return await _telemetry.PrinterEvents
+                               .AsNoTracking()
+                               .Where(e => e.PrinterId == printer.Id)
+                               .OrderByDescending(e => e.Timestamp)
+                               .Take(RecentEventCount)
+                               .ToListAsync(cancellationToken);
     }
 
     /// <summary>
@@ -547,9 +562,7 @@ public sealed record PrinterWithState(
     Team? Team = null);
 
 /// <summary>Result of <see cref="PrinterQueryService.GetPrinterStatisticsForUserAsync"/> - a
-/// printer's live state plus recent history, newest first.</summary>
+/// printer and its live state.</summary>
 public sealed record PrinterStatistics(
     Printer Printer,
-    PrinterLiveState? LiveState,
-    IReadOnlyList<TelemetrySample> RecentSamples,
-    IReadOnlyList<PrinterEvent> RecentEvents);
+    PrinterLiveState? LiveState);

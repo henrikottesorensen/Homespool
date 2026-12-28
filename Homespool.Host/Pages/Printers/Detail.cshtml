@@ -542,7 +542,7 @@
 <details class="printer-archive">
     <summary>@Localiser["Printers_RecentEvents"]</summary>
 
-    @if (Model.Statistics.RecentEvents.Count == 0)
+    @if (Model.RecentEvents.Count == 0)
     {
         <p>@Localiser["Printers_NoEvents"]</p>
     }
@@ -558,7 +558,7 @@
                 </tr>
             </thead>
             <tbody>
-            @foreach (var printerEvent in Model.Statistics.RecentEvents)
+            @foreach (var printerEvent in Model.RecentEvents)
             {
                 <tr>
                     <td>@printerEvent.Timestamp</td>

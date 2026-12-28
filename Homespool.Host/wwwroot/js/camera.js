@@ -206,8 +206,21 @@
             caption("");
         }
 
+        // Hidden, and put back to what it says before anything is known: camera-live.js shows this
+        // same element while it connects and when it hands the panel back, and a camera that once
+        // failed would otherwise come back to it reading "not answering", address and all.
         function hideStatus() {
             status.classList.add("d-none");
+            resetStatus();
+        }
+
+        // The words only, not whether they show.
+        function resetStatus() {
+            statusText.textContent = view.dataset.labelCapturing;
+
+            if (hint) {
+                hint.classList.add("d-none");
+            }
         }
 
         function poll() {
@@ -340,6 +353,10 @@
         // manages to, what comes back is a still whose age is still being judged by the rule below.
         view.addEventListener("camera-live-started", function () {
             yielded = true;
+
+            // The live view shows the status while it connects, as "capturing" - which a camera that
+            // was not answering a moment ago must not still say.
+            resetStatus();
         });
 
         view.addEventListener("camera-live-stopped", function () {

@@ -137,6 +137,53 @@ public sealed class CameraStillTests(Browsers browsers)
     }
 
     /// <summary>
+    /// A camera that comes back leaves nothing of its failure behind in the status, though the status
+    /// is hidden: the live view shows that same element while it connects and when it hands the panel
+    /// back, and a working camera would otherwise read "not answering" there, address and all.
+    /// </summary>
+    [Theory]
+    [InlineData(Browsers.Chromium)]
+    [InlineData(Browsers.WebKit)]
+    public async Task ACameraThatComesBackLeavesNoFailureInItsStatus(string engine)
+    {
+        await using CameraScenario scenario = await CameraScenario.OpenAsync(
+            browsers, engine, "still-back", FakeCamera.Jpeg with { Producing = false }, locale: "da-DK");
+
+        ILocator text = scenario.Page.Locator(".camera-status-text");
+        ILocator hint = scenario.Page.Locator(".camera-status-hint");
+        await Expect(text).ToHaveTextAsync(await scenario.StatusLabelAsync("not-answering"), new() { Timeout = 10_000 });
+        await Expect(hint).ToBeVisibleAsync();
+
+        scenario.Host.Sidecar.AddCamera(scenario.Source, FakeCamera.Jpeg);
+
+        await Expect(scenario.Image).ToBeVisibleAsync(new() { Timeout = 15_000 });
+        await Expect(text).ToHaveTextAsync(await scenario.StatusLabelAsync("capturing"));
+        await Expect(hint).ToHaveClassAsync(new Regex(@"\bd-none\b"));
+    }
+
+    /// <summary>
+    /// Live view starting on a camera that is not answering finds the status saying "capturing", which
+    /// is what it shows while it connects - not the failure, and not its address.
+    /// </summary>
+    [Theory]
+    [InlineData(Browsers.Chromium)]
+    [InlineData(Browsers.WebKit)]
+    public async Task LiveViewStartingFindsTheStatusCapturing(string engine)
+    {
+        await using CameraScenario scenario = await CameraScenario.OpenAsync(
+            browsers, engine, "still-live-reset", FakeCamera.Jpeg with { Producing = false }, locale: "da-DK");
+
+        ILocator text = scenario.Page.Locator(".camera-status-text");
+        await Expect(text).ToHaveTextAsync(await scenario.StatusLabelAsync("not-answering"), new() { Timeout = 10_000 });
+
+        // What camera-live.js tells the poller when it takes the panel over.
+        await scenario.View.DispatchEventAsync("camera-live-started");
+
+        await Expect(text).ToHaveTextAsync(await scenario.StatusLabelAsync("capturing"));
+        await Expect(scenario.Page.Locator(".camera-status-hint")).ToHaveClassAsync(new Regex(@"\bd-none\b"));
+    }
+
+    /// <summary>
     /// A picture with no caption beside it keeps refreshing - the front page's drop dialog, whose view
     /// arrives after load. Writing its age to a caption that is not there threw at the end of the first
     /// poll, before the next was scheduled, and that picture never changed again.

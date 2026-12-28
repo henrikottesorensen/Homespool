@@ -234,12 +234,13 @@ public sealed class CameraFrameCache
         private DateTimeOffset? _failedAt;
 
         /// <summary>
-        /// When the last attempt failed; cleared by the next one that succeeds. Read outside the
-        /// lock by <see cref="FailedAt"/>, for the same reason as <see cref="Frame"/>.
+        /// When the last attempt failed; cleared by the next one that succeeds. Read by
+        /// <see cref="CameraFrameCache.FailedAt"/> while a refresh may be writing it.
         /// </summary>
         /// <remarks>
-        /// A nullable struct cannot be read or written atomically, so it goes through
-        /// <see cref="Gate"/> rather than <see cref="Volatile"/>.
+        /// Unlike <see cref="Frame"/>, which is a reference and can be published with
+        /// <see cref="Volatile"/>, a nullable struct cannot be read or written atomically, so every
+        /// access takes <see cref="Gate"/>.
         /// </remarks>
         public DateTimeOffset? FailedAt
         {

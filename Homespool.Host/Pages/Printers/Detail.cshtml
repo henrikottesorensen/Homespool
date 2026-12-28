@@ -166,7 +166,7 @@
                        without iOS taking it fullscreen; there is no audio track to lose. *@
                     <video class="camera-live-video w-100 h-100 object-fit-contain d-none"
                            autoplay muted playsinline></video>
-                    <div class="camera-status d-flex flex-column align-items-center justify-content-center text-center text-body-secondary small">
+                    <div class="camera-status d-flex flex-column align-items-center justify-content-center text-center text-body-secondary small px-2">
                         <span class="camera-status-text">@Localiser["Cameras_Capturing"]</span>
                         @* Shown only once the server says the camera was asked and did not answer.
                            A network camera's address is the usual reason - a DHCP lease that moved
@@ -176,7 +176,7 @@
                         @if (!CameraSourcePolicy.IsLocalDevice(camera.Source))
                         {
                             <span class="camera-status-hint d-none mt-1">
-                                <span class="d-block">@Localiser["Cameras_NotAnsweringAddress", CameraSourceDisplay.AddressOnly(camera.Source)]</span>
+                                <span class="d-block text-break">@Localiser["Cameras_NotAnsweringAddress", CameraSourceDisplay.AddressOnly(camera.Source)]</span>
                                 <a asp-page="/Cameras/Index" asp-route-edit="@camera.Uuid">@Localiser["Cameras_ChangeAddress"]</a>
                             </span>
                         }

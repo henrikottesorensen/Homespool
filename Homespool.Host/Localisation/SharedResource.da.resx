@@ -1441,7 +1441,7 @@
     <value>Adresse: {0}</value>
   </data>
   <data name="Cameras_ChangeAddress" xml:space="preserve">
-    <value>Ret adressen</value>
+    <value>Skift adressen</value>
   </data>
   <data name="Cameras_WatchLive" xml:space="preserve">
     <value>Se live</value>

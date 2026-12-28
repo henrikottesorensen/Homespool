@@ -47,6 +47,18 @@ public class RequestLogLevelTests
                        .Should().Be(LogEventLevel.Error);
     }
 
+    /// <summary>
+    /// A request no endpoint matched, or one a middleware answered first, has no metadata to read.
+    /// </summary>
+    [Fact]
+    public void ABadGatewayWithNoEndpointIsAnError()
+    {
+        DefaultHttpContext context = new();
+        context.Response.StatusCode = StatusCodes.Status502BadGateway;
+
+        RequestLogLevel.For(context, 0, null).Should().Be(LogEventLevel.Error);
+    }
+
     [Theory]
     [InlineData(StatusCodes.Status200OK)]
     [InlineData(StatusCodes.Status204NoContent)]

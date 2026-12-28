@@ -33,7 +33,8 @@ normal pace, to see that.
 - **The attacker's rows during the blast are its throughput.** Stored samples are one per telemetry
   message while `Storage:MinimumSampleIntervalSeconds` is 0, as it is by default.
 - **Rows from the attacker in the after window are its backlog.** The bytes it had already sent are
-  still read after the process dies, at whatever rate the socket's message budget allows.
+  still read after the process dies, at whatever rate the socket's message budget allows, until the
+  socket has been over its budget for `PrusaConnect:MessageFloodTimeoutSeconds` and is closed.
 
 ## What it found (2026-09-23)
 
@@ -54,9 +55,16 @@ the writer dropped under a hundred thousand, and the victim lost nothing. Where 
 default a budget stops protecting other printers depends on how fast the writer drains, which on a
 Raspberry Pi has not been measured.
 
-The budget has a cost it does not hide: **a dead sender's backlog is drained at the budget's pace.**
-After the attacker was killed, its bytes already in flight were still being read at 5 a second when
-the rig stopped the server, 425 seconds later. The victim was unaffected throughout.
+**A dead sender's backlog is drained at the budget's pace until the flood timeout closes it.** Before
+there was a timeout, the bytes a killed attacker already had in flight were still being read at 5 a
+second when the rig stopped the server, 425 seconds later. With the timeout set to 20 seconds they
+stopped 20 seconds after the attacker went over its budget. To see that without waiting out the
+default of 120:
+
+```bash
+AFTER_SECONDS=35 EXTRA_ENV="PrusaConnect__MessageFloodTimeoutSeconds=20" \
+    ./tools/fairness/fairness-rig.sh
+```
 
 To compare against no budget at all, lift it out of reach (the settings allow up to a million):
 

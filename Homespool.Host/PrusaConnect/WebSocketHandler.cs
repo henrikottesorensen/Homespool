@@ -21,18 +21,21 @@ public class WebSocketHandler
     private readonly MessageDispatcher _dispatcher;
     private readonly PrusaConnectOptions _options;
     private readonly PrinterWireComplaints _complaints;
+    private readonly PrinterFloodTimeouts _floodTimeouts;
     private readonly TimeProvider _timeProvider;
 
     public WebSocketHandler(ILogger<WebSocketHandler> logger,
                             MessageDispatcher dispatcher,
                             IOptionsMonitor<PrusaConnectOptions> options,
                             PrinterWireComplaints complaints,
+                            PrinterFloodTimeouts floodTimeouts,
                             TimeProvider timeProvider)
     {
         _logger = logger;
         _dispatcher = dispatcher;
         _options = options.CurrentValue;
         _complaints = complaints;
+        _floodTimeouts = floodTimeouts;
         _timeProvider = timeProvider;
     }
 
@@ -55,6 +58,8 @@ public class WebSocketHandler
     /// <exception cref="PrinterMessageTooLargeException">A document stayed incomplete past
     /// <see cref="PrusaConnectOptions.MaxIncomingMessageBytes"/>. Also a protocol violation: an
     /// incomplete document is buffered, but not for ever.</exception>
+    /// <exception cref="PrinterFloodException">The printer stayed over its message budget for longer
+    /// than its flood timeout.</exception>
     /// <remarks>
     /// <c>virtual</c> only so tests can substitute an end for the read loop - throwing, or returning
     /// - without a socket to produce one. Same seam as <c>RecordingMessageDispatcher</c>'s.
@@ -114,6 +119,30 @@ public class WebSocketHandler
                     {
                         _complaints.OverBudget(printerId, wait, _options.MessagesPerSecond, _options.MessageBurst);
                         await Task.Delay(wait, _timeProvider, cancellationToken);
+
+                        // The wait caps the rate but does not end the connection, and a sender that has
+                        // since gone leaves a backlog that would drain at that rate for hours, with its
+                        // printer's last state pinned meanwhile. Read after the delay, so the time
+                        // includes the wait just taken. The limit is asked for here and not once per
+                        // connection, because a connection outlives the day its printer's earlier
+                        // closes are remembered for. Zero never closes.
+                        TimeSpan flooding = budget.OverBudgetFor;
+                        TimeSpan floodTimeout = _floodTimeouts.For(printerId, _options.MessageFloodTimeout);
+
+                        if (floodTimeout > TimeSpan.Zero && flooding > floodTimeout)
+                        {
+                            _floodTimeouts.Closed(printerId);
+                            _logger.LogWarning(
+                                "Printer {PrinterId} stayed over its message budget for {FloodingSeconds:F1}s, and its " +
+                                "limit was {LimitSeconds:F0}s; closing the connection. Its next limit is " +
+                                "{NextLimitSeconds:F0}s (PrusaConnect:MessageFloodTimeoutSeconds is the first).",
+                                printerId,
+                                flooding.TotalSeconds,
+                                floodTimeout.TotalSeconds,
+                                _floodTimeouts.For(printerId, _options.MessageFloodTimeout).TotalSeconds);
+
+                            throw new PrinterFloodException(printerId, flooding, _options.MessagesPerSecond);
+                        }
                     }
 
                     // The one parse this document gets, over exactly the bytes the scanner found.

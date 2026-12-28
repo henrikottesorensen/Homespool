@@ -13,8 +13,8 @@ namespace Homespool.Host.PrusaConnect;
 /// <b>Waiting, never refusing.</b> The socket's read loop reads straight from the socket, so a loop
 /// that waits stops reading and the sender's own TCP window fills: a printer over its budget is
 /// slowed, loses nothing, and keeps its order, and nothing piles up here while it waits. Refusing
-/// instead would drop the one printer's own events, and closing the connection would only be
-/// retried.
+/// instead would drop the one printer's own events. The caller closes a connection that stays over
+/// its budget for too long; <see cref="OverBudgetFor"/> is what tells it.
 /// </para>
 /// <para>
 /// <b>Why a budget at all:</b> every printer's telemetry and events share one bounded channel into
@@ -35,6 +35,7 @@ public sealed class MessageBudget
     private readonly double _burst;
     private double _tokens;
     private long _refilledAt;
+    private long? _overBudgetSince;
 
     /// <summary>Creates a full bucket.</summary>
     /// <param name="perSecond">The sustained rate, in messages a second; must be positive.</param>
@@ -63,8 +64,36 @@ public sealed class MessageBudget
         double elapsedSeconds = _timeProvider.GetElapsedTime(_refilledAt, now).TotalSeconds;
 
         _refilledAt = now;
-        _tokens = Math.Min(_burst, _tokens + (elapsedSeconds * _perSecond)) - 1;
+        _tokens = Math.Min(_burst, _tokens + (elapsedSeconds * _perSecond));
 
-        return _tokens >= 0 ? TimeSpan.Zero : TimeSpan.FromSeconds(-_tokens / _perSecond);
+        if (_tokens >= _burst)
+        {
+            _overBudgetSince = null;
+        }
+
+        _tokens--;
+
+        if (_tokens >= 0)
+        {
+            return TimeSpan.Zero;
+        }
+
+        _overBudgetSince ??= now;
+
+        return TimeSpan.FromSeconds(-_tokens / _perSecond);
     }
+
+    /// <summary>
+    /// How long the socket has been over its budget: since the first message that had to wait, for as
+    /// long as the bucket has not been full again. <see cref="TimeSpan.Zero"/> when nothing has had to
+    /// wait since it last was.
+    /// </summary>
+    /// <remarks>
+    /// <b>A full bucket ends it, not a message that fit.</b> A sender flooding without pause still gets
+    /// one message in under the budget whenever the read loop is held up for the time one token takes
+    /// to refill, a fifth of a second at the default rate. Ending there would let an occasional stall
+    /// keep a flood from ever adding up. Filling the whole bucket takes a sender that has gone quiet.
+    /// </remarks>
+    public TimeSpan OverBudgetFor =>
+        _overBudgetSince is long since ? _timeProvider.GetElapsedTime(since) : TimeSpan.Zero;
 }

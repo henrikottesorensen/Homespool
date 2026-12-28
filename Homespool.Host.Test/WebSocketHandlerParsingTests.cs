@@ -218,6 +218,7 @@ public class WebSocketHandlerParsingTests
                                        new RecordingMessageDispatcher(),
                                        TestOptions.Monitor(new PrusaConnectOptions { MaxIncomingMessageBytes = 4096 }),
                                        new PrinterWireComplaints(NullLogger<PrinterWireComplaints>.Instance),
+                                       new PrinterFloodTimeouts(TimeProvider.System),
                                        TimeProvider.System);
 
         // Act
@@ -256,6 +257,7 @@ public class WebSocketHandlerParsingTests
         WebSocketHandler handler = new(NullLogger<WebSocketHandler>.Instance, dispatcher,
                                        TestOptions.Monitor(new PrusaConnectOptions { MaxIncomingMessageBytes = 4096 }),
                                        new PrinterWireComplaints(NullLogger<PrinterWireComplaints>.Instance),
+                                       new PrinterFloodTimeouts(TimeProvider.System),
                                        TimeProvider.System);
 
         // Act
@@ -296,6 +298,7 @@ public class WebSocketHandlerParsingTests
 
         WebSocketHandler handler = new(NullLogger<WebSocketHandler>.Instance, new RecordingMessageDispatcher(), DefaultOptions,
                                        new PrinterWireComplaints(NullLogger<PrinterWireComplaints>.Instance),
+                                       new PrinterFloodTimeouts(TimeProvider.System),
                                        TimeProvider.System);
 
         // Act
@@ -329,6 +332,7 @@ public class WebSocketHandlerParsingTests
         FakeLogger<PrinterWireComplaints> complaintLog = new();
 
         WebSocketHandler handler = new(handlerLog, new RecordingMessageDispatcher(), DefaultOptions, new PrinterWireComplaints(complaintLog),
+                                       new PrinterFloodTimeouts(TimeProvider.System),
                                        TimeProvider.System);
 
         // Act
@@ -375,6 +379,7 @@ public class WebSocketHandlerParsingTests
                                            PrinterTrafficLogTests.Off,
                                            complaints);
         WebSocketHandler handler = new(NullLogger<WebSocketHandler>.Instance, dispatcher, DefaultOptions, complaints,
+                                       new PrinterFloodTimeouts(TimeProvider.System),
                                        TimeProvider.System);
         IPrinterConnectionActor actor = Substitute.For<IPrinterConnectionActor>();
 
@@ -549,6 +554,7 @@ public class WebSocketHandlerParsingTests
         RecordingMessageDispatcher dispatcher = new();
         WebSocketHandler handler = new(NullLogger<WebSocketHandler>.Instance, dispatcher, DefaultOptions,
                                        new PrinterWireComplaints(NullLogger<PrinterWireComplaints>.Instance),
+                                       new PrinterFloodTimeouts(TimeProvider.System),
                                        TimeProvider.System);
 
         // Act
@@ -608,6 +614,7 @@ public class WebSocketHandlerParsingTests
         RecordingMessageDispatcher dispatcher = new();
         WebSocketHandler handler = new(NullLogger<WebSocketHandler>.Instance, dispatcher, DefaultOptions,
                                        new PrinterWireComplaints(NullLogger<PrinterWireComplaints>.Instance),
+                                       new PrinterFloodTimeouts(TimeProvider.System),
                                        TimeProvider.System);
 
         Task run = handler.HandlePrusaWebsocket(wire.Reader, printerId: 1, Substitute.For<IPrinterConnectionActor>(),

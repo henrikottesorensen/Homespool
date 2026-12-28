@@ -90,6 +90,78 @@ public class MessageBudgetTests
         waits.Should().Equal(TimeSpan.Zero, TimeSpan.Zero, TimeSpan.FromMilliseconds(200));
     }
 
+    [Fact]
+    public void NoTimeIsSpentOverTheBudgetWhileMessagesFit()
+    {
+        // Arrange
+        MessageBudget budget = new(perSecond: 5, burst: 2, _clock);
+
+        // Act
+        budget.Take();
+        budget.Take();
+        _clock.Advance(TimeSpan.FromMinutes(1));
+
+        // Assert
+        budget.OverBudgetFor.Should().Be(TimeSpan.Zero);
+    }
+
+    [Fact]
+    public void TimeOverTheBudgetRunsUntilTheBucketIsFullAgain()
+    {
+        // Arrange
+        MessageBudget budget = new(perSecond: 5, burst: 3, _clock);
+
+        for (int i = 0; i < 4; i++)
+        {
+            budget.Take();
+        }
+
+        // Act, and assert as the clock moves
+        budget.OverBudgetFor.Should().Be(TimeSpan.Zero, "it began with the message just taken");
+
+        _clock.Advance(TimeSpan.FromMilliseconds(600));
+        budget.Take().Should().Be(TimeSpan.Zero, "three tokens have come in, enough to pay the debt and fit one message");
+        budget.OverBudgetFor.Should().Be(TimeSpan.FromMilliseconds(600), "a message that fits does not end it");
+
+        _clock.Advance(TimeSpan.FromMilliseconds(400));
+        budget.Take();
+        budget.OverBudgetFor.Should().Be(TimeSpan.Zero, "the bucket was full");
+    }
+
+    /// <summary>
+    /// A flood whose reader is held up now and then for longer than one token takes to refill is
+    /// still one flood. Each hold-up lets a message fit, and must not start the time again.
+    /// </summary>
+    [Fact]
+    public void AFloodAddsUpThroughBriefStalls()
+    {
+        // Arrange
+        MessageBudget budget = new(perSecond: 5, burst: 60, _clock);
+        DateTimeOffset start = _clock.GetUtcNow();
+        int fittedAfterTheBurst = 0;
+
+        // Act - take, wait as told, and stall for 250 ms every ten seconds.
+        for (int i = 0; i < 60 + (5 * 120); i++)
+        {
+            TimeSpan wait = budget.Take();
+            _clock.Advance(wait);
+
+            if (i >= 60 && wait == TimeSpan.Zero)
+            {
+                fittedAfterTheBurst++;
+            }
+
+            if (i % 50 == 0)
+            {
+                _clock.Advance(TimeSpan.FromMilliseconds(250));
+            }
+        }
+
+        // Assert
+        fittedAfterTheBurst.Should().BePositive("otherwise the stalls tested nothing");
+        budget.OverBudgetFor.Should().BeCloseTo(_clock.GetUtcNow() - start, TimeSpan.FromSeconds(1));
+    }
+
     [Theory]
     [InlineData(0, 1)]
     [InlineData(1, 0)]

@@ -104,6 +104,8 @@ public sealed class PrinterConnectionSession
     /// <exception cref="JsonException">The printer sent malformed JSON. Closed on, then rethrown.</exception>
     /// <exception cref="PrinterMessageTooLargeException">The printer never finished a message. Closed
     /// on with <c>MessageTooBig</c>, then rethrown.</exception>
+    /// <exception cref="PrinterFloodException">The socket stayed over its message budget past the
+    /// flood timeout. Closed on with <c>PolicyViolation</c>, then rethrown.</exception>
     public async Task RunAsync(int printerId,
                                IClosablePrinterConnection connection,
                                PipeReader input,
@@ -187,6 +189,14 @@ public sealed class PrinterConnectionSession
             // status that names it. A printer reading its own logs learns more from MessageTooBig
             // than from PolicyViolation, and the handler has already logged the numbers.
             closeStatus = WebSocketCloseStatus.MessageTooBig;
+            throw;
+        }
+        catch (PrinterFloodException)
+        {
+            // A rate-policy violation: the socket stayed over its message budget too long. Closed on
+            // like the others; PolicyViolation because the WebSocket vocabulary has no "too fast"
+            // status, and the handler has already logged the duration.
+            closeStatus = WebSocketCloseStatus.PolicyViolation;
             throw;
         }
         catch (WebSocketException e)

@@ -85,6 +85,48 @@ public sealed class CameraFrameCache
     }
 
     /// <summary>
+    /// When the camera's last attempt failed, or <see langword="null"/> if it did not, or not
+    /// recently enough to say anything about now.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>What lets a page tell a camera that is slow from one that is gone.</b> Neither has a new
+    /// frame, and without this the only difference a caller could see was how long it had waited -
+    /// so a camera that never answered at all, such as one whose DHCP lease moved it to another
+    /// address, read "capturing" for as long as the page stayed open. A standing failure is always
+    /// newer than <see cref="Current"/>'s frame, since a frame arriving clears it.
+    /// </para>
+    /// <para>
+    /// <b>Aged by the same rule as a frame.</b> A failure older than
+    /// <see cref="CameraOptions.MaxAgeSeconds"/> is from before anybody was last looking, and the
+    /// camera may have come back since; reporting it would call a working camera dead for the
+    /// seconds its first capture takes. A camera being watched is asked again long before that,
+    /// so one that is still failing is still reported.
+    /// </para>
+    /// </remarks>
+    public DateTimeOffset? FailedAt(int cameraId)
+    {
+        if (!_entries.TryGetValue(cameraId, out Entry? entry))
+        {
+            return null;
+        }
+
+        DateTimeOffset? failedAt = entry.FailedAt;
+        if (failedAt is not DateTimeOffset failed)
+        {
+            return null;
+        }
+
+        TimeSpan maxAge = TimeSpan.FromSeconds(_options.CurrentValue.MaxAgeSeconds);
+        if (_timeProvider.GetUtcNow() - failed > maxAge)
+        {
+            return null;
+        }
+
+        return failed;
+    }
+
+    /// <summary>
     /// Asks for the camera to be refreshed, unless it was asked too recently or is already being
     /// fetched. Returns immediately either way.
     /// </summary>
@@ -143,6 +185,11 @@ public sealed class CameraFrameCache
             if (frame is not null)
             {
                 entry.Frame = frame;
+                entry.FailedAt = null;
+            }
+            else
+            {
+                entry.FailedAt = _timeProvider.GetUtcNow();
             }
         }
         catch (Exception exception)
@@ -151,6 +198,9 @@ public sealed class CameraFrameCache
             // defect rather than an unreachable camera. Swallowed all the same: this runs detached,
             // and an unobserved exception on a background task would take the process down.
             _logger.LogError(exception, "Unexpected failure refreshing camera {CameraId}.", cameraId);
+
+            // Still no picture, and the page should say so rather than wait for one.
+            entry.FailedAt = _timeProvider.GetUtcNow();
         }
         finally
         {
@@ -180,6 +230,36 @@ public sealed class CameraFrameCache
         {
             get => Volatile.Read(ref _frame);
             set => Volatile.Write(ref _frame, value);
+        }
+
+        private DateTimeOffset? _failedAt;
+
+        /// <summary>
+        /// When the last attempt failed; cleared by the next one that succeeds. Read by
+        /// <see cref="CameraFrameCache.FailedAt"/> while a refresh may be writing it.
+        /// </summary>
+        /// <remarks>
+        /// Unlike <see cref="Frame"/>, which is a reference and can be published with
+        /// <see cref="Volatile"/>, a nullable struct cannot be read or written atomically, so every
+        /// access takes <see cref="Gate"/>.
+        /// </remarks>
+        public DateTimeOffset? FailedAt
+        {
+            get
+            {
+                lock (Gate)
+                {
+                    return _failedAt;
+                }
+            }
+
+            set
+            {
+                lock (Gate)
+                {
+                    _failedAt = value;
+                }
+            }
         }
 
         public bool InFlight { get; set; }

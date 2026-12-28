@@ -44,13 +44,19 @@ public sealed class CameraStillTests(Browsers browsers)
     /// A camera with nothing to show yet is said to be capturing, in the page's language - the script
     /// writes it again on every poll that comes back empty, and used to write it in English.
     /// </summary>
+    /// <remarks>
+    /// Every answer is an empty one with no word of failure, which is what a camera still being asked
+    /// gets. A camera that does not answer at all is told apart by the server now, and reads as not
+    /// answering instead - see <see cref="ACameraThatNeverAnswersSaysWhichAddressWasTried"/>.
+    /// </remarks>
     [Theory]
     [InlineData(Browsers.Chromium)]
     [InlineData(Browsers.WebKit)]
     public async Task ACameraWithNothingYetIsCapturingInThePagesLanguage(string engine)
     {
         await using CameraScenario scenario = await CameraScenario.OpenAsync(
-            browsers, engine, "still-capturing", FakeCamera.Jpeg with { Producing = false }, locale: "da-DK");
+            browsers, engine, "still-capturing", FakeCamera.Jpeg with { Producing = false },
+            beforePage: AnswerEveryFrameEmpty, locale: "da-DK");
 
         await Expect(scenario.Page.Locator("html")).ToHaveAttributeAsync("lang", "da");
 
@@ -63,8 +69,148 @@ public sealed class CameraStillTests(Browsers browsers)
                 new() { Timeout = 15_000 });
         }
 
-        await Expect(scenario.Page.Locator(".camera-status")).ToHaveTextAsync(await scenario.StatusLabelAsync("capturing"));
+        await Expect(scenario.Page.Locator(".camera-status-text")).ToHaveTextAsync(await scenario.StatusLabelAsync("capturing"));
         await Expect(scenario.Image).ToBeHiddenAsync();
+    }
+
+    /// <summary>
+    /// A camera that has never sent a picture is given up on after the same silence as one that
+    /// stopped, rather than said to be capturing for as long as the page stays open.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Every answer is an empty one with no word of failure, so this is the page's own rule alone:
+    /// what a page gets when the server has nothing to say, a stream server it cannot use for one.
+    /// Without an address it does not know to be the problem, it says nothing about one.
+    /// </para>
+    /// <para>
+    /// Real time, fifteen seconds of it, for the reason <see cref="ACameraThatStopsAnsweringIsTakenDown"/>
+    /// gives.
+    /// </para>
+    /// </remarks>
+    [Theory]
+    [InlineData(Browsers.Chromium)]
+    [InlineData(Browsers.WebKit)]
+    public async Task ACameraThatNeverSendsAPictureIsGivenUpOn(string engine)
+    {
+        await using CameraScenario scenario = await CameraScenario.OpenAsync(
+            browsers, engine, "still-never-sent", FakeCamera.Jpeg with { Producing = false },
+            beforePage: AnswerEveryFrameEmpty, locale: "da-DK");
+
+        ILocator status = scenario.Page.Locator(".camera-status-text");
+        await Expect(status).ToHaveTextAsync(await scenario.StatusLabelAsync("capturing"));
+
+        await Expect(status).ToHaveTextAsync(await scenario.StatusLabelAsync("not-answering"), new() { Timeout = 30_000 });
+        await Expect(scenario.Page.Locator(".camera-status-hint")).ToBeHiddenAsync();
+        await Expect(scenario.Image).ToBeHiddenAsync();
+    }
+
+    /// <summary>
+    /// A camera the server has asked, and which did not answer, is said to be not answering at once,
+    /// with the address that was tried and the way to change it - which is what somebody whose camera
+    /// moved to another address with its DHCP lease needs to see.
+    /// </summary>
+    /// <remarks>
+    /// Inside ten seconds, which the page's own rule cannot manage: it waits fifteen. So this passes
+    /// only on the server's word.
+    /// </remarks>
+    [Theory]
+    [InlineData(Browsers.Chromium)]
+    [InlineData(Browsers.WebKit)]
+    public async Task ACameraThatNeverAnswersSaysWhichAddressWasTried(string engine)
+    {
+        await using CameraScenario scenario = await CameraScenario.OpenAsync(
+            browsers, engine, "still-moved", FakeCamera.Jpeg with { Producing = false }, locale: "da-DK");
+
+        await Expect(scenario.Page.Locator("html")).ToHaveAttributeAsync("lang", "da");
+        await Expect(scenario.Page.Locator(".camera-status-text")).ToHaveTextAsync(
+            await scenario.StatusLabelAsync("not-answering"), new() { Timeout = 10_000 });
+
+        ILocator hint = scenario.Page.Locator(".camera-status-hint");
+        await Expect(hint).ToBeVisibleAsync();
+        await Expect(hint).ToContainTextAsync("rtsp://192.0.2.1");
+
+        string frame = await scenario.View.GetAttributeAsync("data-camera-frame") ?? string.Empty;
+        string uuid = frame.Split('/')[^2];
+        await Expect(hint.Locator("a")).ToHaveAttributeAsync("href", new Regex($"/Cameras\\?edit={Regex.Escape(uuid)}$"));
+        await Expect(scenario.Image).ToBeHiddenAsync();
+    }
+
+    /// <summary>
+    /// A camera that stops answering while watched is taken down after the page's fifteen seconds with
+    /// the address that was tried, not only once the server's last picture has aged out - a minute by
+    /// default, which is what this runs with.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="ACameraThatStopsAnsweringIsTakenDown"/> shortens the maximum age to four seconds,
+    /// which is why it could not see the address arrive late.
+    /// </remarks>
+    [Theory]
+    [InlineData(Browsers.Chromium)]
+    [InlineData(Browsers.WebKit)]
+    public async Task ACameraThatStopsAnsweringSaysWhichAddressWasTried(string engine)
+    {
+        await using CameraScenario scenario = await CameraScenario.OpenAsync(
+            browsers, engine, "still-dying", FakeCamera.Jpeg, locale: "da-DK");
+
+        await Expect(scenario.Image).ToBeVisibleAsync(new() { Timeout = 15_000 });
+
+        scenario.Host.Sidecar.AddCamera(scenario.Source, FakeCamera.Jpeg with { Producing = false });
+
+        // One failed attempt is not an unavailable camera: the picture stays a while, with its age.
+        await Expect(scenario.Image).ToBeVisibleAsync();
+
+        await Expect(scenario.Page.Locator(".camera-status-text")).ToHaveTextAsync(
+            await scenario.StatusLabelAsync("not-answering"), new() { Timeout = 30_000 });
+        await Expect(scenario.Page.Locator(".camera-status-hint")).ToBeVisibleAsync();
+        await Expect(scenario.Image).ToBeHiddenAsync();
+    }
+
+    /// <summary>
+    /// A camera that comes back leaves nothing of its failure behind in the status, though the status
+    /// is hidden: the live view shows that same element while it connects and when it hands the panel
+    /// back, and a working camera would otherwise read "not answering" there, address and all.
+    /// </summary>
+    [Theory]
+    [InlineData(Browsers.Chromium)]
+    [InlineData(Browsers.WebKit)]
+    public async Task ACameraThatComesBackLeavesNoFailureInItsStatus(string engine)
+    {
+        await using CameraScenario scenario = await CameraScenario.OpenAsync(
+            browsers, engine, "still-back", FakeCamera.Jpeg with { Producing = false }, locale: "da-DK");
+
+        ILocator text = scenario.Page.Locator(".camera-status-text");
+        ILocator hint = scenario.Page.Locator(".camera-status-hint");
+        await Expect(text).ToHaveTextAsync(await scenario.StatusLabelAsync("not-answering"), new() { Timeout = 10_000 });
+        await Expect(hint).ToBeVisibleAsync();
+
+        scenario.Host.Sidecar.AddCamera(scenario.Source, FakeCamera.Jpeg);
+
+        await Expect(scenario.Image).ToBeVisibleAsync(new() { Timeout = 15_000 });
+        await Expect(text).ToHaveTextAsync(await scenario.StatusLabelAsync("capturing"));
+        await Expect(hint).ToHaveClassAsync(new Regex(@"\bd-none\b"));
+    }
+
+    /// <summary>
+    /// Live view starting on a camera that is not answering finds the status saying "capturing", which
+    /// is what it shows while it connects - not the failure, and not its address.
+    /// </summary>
+    [Theory]
+    [InlineData(Browsers.Chromium)]
+    [InlineData(Browsers.WebKit)]
+    public async Task LiveViewStartingFindsTheStatusCapturing(string engine)
+    {
+        await using CameraScenario scenario = await CameraScenario.OpenAsync(
+            browsers, engine, "still-live-reset", FakeCamera.Jpeg with { Producing = false }, locale: "da-DK");
+
+        ILocator text = scenario.Page.Locator(".camera-status-text");
+        await Expect(text).ToHaveTextAsync(await scenario.StatusLabelAsync("not-answering"), new() { Timeout = 10_000 });
+
+        // What camera-live.js tells the poller when it takes the panel over.
+        await scenario.View.DispatchEventAsync("camera-live-started");
+
+        await Expect(text).ToHaveTextAsync(await scenario.StatusLabelAsync("capturing"));
+        await Expect(scenario.Page.Locator(".camera-status-hint")).ToHaveClassAsync(new Regex(@"\bd-none\b"));
     }
 
     /// <summary>
@@ -321,7 +467,7 @@ public sealed class CameraStillTests(Browsers browsers)
                                  .Replace(@"\{0}", @"\d+", System.StringComparison.Ordinal);
         await Expect(scenario.Caption).ToHaveTextAsync(new Regex($"^{secondsAgo}$"), new() { Timeout = 20_000 });
 
-        await Expect(scenario.Page.Locator(".camera-status")).ToHaveTextAsync(
+        await Expect(scenario.Page.Locator(".camera-status-text")).ToHaveTextAsync(
             await scenario.StatusLabelAsync("not-answering"), new() { Timeout = 40_000 });
         await Expect(scenario.Image).ToBeHiddenAsync();
         (await scenario.Image.GetAttributeAsync("src")).Should().BeNull("an old frame kept anywhere is one that can come back");
@@ -365,5 +511,14 @@ public sealed class CameraStillTests(Browsers browsers)
     {
         await scenario.Page.EvaluateAsync("() => bootstrap.Modal.getOrCreateInstance('#set-ready').show()");
         await Expect(dialog).ToBeVisibleAsync();
+    }
+
+    /// <summary>
+    /// Answers every poll for a picture with an empty one and no word of failure, whatever the server
+    /// would have said.
+    /// </summary>
+    private static Task AnswerEveryFrameEmpty(IBrowserContext context)
+    {
+        return context.RouteAsync("**/frame", route => route.FulfillAsync(new() { Status = 204 }));
     }
 }

@@ -1437,6 +1437,12 @@
   <data name="Cameras_NotAnswering" xml:space="preserve">
     <value>Kameraet svarer ikke</value>
   </data>
+  <data name="Cameras_NotAnsweringAddress" xml:space="preserve">
+    <value>Adresse: {0}</value>
+  </data>
+  <data name="Cameras_ChangeAddress" xml:space="preserve">
+    <value>Skift adressen</value>
+  </data>
   <data name="Cameras_WatchLive" xml:space="preserve">
     <value>Se live</value>
   </data>

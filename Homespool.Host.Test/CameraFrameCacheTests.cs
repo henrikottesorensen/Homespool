@@ -127,6 +127,97 @@ public class CameraFrameCacheTests
         cache.Current(CameraId).Should().BeNull();
     }
 
+    [Fact]
+    public void ACameraNeverAskedHasNotFailed()
+    {
+        (CameraFrameCache cache, _, _) = Build();
+
+        cache.FailedAt(CameraId).Should().BeNull();
+    }
+
+    /// <summary>
+    /// What separates a camera that is gone - one whose address moved, say - from one still being
+    /// asked: both have no frame, and only this says the asking has already been answered.
+    /// </summary>
+    [Fact]
+    public void AnAttemptThatFailsIsReportedWithItsTime()
+    {
+        (CameraFrameCache cache, ICameraSnapshotFetcher fetcher, FakeTimeProvider time) = Build();
+        fetcher.FetchAsync(Arg.Any<Uri>(), Arg.Any<CancellationToken>())
+               .Returns(Task.FromResult<CameraFrame?>(null));
+
+        cache.RequestRefresh(CameraId, Address);
+
+        cache.FailedAt(CameraId).Should().Be(time.GetUtcNow());
+    }
+
+    [Fact]
+    public void AnAttemptThatThrowsIsReportedAsFailed()
+    {
+        (CameraFrameCache cache, ICameraSnapshotFetcher fetcher, FakeTimeProvider time) = Build();
+        fetcher.FetchAsync(Arg.Any<Uri>(), Arg.Any<CancellationToken>())
+               .Returns(Task.FromException<CameraFrame?>(new InvalidOperationException("a defect")));
+
+        cache.RequestRefresh(CameraId, Address);
+
+        cache.FailedAt(CameraId).Should().Be(time.GetUtcNow());
+    }
+
+    [Fact]
+    public void AFrameClearsAnEarlierFailure()
+    {
+        (CameraFrameCache cache, ICameraSnapshotFetcher fetcher, FakeTimeProvider time) =
+            Build(refreshFloorSeconds: 2);
+        fetcher.FetchAsync(Arg.Any<Uri>(), Arg.Any<CancellationToken>())
+               .Returns(Task.FromResult<CameraFrame?>(null),
+                        Task.FromResult<CameraFrame?>(new CameraFrame([1], MediaTypeNames.Image.Jpeg, time.GetUtcNow())));
+
+        cache.RequestRefresh(CameraId, Address);
+        cache.FailedAt(CameraId).Should().NotBeNull("the first attempt failed");
+
+        time.Advance(TimeSpan.FromSeconds(3));
+        cache.RequestRefresh(CameraId, Address);
+
+        cache.FailedAt(CameraId).Should().BeNull("the camera has answered since");
+        cache.Current(CameraId).Should().NotBeNull();
+    }
+
+    /// <summary>
+    /// A failure from before anybody was last looking says nothing about now: the camera may be back,
+    /// and reporting it would call a working camera dead for as long as its first capture takes.
+    /// </summary>
+    [Fact]
+    public void AFailureOlderThanTheMaximumAgeIsNotReported()
+    {
+        (CameraFrameCache cache, ICameraSnapshotFetcher fetcher, FakeTimeProvider time) = Build(maxAgeSeconds: 60);
+        fetcher.FetchAsync(Arg.Any<Uri>(), Arg.Any<CancellationToken>())
+               .Returns(Task.FromResult<CameraFrame?>(null));
+
+        cache.RequestRefresh(CameraId, Address);
+        time.Advance(TimeSpan.FromSeconds(60));
+        cache.FailedAt(CameraId).Should().NotBeNull("a failure exactly the maximum age old still counts");
+
+        time.Advance(TimeSpan.FromSeconds(1));
+
+        cache.FailedAt(CameraId).Should().BeNull();
+    }
+
+    /// <summary>
+    /// A camera whose address was just corrected must not go on being reported as failing at the old one.
+    /// </summary>
+    [Fact]
+    public void ForgettingACameraDropsItsFailure()
+    {
+        (CameraFrameCache cache, ICameraSnapshotFetcher fetcher, _) = Build();
+        fetcher.FetchAsync(Arg.Any<Uri>(), Arg.Any<CancellationToken>())
+               .Returns(Task.FromResult<CameraFrame?>(null));
+
+        cache.RequestRefresh(CameraId, Address);
+        cache.Forget(CameraId);
+
+        cache.FailedAt(CameraId).Should().BeNull();
+    }
+
     private static (CameraFrameCache cache, ICameraSnapshotFetcher fetcher, FakeTimeProvider time) Build(
         int refreshFloorSeconds = 2,
         int maxAgeSeconds = 60)

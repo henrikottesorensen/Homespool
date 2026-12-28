@@ -137,6 +137,36 @@ public sealed class CameraStillTests(Browsers browsers)
     }
 
     /// <summary>
+    /// A camera that stops answering while watched is taken down after the page's fifteen seconds with
+    /// the address that was tried, not only once the server's last picture has aged out - a minute by
+    /// default, which is what this runs with.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="ACameraThatStopsAnsweringIsTakenDown"/> shortens the maximum age to four seconds,
+    /// which is why it could not see the address arrive late.
+    /// </remarks>
+    [Theory]
+    [InlineData(Browsers.Chromium)]
+    [InlineData(Browsers.WebKit)]
+    public async Task ACameraThatStopsAnsweringSaysWhichAddressWasTried(string engine)
+    {
+        await using CameraScenario scenario = await CameraScenario.OpenAsync(
+            browsers, engine, "still-dying", FakeCamera.Jpeg, locale: "da-DK");
+
+        await Expect(scenario.Image).ToBeVisibleAsync(new() { Timeout = 15_000 });
+
+        scenario.Host.Sidecar.AddCamera(scenario.Source, FakeCamera.Jpeg with { Producing = false });
+
+        // One failed attempt is not an unavailable camera: the picture stays a while, with its age.
+        await Expect(scenario.Image).ToBeVisibleAsync();
+
+        await Expect(scenario.Page.Locator(".camera-status-text")).ToHaveTextAsync(
+            await scenario.StatusLabelAsync("not-answering"), new() { Timeout = 30_000 });
+        await Expect(scenario.Page.Locator(".camera-status-hint")).ToBeVisibleAsync();
+        await Expect(scenario.Image).ToBeHiddenAsync();
+    }
+
+    /// <summary>
     /// A camera that comes back leaves nothing of its failure behind in the status, though the status
     /// is hidden: the live view shows that same element while it connects and when it hands the panel
     /// back, and a working camera would otherwise read "not answering" there, address and all.

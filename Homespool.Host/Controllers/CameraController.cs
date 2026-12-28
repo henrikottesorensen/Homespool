@@ -153,6 +153,12 @@ public class CameraController : ControllerBase
     /// <see cref="CameraFrameCache.FailedAt"/>.
     /// </para>
     /// <para>
+    /// <b>The 502 wins over a frame still within its maximum age.</b> A camera that dies while watched
+    /// would otherwise go on being served its last picture for up to a minute, and a caller would learn
+    /// why it stopped changing only when that ran out. A page already showing the picture keeps it,
+    /// with its age, until its own silence rule takes it down.
+    /// </para>
+    /// <para>
     /// The page polls this every couple of seconds, so that 502 is logged at Warning rather than as
     /// an error on every poll: the camera's fault, already logged once per attempt by the fetcher.
     /// </para>
@@ -197,15 +203,18 @@ public class CameraController : ControllerBase
             _frames.RequestRefresh(camera.Id, frameUrl);
         }
 
+        // Asked, and it did not answer: said now, so the page need not wait to give up on it. Ahead
+        // of the frame, which a failure is always newer than - a frame arriving clears it - so the
+        // picture taken before a camera died is not handed out as current for the rest of its
+        // maximum age.
+        if (_frames.FailedAt(camera.Id) is not null)
+        {
+            return this.BadGatewayProblem("The camera did not answer.");
+        }
+
         CameraFrame? frame = _frames.Current(camera.Id);
         if (frame is null)
         {
-            // Asked, and it did not answer: said now, so the page need not wait to give up on it.
-            if (_frames.FailedAt(camera.Id) is not null)
-            {
-                return this.BadGatewayProblem("The camera did not answer.");
-            }
-
             return TypedResults.NoContent();
         }
 

@@ -30,6 +30,7 @@ public sealed class CameraFrameFailureTests : IAsyncLifetime
 {
     private const string Silent = "rtsp://192.0.2.1/silent";
     private const string Working = "rtsp://192.0.2.1/working";
+    private const string Dying = "rtsp://192.0.2.1/dying";
 
     private readonly ScratchDirectory _scratch = ScratchDirectory.Create("camera-failure");
     private readonly CapturingSink _log = new();
@@ -42,6 +43,7 @@ public sealed class CameraFrameFailureTests : IAsyncLifetime
 
         _sidecar.AddCamera(Silent, FakeCamera.Jpeg with { Producing = false });
         _sidecar.AddCamera(Working, FakeCamera.Jpeg);
+        _sidecar.AddCamera(Dying, FakeCamera.Jpeg);
 
         _factory = new HomespoolFactory(_scratch, messageDispatcher: null, _log);
         _sidecar.ApplyTo(_factory);
@@ -135,5 +137,48 @@ public sealed class CameraFrameFailureTests : IAsyncLifetime
 
             pictured.Should().BeTrue("a working camera's picture arrives within a few polls");
         }
+    }
+
+    /// <summary>
+    /// A camera that stops answering while watched is said to have failed as soon as an attempt after
+    /// its last picture fails, rather than served that picture as current until its maximum age - a
+    /// minute by default, which is what this runs with - is up.
+    /// </summary>
+    [Fact]
+    public async Task ACameraThatStopsAnsweringIsABadGatewayBeforeItsLastPictureExpires()
+    {
+        (HSUser user, HttpClient client) = await EnrolmentFlowHelper.CreateAuthenticatedUserAsync(
+            _factory, "dying-watcher@example.com");
+
+        using (client)
+        {
+            Camera camera = await CameraPage.AddNetworkCameraAsync(_factory, client, user, "dying", Dying);
+
+            (await PollUntilAsync(client, camera.Uuid, HttpStatusCode.OK)).Should().BeTrue("the camera works to begin with");
+
+            _sidecar.AddCamera(Dying, FakeCamera.Jpeg with { Producing = false });
+
+            (await PollUntilAsync(client, camera.Uuid, HttpStatusCode.BadGateway)).Should().BeTrue(
+                "the attempt after the last picture failed, and that picture is not current any more");
+        }
+    }
+
+    /// <summary>Polls the frame as the page does, about every 100 ms for up to 10 s, until it answers <paramref name="wanted"/>.</summary>
+    private static async Task<bool> PollUntilAsync(HttpClient client, System.Guid uuid, HttpStatusCode wanted)
+    {
+        for (int attempt = 0; attempt < 100; attempt++)
+        {
+            using HttpResponseMessage response = await client.GetAsync(
+                $"/api/v1/cameras/{uuid}/frame", TestContext.Current.CancellationToken);
+
+            if (response.StatusCode == wanted)
+            {
+                return true;
+            }
+
+            await Task.Delay(100, TestContext.Current.CancellationToken);
+        }
+
+        return false;
     }
 }

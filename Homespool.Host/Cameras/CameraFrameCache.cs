@@ -90,10 +90,11 @@ public sealed class CameraFrameCache
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <b>What lets a page tell a camera that is slow from one that is gone.</b> Both have no current
+    /// <b>What lets a page tell a camera that is slow from one that is gone.</b> Neither has a new
     /// frame, and without this the only difference a caller could see was how long it had waited -
     /// so a camera that never answered at all, such as one whose DHCP lease moved it to another
-    /// address, read "capturing" for as long as the page stayed open.
+    /// address, read "capturing" for as long as the page stayed open. A standing failure is always
+    /// newer than <see cref="Current"/>'s frame, since a frame arriving clears it.
     /// </para>
     /// <para>
     /// <b>Aged by the same rule as a frame.</b> A failure older than

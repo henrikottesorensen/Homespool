@@ -10,8 +10,9 @@
 //               stale one is exactly what the age rule exists to prevent.
 //   showing     a frame arrived, with its age beside it - "just now" while fresh, never "live",
 //               which is the live view's word and would read as if its video were playing.
-//   unavailable the camera stopped answering. Says so, rather than leaving the last good frame on
-//               screen looking like now.
+//   unavailable the camera stopped answering, or never did. Says so, rather than leaving the last
+//               good frame on screen looking like now - or "capturing" on screen for as long as
+//               the page is open, which is what a camera that moved to another address got.
 (function () {
     "use strict";
 
@@ -27,8 +28,9 @@
     // than by this. A faster interval would only ask more often for the same frame.
     const INTERVAL_MS = 2000;
 
-    // How long without a frame before the last picture is taken down. Longer than one acquisition
-    // (an RTSP camera takes 2-3s) so a single slow answer does not blank a working view.
+    // How long without a frame before the last picture is taken down, or before a camera that has
+    // sent none is given up on. Longer than one acquisition (an RTSP camera takes 2-3s) so a single
+    // slow answer does not blank a working view.
     const UNAVAILABLE_AFTER_MS = 15000;
 
     // A pause between polls longer than this means the page stopped asking - a background tab the
@@ -100,6 +102,11 @@
         const url = view.dataset.cameraFrame;
         const image = /** @type {HTMLImageElement} */ (view.querySelector(".camera-image"));
         const status = /** @type {HTMLElement} */ (view.querySelector(".camera-status"));
+        // The status's words, and the hint beside them saying which address was tried. Only the
+        // printer page's own view has either; elsewhere the words are the status itself.
+        const statusText = /** @type {HTMLElement} */ (status.querySelector(".camera-status-text") || status);
+        /** @type {HTMLElement | null} */
+        const hint = status.querySelector(".camera-status-hint");
 
         // Absent where the picture has no caption - the front page's drop dialog - so everything
         // touching it checks first: touching nothing throws, and it threw at the end of the first
@@ -117,6 +124,12 @@
         let askingSince = 0;
         let lastPollDoneAt = 0;
         let inFlight = false;
+
+        // The server said, during this run of asking, that the camera was asked and did not answer.
+        // Kept until a frame arrives or a new run begins rather than read off each answer alone:
+        // the server stops saying so once its failure is older than a frame may be, and a camera
+        // whose attempts take longer than that would otherwise flicker back to "capturing".
+        let failed = false;
 
         // Set while camera-live.js is showing live video from the same camera. Both paths ask the
         // stream server for the same source and a poll is what schedules another capture, so polling
@@ -170,10 +183,27 @@
         // `status.hidden = true` left every message that had ever been shown painted over the
         // picture for the life of the page. camera-live.js learned this once already; this is the
         // same lesson in the other file.
-        /** @param {string} text */
-        function show(text) {
-            status.textContent = text;
+        /**
+         * @param {string} text
+         * @param {boolean} withHint
+         */
+        function show(text, withHint) {
+            statusText.textContent = text;
+
+            if (hint) {
+                hint.classList.toggle("d-none", !withHint);
+            }
+
             status.classList.remove("d-none");
+        }
+
+        // Take the picture down, or say there never was one. Leaving it up is the failure this whole
+        // design is about: an old photograph that looks like the present.
+        function unavailable() {
+            image.classList.add("d-none");
+            image.removeAttribute("src");
+            show(view.dataset.labelNotAnswering, failed);
+            caption("");
         }
 
         function hideStatus() {
@@ -188,19 +218,26 @@
             const startedAt = Date.now();
             if (!lastPollDoneAt || startedAt - lastPollDoneAt > ASKING_GAP_MS) {
                 askingSince = startedAt;
+                failed = false;
             }
 
             inFlight = true;
             let capturedAt = startedAt;
+            let empty = false;
 
             fetch(url, { cache: "no-store", credentials: "same-origin" })
                 .then(function (response) {
                     if (response.status === 204) {
-                        // Asked for, not ready. Only complain once it has been quiet long enough to
-                        // mean something.
-                        if (!lastFrameAt) {
-                            show(view.dataset.labelCapturing);
-                        }
+                        // Asked for, not ready yet.
+                        empty = true;
+                        return null;
+                    }
+
+                    if (response.status === 502) {
+                        // Asked for, and the camera did not answer. Which of the two the page shows
+                        // is decided below.
+                        empty = true;
+                        failed = true;
                         return null;
                     }
 
@@ -237,6 +274,7 @@
                     }
 
                     lastFrameAt = capturedAt;
+                    failed = false;
                     hideStatus();
                 })
                 .catch(function () {
@@ -256,23 +294,27 @@
                         return;
                     }
 
-                    if (lastFrameAt) {
-                        const silentSince = Math.max(lastFrameAt, askingSince);
-                        const stale = Date.now() - silentSince > UNAVAILABLE_AFTER_MS;
+                    // Judged whether or not a frame has ever arrived. A camera that has sent none
+                    // is given up on after the same silence as one that stopped, measured from when
+                    // the asking began.
+                    const silentSince = Math.max(lastFrameAt, askingSince);
+                    const stale = Date.now() - silentSince > UNAVAILABLE_AFTER_MS;
+                    const showing = !image.classList.contains("d-none");
 
-                        if (stale) {
-                            // Take the picture down. Leaving it up is the failure this whole design
-                            // is about: an old photograph that looks like the present.
-                            image.classList.add("d-none");
-                            image.removeAttribute("src");
-                            show(view.dataset.labelNotAnswering);
-                            caption("");
-                        } else {
-                            // Through the guard, not around it: a live view that has just ended
-                            // takes its picture down, and until a still replaces it the last frame's
-                            // age would describe something nobody can see.
-                            showAge();
-                        }
+                    if (stale || (failed && !showing)) {
+                        // A picture still on screen is left to the silence rule above even once
+                        // the server says the camera failed: one failed attempt is not an
+                        // unavailable camera, and that frame carries its true age meanwhile. With
+                        // nothing on screen there is nothing to protect, and waiting would only
+                        // keep "capturing" up over a camera already known not to answer.
+                        unavailable();
+                    } else if (lastFrameAt) {
+                        // Through the guard, not around it: a live view that has just ended
+                        // takes its picture down, and until a still replaces it the last frame's
+                        // age would describe something nobody can see.
+                        showAge();
+                    } else if (empty) {
+                        show(view.dataset.labelCapturing, false);
                     }
 
                     timer = window.setTimeout(poll, INTERVAL_MS);
@@ -327,7 +369,7 @@
                     objectUrl = null;
                 }
 
-                show(view.dataset.labelCapturing);
+                show(view.dataset.labelCapturing, false);
             }
         }
 

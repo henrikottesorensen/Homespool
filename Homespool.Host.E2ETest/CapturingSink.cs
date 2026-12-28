@@ -100,6 +100,19 @@ public sealed class CapturingSink : ILogEventSink
                                                    Render(v) == p.value));
     }
 
+    /// <summary>
+    /// The level of every event carrying every one of <paramref name="properties"/> - for a line whose
+    /// level is the point, which <see cref="Failures"/> can only bound from one side.
+    /// </summary>
+    public IReadOnlyList<LogEventLevel> LevelsOfEventsWith(params (string name, string value)[] properties)
+    {
+        return _events.Where(e => properties.All(p =>
+                                                     e.Properties.TryGetValue(p.name, out LogEventPropertyValue? v) &&
+                                                     Render(v) == p.value))
+                      .Select(e => e.Level)
+                      .ToList();
+    }
+
     private static string Render(LogEventPropertyValue value)
     {
         return value is ScalarValue { Value: string s } ? s : value.ToString();

@@ -19,6 +19,7 @@ using Homespool.Host.Authorisation;
 using Homespool.Host.Cameras;
 using Homespool.Host.DTO;
 using Homespool.Host.Http;
+using Homespool.Host.Middleware;
 using Homespool.Model;
 using Homespool.Model.Entities;
 
@@ -143,6 +144,18 @@ public class CameraController : ControllerBase
     /// The first request after a quiet period will usually be a 204: it starts the capture rather
     /// than waiting for it, so a slow camera cannot make a page slow. The next poll has the picture.
     /// </para>
+    /// <para>
+    /// <b>A camera that was asked and did not answer is a 502</b>, as it is for the live stream: this
+    /// is a gateway, and what failed is behind it. A 204 is a success, and kept for a camera still
+    /// being asked; answering a failed one with it too left a caller nothing to stop waiting on, which
+    /// is how a camera whose DHCP lease moved it read "capturing" for as long as a page stayed open.
+    /// The failure counts until a frame arrives or it is older than a frame may be - see
+    /// <see cref="CameraFrameCache.FailedAt"/>.
+    /// </para>
+    /// <para>
+    /// The page polls this every couple of seconds, so that 502 is logged at Warning rather than as
+    /// an error on every poll: the camera's fault, already logged once per attempt by the fetcher.
+    /// </para>
     /// </remarks>
     [HttpGet]
     [Route("{uuid:guid}/frame")]
@@ -151,7 +164,8 @@ public class CameraController : ControllerBase
     // answers say theirs through the union.
     [Produces(MediaTypeNames.Image.Jpeg)]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    public async Task<Results<FileContentHttpResult, NoContent, ForbiddenProblem, NotFoundProblem>> Frame(
+    [LogBadGatewayAsWarning]
+    public async Task<Results<FileContentHttpResult, NoContent, ForbiddenProblem, NotFoundProblem, BadGatewayProblem>> Frame(
         Guid uuid,
         CancellationToken cancellationToken)
     {
@@ -186,6 +200,12 @@ public class CameraController : ControllerBase
         CameraFrame? frame = _frames.Current(camera.Id);
         if (frame is null)
         {
+            // Asked, and it did not answer: said now, so the page need not wait to give up on it.
+            if (_frames.FailedAt(camera.Id) is not null)
+            {
+                return this.BadGatewayProblem("The camera did not answer.");
+            }
+
             return TypedResults.NoContent();
         }
 

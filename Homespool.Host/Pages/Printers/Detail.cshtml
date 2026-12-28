@@ -1,4 +1,5 @@
 @page "{uuid:guid}"
+@using Homespool.Host.Cameras
 @using Homespool.Host.PrusaConnect
 @using Homespool.Model
 @model DetailModel
@@ -165,8 +166,20 @@
                        without iOS taking it fullscreen; there is no audio track to lose. *@
                     <video class="camera-live-video w-100 h-100 object-fit-contain d-none"
                            autoplay muted playsinline></video>
-                    <div class="camera-status d-flex align-items-center justify-content-center text-body-secondary small">
-                        @Localiser["Cameras_Capturing"]
+                    <div class="camera-status d-flex flex-column align-items-center justify-content-center text-center text-body-secondary small">
+                        <span class="camera-status-text">@Localiser["Cameras_Capturing"]</span>
+                        @* Shown only once the server says the camera was asked and did not answer.
+                           A network camera's address is the usual reason - a DHCP lease that moved
+                           it - so the page says which address was tried, as the cameras list shows
+                           it, and leads to where it is changed. An attached camera has no address
+                           to be wrong. *@
+                        @if (!CameraSourcePolicy.IsLocalDevice(camera.Source))
+                        {
+                            <span class="camera-status-hint d-none mt-1">
+                                <span class="d-block">@Localiser["Cameras_NotAnsweringAddress", CameraSourceDisplay.AddressOnly(camera.Source)]</span>
+                                <a asp-page="/Cameras/Index" asp-route-edit="@camera.Uuid">@Localiser["Cameras_ChangeAddress"]</a>
+                            </span>
+                        }
                     </div>
                     @* In the picture, bottom left, mirroring maximise on the right - which is
                        where a video player puts a play control. Icon-only, so each state's label

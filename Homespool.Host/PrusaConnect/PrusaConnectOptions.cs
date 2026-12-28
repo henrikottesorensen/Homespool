@@ -112,7 +112,8 @@ public class PrusaConnectOptions
     /// queue into the database, which drops its oldest entry when full, so one connection sending as
     /// fast as it can would otherwise crowd out every other printer's messages. Any account that can
     /// add a printer holds a token that can do it. See <see cref="MessageBudget"/> for why a printer
-    /// over its budget is slowed rather than cut off.
+    /// over its budget is slowed first, and <see cref="MessageFloodTimeoutSeconds"/> for when it is
+    /// cut off.
     /// </para>
     /// <para>
     /// <b>Five a second with a burst of sixty is sized from a real printer at its busiest</b>: a

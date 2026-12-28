@@ -34,7 +34,7 @@ public sealed class PrinterFloodTimeouts
     /// <summary>How long after its last close a printer is back at the configured timeout.</summary>
     public static readonly TimeSpan ForgottenAfter = TimeSpan.FromDays(1);
 
-    private readonly ConcurrentDictionary<int, (int count, DateTimeOffset lastAt)> _closes = new();
+    private readonly ConcurrentDictionary<int, (int count, long lastAt)> _closes = new();
     private readonly TimeProvider _timeProvider;
 
     public PrinterFloodTimeouts(TimeProvider timeProvider)
@@ -50,7 +50,7 @@ public sealed class PrinterFloodTimeouts
     /// <param name="configured">The timeout a printer that has not been closed for flooding gets.</param>
     public TimeSpan For(int printerId, TimeSpan configured)
     {
-        if (configured <= TimeSpan.Zero || !_closes.TryGetValue(printerId, out (int count, DateTimeOffset lastAt) closes) ||
+        if (configured <= TimeSpan.Zero || !_closes.TryGetValue(printerId, out (int count, long lastAt) closes) ||
             IsForgotten(closes.lastAt))
         {
             return configured;
@@ -65,15 +65,19 @@ public sealed class PrinterFloodTimeouts
     /// <param name="printerId">The printer the connection belonged to.</param>
     public void Closed(int printerId)
     {
-        DateTimeOffset now = _timeProvider.GetUtcNow();
+        long now = _timeProvider.GetTimestamp();
 
         _closes.AddOrUpdate(printerId,
                             _ => (1, now),
                             (_, closes) => (IsForgotten(closes.lastAt) ? 1 : closes.count + 1, now));
     }
 
-    private bool IsForgotten(DateTimeOffset lastAt)
+    /// <remarks>
+    /// Measured on the clock that only runs forward. The time of day jumps when a board with no
+    /// battery-backed clock first hears from a time server.
+    /// </remarks>
+    private bool IsForgotten(long lastAt)
     {
-        return _timeProvider.GetUtcNow() - lastAt >= ForgottenAfter;
+        return _timeProvider.GetElapsedTime(lastAt) >= ForgottenAfter;
     }
 }

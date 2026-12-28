@@ -108,4 +108,40 @@ public class PrinterFloodTimeoutsTests
         _timeouts.Closed(7);
         _timeouts.For(7, Configured).Should().Be(Configured * 2, "the closes before are not counted again");
     }
+
+    /// <summary>The time of day being corrected is not a day going by.</summary>
+    [Fact]
+    public void SettingTheClockForwardForgetsNothing()
+    {
+        // Arrange
+        SettableTimeOfDay clock = new();
+        PrinterFloodTimeouts timeouts = new(clock);
+        timeouts.Closed(7);
+
+        // Act
+        clock.Correction = TimeSpan.FromDays(30);
+
+        // Assert
+        timeouts.For(7, Configured).Should().Be(Configured * 2);
+    }
+
+    /// <summary>
+    /// A clock whose time of day can jump on its own, as a real one's does when it is corrected.
+    /// <see cref="FakeTimeProvider"/> takes its timestamps from the time of day, so they are kept apart
+    /// here.
+    /// </summary>
+    private sealed class SettableTimeOfDay : FakeTimeProvider
+    {
+        public TimeSpan Correction { get; set; }
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            return base.GetUtcNow() + Correction;
+        }
+
+        public override long GetTimestamp()
+        {
+            return base.GetUtcNow().Ticks;
+        }
+    }
 }

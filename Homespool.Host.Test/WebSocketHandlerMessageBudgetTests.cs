@@ -222,6 +222,28 @@ public class WebSocketHandlerMessageBudgetTests
     }
 
     /// <summary>
+    /// A connection stays open for days, so its limit is the printer's as it stands when it floods, not
+    /// as it stood when it connected: closes a day old are forgotten without it having to reconnect.
+    /// </summary>
+    [Fact]
+    public async Task AConnectionOpenPastTheDayIsBackAtTheFirstLimit()
+    {
+        // Arrange
+        await FloodUntilClosedAsync(printerId: 7, waits: 3);
+
+        // Act
+        TimeSpan overBudgetFor = await FloodUntilClosedAsync(printerId: 7, waits: 3, quietFirst: PrinterFloodTimeouts.ForgottenAfter);
+
+        // Assert
+        overBudgetFor.Should().Be(TimeSpan.FromSeconds(3));
+
+        _handlerLog.Collector.GetSnapshot()
+                   .Where(line => line.Level == LogLevel.Warning)
+                   .Select(line => (Property(line, "LimitSeconds"), Property(line, "NextLimitSeconds")))
+                   .Should().Equal(("2", "4"), ("2", "4"));
+    }
+
+    /// <summary>
     /// The timeout is on one unbroken run over the budget: a quiet spell ends the run, and the next
     /// one is counted from its own start rather than from the first.
     /// </summary>
@@ -303,13 +325,16 @@ public class WebSocketHandlerMessageBudgetTests
 
     /// <summary>
     /// Floods a new connection until it is closed, which must take exactly <paramref name="waits"/>
-    /// one-second waits, and answers how long it had been over its budget.
+    /// one-second waits, and answers how long it had been over its budget. The connection is open and
+    /// silent for <paramref name="quietFirst"/> before the flood.
     /// </summary>
-    private async Task<TimeSpan> FloodUntilClosedAsync(int printerId, int waits)
+    private async Task<TimeSpan> FloodUntilClosedAsync(int printerId, int waits, TimeSpan quietFirst = default)
     {
         Pipe wire = new();
         Task run = NewHandler(perSecond: 1, burst: 1, floodSeconds: 2).HandlePrusaWebsocket(
             wire.Reader, printerId, Substitute.For<IPrinterConnectionActor>(), CancellationToken.None);
+
+        _clock.Advance(quietFirst);
 
         await wire.Writer.WriteAsync(Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat(Telemetry, 50))),
                                      TestContext.Current.CancellationToken);

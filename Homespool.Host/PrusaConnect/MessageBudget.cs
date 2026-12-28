@@ -13,8 +13,8 @@ namespace Homespool.Host.PrusaConnect;
 /// <b>Waiting, never refusing.</b> The socket's read loop reads straight from the socket, so a loop
 /// that waits stops reading and the sender's own TCP window fills: a printer over its budget is
 /// slowed, loses nothing, and keeps its order, and nothing piles up here while it waits. Refusing
-/// instead would drop the one printer's own events, and closing the connection would only be
-/// retried.
+/// instead would drop the one printer's own events. The caller closes a connection that stays over
+/// its budget for too long; <see cref="OverBudgetFor"/> is what tells it.
 /// </para>
 /// <para>
 /// <b>Why a budget at all:</b> every printer's telemetry and events share one bounded channel into

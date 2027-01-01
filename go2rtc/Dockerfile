@@ -45,6 +45,8 @@ COPY patches/0006-Keep-the-WebRTC-handshake-off-256-bit-curves.patch /patches/
 RUN git apply --verbose /patches/0006-Keep-the-WebRTC-handshake-off-256-bit-curves.patch
 COPY patches/0007-Release-an-offer-that-is-refused.patch /patches/
 RUN git apply --verbose /patches/0007-Release-an-offer-that-is-refused.patch
+COPY patches/0008-streams-don-t-stop-a-failed-producer-after-an-obsole.patch /patches/
+RUN git apply --verbose /patches/0008-streams-don-t-stop-a-failed-producer-after-an-obsole.patch
 
 # Upgrade selected Go modules (pinned via GO2RTC_MODULE_VERSIONS by ./build.sh, or @latest locally).
 ENV GOTOOLCHAIN=local CGO_ENABLED=0
@@ -52,7 +54,7 @@ RUN go get ${GO2RTC_MODULE_VERSIONS:-$(for module in $GO2RTC_UPDATED_MODULES; do
                                         printf '%s@latest ' "$module"; done)}
 
 # Run regression tests for the local patches.
-RUN go test ./pkg/mjpeg/ ./pkg/yaml/ ./internal/api/ ./pkg/onvif/ ./pkg/webrtc/ ./internal/webrtc/
+RUN go test ./pkg/mjpeg/ ./pkg/yaml/ ./internal/api/ ./pkg/onvif/ ./pkg/webrtc/ ./internal/webrtc/ ./internal/streams/
 
 RUN GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -trimpath -ldflags "-s -w" -o /out/go2rtc .
 

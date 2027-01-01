@@ -31,8 +31,8 @@ RUN actual="$(git rev-parse HEAD)" && \
     fi
 
 # Apply local patches in order (each patch header documents its fix; list every patch explicitly).
-COPY patches/0001-Add-missing-Huffman-tables-to-stream.mjpeg-frames.patch /patches/
-RUN git apply --verbose /patches/0001-Add-missing-Huffman-tables-to-stream.mjpeg-frames.patch
+COPY patches/0001-Add-missing-Huffman-tables-to-MJPEG-streams.patch /patches/
+RUN git apply --verbose /patches/0001-Add-missing-Huffman-tables-to-MJPEG-streams.patch
 COPY patches/0002-Patch-into-an-empty-or-flow-style-parent.patch /patches/
 RUN git apply --verbose /patches/0002-Patch-into-an-empty-or-flow-style-parent.patch
 COPY patches/0003-Merge-a-config-PATCH-into-an-empty-config-file.patch /patches/

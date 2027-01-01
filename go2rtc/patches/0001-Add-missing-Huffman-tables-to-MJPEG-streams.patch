@@ -1,0 +1,248 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Henrik=20O=2E=20S=C3=B8rensen?= <henrik.sorensen@gmail.com>
+Date: Fri, 1 Jan 2027 18:29:56 +0100
+Subject: [PATCH] Add missing Huffman tables to MJPEG streams
+
+Many USB cameras leave the Huffman tables (DHT) out of their MJPEG
+frames. api/frame.jpeg adds them, but the MJPEG consumer does not, and
+Apple's JPEG decoder fails on most such frames where libjpeg-turbo and
+ffmpeg supply the standard tables - so in Safari api/stream.mjpeg
+downloads fine and paints nothing, with no error, while Chrome and
+Firefox render it normally. The web player's MJPEG mode and
+api/stream.ascii read from the same consumer and fail the same way.
+
+The consumer uses InjectDHT rather than FixJPEG. FixJPEG also decodes
+and re-encodes any frame whose header is neither JFIF, Exif nor AVI1,
+which is cheap for one snapshot and not for every frame of a stream:
+measured on a Raspberry Pi 3 at 640x480 and 24 fps, such a camera took a
+full core per viewer and fell to 10.5 fps. InjectDHT adds the tables only
+to a frame that has none and never re-encodes; a Logitech C910 at 30 fps
+cost a little under 1% of a core more per viewer, measured with the same
+call made in the multipart writer.
+
+InjectDHT finds the markers by walking the segments before the scan. It
+searched the whole frame for their bytes, and the same bytes inside a
+segment, such as an Exif thumbnail or a comment, made it skip a frame
+without tables or put the tables inside that segment. api/frame.jpeg
+repairs AVI1 frames through the same function.
+
+Offered upstream as https://github.com/AlexxIT/go2rtc/pull/2926.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ pkg/mjpeg/consumer.go      |  3 +-
+ pkg/mjpeg/consumer_test.go | 46 ++++++++++++++++++++++
+ pkg/mjpeg/helpers.go       | 39 +++++++++++--------
+ pkg/mjpeg/helpers_test.go  | 79 ++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 150 insertions(+), 17 deletions(-)
+ create mode 100644 pkg/mjpeg/consumer_test.go
+ create mode 100644 pkg/mjpeg/helpers_test.go
+
+diff --git a/pkg/mjpeg/consumer.go b/pkg/mjpeg/consumer.go
+index 819c558..b28bd6d 100644
+--- a/pkg/mjpeg/consumer.go
++++ b/pkg/mjpeg/consumer.go
+@@ -38,7 +38,8 @@ func NewConsumer() *Consumer {
+ func (c *Consumer) AddTrack(media *core.Media, _ *core.Codec, track *core.Receiver) error {
+ 	sender := core.NewSender(media, track.Codec)
+ 	sender.Handler = func(packet *rtp.Packet) {
+-		if n, err := c.wr.Write(packet.Payload); err == nil {
++		// Safari fails on most frames without DHT tables, and USB cams often omit them
++		if n, err := c.wr.Write(InjectDHT(packet.Payload)); err == nil {
+ 			c.Send += n
+ 		}
+ 	}
+diff --git a/pkg/mjpeg/consumer_test.go b/pkg/mjpeg/consumer_test.go
+new file mode 100644
+index 0000000..9fe2aa6
+--- /dev/null
++++ b/pkg/mjpeg/consumer_test.go
+@@ -0,0 +1,46 @@
++package mjpeg
++
++import (
++	"bytes"
++	"image/jpeg"
++	"testing"
++
++	"github.com/AlexxIT/go2rtc/pkg/core"
++	"github.com/pion/rtp"
++)
++
++func TestConsumerHuffmanTables(t *testing.T) {
++	encoded, withoutDHT := testFrames(t)
++
++	// An APP1 header other than Exif, which FixJPEG would re-encode.
++	unknownHeader := append([]byte{0xFF, markerSOI, 0xFF, 0xE1, 0, 8, 'O', 'T', 'H', 'E', 'R', 0}, encoded[2:]...)
++
++	tests := []struct {
++		name        string
++		frame, want []byte
++	}{
++		{"adds missing tables", withoutDHT, InjectDHT(withoutDHT)},
++		{"keeps existing tables", encoded, encoded},
++		{"keeps unknown header", unknownHeader, unknownHeader},
++	}
++
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			codec := &core.Codec{Name: core.CodecJPEG, PayloadType: core.PayloadTypeRAW}
++			c := NewConsumer()
++			defer c.Stop()
++			if err := c.AddTrack(c.Medias[0], codec, core.NewReceiver(nil, codec)); err != nil {
++				t.Fatal(err)
++			}
++			c.Senders[0].Handler(&rtp.Packet{Payload: tt.frame})
++
++			got := c.wr.Writer.(*bytes.Buffer).Bytes()
++			if !bytes.Equal(got, tt.want) {
++				t.Fatal("unexpected frame")
++			}
++			if _, err := jpeg.Decode(bytes.NewReader(got)); err != nil {
++				t.Fatal(err)
++			}
++		})
++	}
++}
+diff --git a/pkg/mjpeg/helpers.go b/pkg/mjpeg/helpers.go
+index 87f59e0..daaa0b6 100644
+--- a/pkg/mjpeg/helpers.go
++++ b/pkg/mjpeg/helpers.go
+@@ -2,6 +2,7 @@ package mjpeg
+ 
+ import (
+ 	"bytes"
++	"encoding/binary"
+ 	"image/jpeg"
+ 
+ 	"github.com/AlexxIT/go2rtc/pkg/core"
+@@ -79,22 +80,28 @@ func Encoder(codec *core.Codec, skipEmpty int, handler core.HandlerFunc) core.Ha
+ const dhtSize = 432 // known size for 4 default tables
+ 
+ func InjectDHT(b []byte) []byte {
+-	if bytes.Index(b, []byte{0xFF, markerDHT}) > 0 {
+-		return b // already exist
+-	}
+-
+-	i := bytes.Index(b, []byte{0xFF, markerSOS})
+-	if i < 0 {
+-		return b
++	// walk the segments before the scan, because the bytes of a marker
++	// can also appear inside a segment (Exif thumbnail, comment)
++	for i := 2; i+4 <= len(b) && b[i] == 0xFF; {
++		switch b[i+1] {
++		case markerDHT:
++			return b // already exist
++		case markerSOS:
++			dht := make([]byte, 0, dhtSize)
++			dht = MakeHuffmanHeaders(dht)
++
++			tmp := make([]byte, len(b)+dhtSize)
++			copy(tmp, b[:i])
++			copy(tmp[i:], dht)
++			copy(tmp[i+dhtSize:], b[i:])
++
++			return tmp
++		case 0xFF:
++			i++ // fill byte before a marker
++		default:
++			i += 2 + int(binary.BigEndian.Uint16(b[i+2:])) // marker and segment
++		}
+ 	}
+ 
+-	dht := make([]byte, 0, dhtSize)
+-	dht = MakeHuffmanHeaders(dht)
+-
+-	tmp := make([]byte, len(b)+dhtSize)
+-	copy(tmp, b[:i])
+-	copy(tmp[i:], dht)
+-	copy(tmp[i+dhtSize:], b[i:])
+-
+-	return tmp
++	return b
+ }
+diff --git a/pkg/mjpeg/helpers_test.go b/pkg/mjpeg/helpers_test.go
+new file mode 100644
+index 0000000..5207e0b
+--- /dev/null
++++ b/pkg/mjpeg/helpers_test.go
+@@ -0,0 +1,79 @@
++package mjpeg
++
++import (
++	"bytes"
++	"image"
++	"image/jpeg"
++	"testing"
++)
++
++// testFrames returns a small JPEG and the same frame without its Huffman
++// tables, as many USB cameras send it.
++func testFrames(t *testing.T) (encoded, withoutDHT []byte) {
++	var buf bytes.Buffer
++	if err := jpeg.Encode(&buf, image.NewYCbCr(image.Rect(0, 0, 32, 24), image.YCbCrSubsampleRatio420), nil); err != nil {
++		t.Fatal(err)
++	}
++	encoded = buf.Bytes()
++
++	// The encoder writes its DHT segment right before SOS.
++	dht := bytes.Index(encoded, []byte{0xFF, markerDHT})
++	sos := bytes.Index(encoded, []byte{0xFF, markerSOS})
++	if dht < 0 || sos < dht {
++		t.Fatal("unexpected JPEG layout")
++	}
++	withoutDHT = append(bytes.Clone(encoded[:dht]), encoded[sos:]...)
++	if _, err := jpeg.Decode(bytes.NewReader(withoutDHT)); err == nil {
++		t.Fatal("frame without tables must not decode")
++	}
++	return encoded, withoutDHT
++}
++
++func TestInjectDHT(t *testing.T) {
++	encoded, withoutDHT := testFrames(t)
++
++	// afterSOI puts a segment or fill bytes at the start of a frame.
++	afterSOI := func(frame []byte, b ...byte) []byte {
++		return append(append([]byte{0xFF, markerSOI}, b...), frame[2:]...)
++	}
++	// Comment segments that hold the bytes of a marker.
++	dhtBytes := []byte{0xFF, 0xFE, 0, 4, 0xFF, markerDHT}
++	sosBytes := []byte{0xFF, 0xFE, 0, 4, 0xFF, markerSOS}
++
++	tests := []struct {
++		name  string
++		frame []byte
++		fixed bool
++	}{
++		{"adds missing tables", withoutDHT, true},
++		{"keeps existing tables", encoded, false},
++		{"ignores DHT bytes inside a segment", afterSOI(withoutDHT, dhtBytes...), true},
++		{"ignores SOS bytes inside a segment", afterSOI(withoutDHT, sosBytes...), true},
++		{"keeps existing tables after such a segment", afterSOI(encoded, sosBytes...), false},
++		{"skips fill bytes", afterSOI(withoutDHT, 0xFF, 0xFF), true},
++		{"keeps a segment that runs past the end", []byte{0xFF, markerSOI, 0xFF, 0xE0, 0xFF, 0xFF, 0, 0}, false},
++	}
++
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			got := InjectDHT(tt.frame)
++			if !tt.fixed {
++				if !bytes.Equal(got, tt.frame) {
++					t.Fatal("frame was changed")
++				}
++				return
++			}
++			if len(got) != len(tt.frame)+dhtSize {
++				t.Fatalf("len = %d, want %d", len(got), len(tt.frame)+dhtSize)
++			}
++			if _, err := jpeg.Decode(bytes.NewReader(got)); err != nil {
++				t.Fatal(err)
++			}
++		})
++	}
++
++	// A frame cut short at any point must not panic.
++	for n := range withoutDHT {
++		InjectDHT(withoutDHT[:n])
++	}
++}
